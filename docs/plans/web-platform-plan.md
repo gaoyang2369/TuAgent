@@ -4,7 +4,7 @@
 
 ---
 
-## Phase 0：架构设计、文档体系与工程规范（当前阶段）
+## Phase 0：架构设计、文档体系与工程规范（已完成）
 - [x] 创建根目录 `AGENTS.md`（Monorepo 红线、六类文档规范、验证要求与“每次验证完即提交 Git”原则）
 - [x] 建立 `docs/` 六类结构化目录（`intent/`、`product/`、`architecture/`、`plans/`、`evidence/`、`progress/`）
 - [x] 输出项目理解文档（`docs/intent/project-intent.md`）与技术选型决策（`docs/product/product-decisions.md`）
@@ -16,18 +16,18 @@
 
 ---
 
-## Phase 1：后端基础骨架 + JWT 登录鉴权 + 多用户隔离（预计 3～4 天）
+## Phase 1：后端基础骨架 + JWT 登录鉴权 + 多用户隔离（已完成）
 **前置依赖**：Phase 0 完成；本地或 Docker MySQL 中创建 `tuagent_app` 业务库。
 
 ### 任务清单
-- [ ] 初始化 `backend/` 独立 Python 项目（`pyproject.toml`、`.env.example`、`app/` 分层目录）
-- [ ] 接入 `SQLAlchemy 2.0 Async + aiomysql + Alembic`，编写 8 张表的 ORM 模型与首版迁移脚本 `0001_initial_schema`
-- [ ] 实现配置中心 `app/core/config.py`（严格区分业务库连接串与遥测库连接参数）与全局异常处理/统一错误响应结构
-- [ ] 实现密码哈希（Argon2/bcrypt）与 JWT Access/Refresh Token 签发、校验及吊销服务
-- [ ] 实现 `/api/v1/health`、`/api/v1/auth/*`（register/login/refresh/logout）、`/api/v1/users/me`
-- [ ] 实现 RBAC 依赖（`get_current_user`、`require_admin`）及管理员接口 `/api/v1/admin/users`
-- [ ] 实现初始化管理员脚本（`python -m app.cli seed-admin`）
-- [ ] 编写 `backend/tests/test_auth_and_isolation.py`，验证注册、登录、Token 刷新/吊销、角色权限与越权拦截
+- [x] 初始化 `backend/` 独立 Python 项目（`pyproject.toml`、`.env.example`、`app/` 分层目录）
+- [x] 接入 `SQLAlchemy 2.0 Async + aiomysql + Alembic`，编写 8 张表的 ORM 模型与首版迁移脚本 `0001_initial_schema`
+- [x] 实现配置中心 `app/core/config.py`（严格区分业务库连接串与遥测库连接参数）与全局异常处理/统一错误响应结构
+- [x] 实现密码哈希（Argon2/bcrypt）与 JWT Access/Refresh Token 签发、校验及吊销服务
+- [x] 实现 `/api/v1/health`、`/api/v1/auth/*`（register/login/refresh/logout）、`/api/v1/users/me`
+- [x] 实现 RBAC 依赖（`get_current_user`、`require_admin`）及管理员接口 `/api/v1/admin/users`
+- [x] 实现初始化管理员脚本（`python -m app.cli seed-admin`）
+- [x] 编写 `backend/tests/test_auth_and_isolation.py`，验证注册、登录、Token 刷新/吊销、角色权限与越权拦截
 
 ### 验收标准
 - `alembic upgrade head` 在空库可无错建表。

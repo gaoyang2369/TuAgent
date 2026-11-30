@@ -41,6 +41,7 @@ Authorization: Bearer <access_token>
 | 409 | `SESSION_BUSY` / `DUPLICATE_RESOURCE` | 会话正在运行中，或用户名/邮箱/同域 PDF SHA-256 重复 |
 | 422 | `MANUAL_IMPORT_INVALID` | PDF 元数据或页码格式不合法 |
 | 500 | `INTERNAL_ERROR` | 服务端未预期错误 |
+| 503 | `DATABASE_UNAVAILABLE` | 健康检查无法连接应用业务库 |
 
 ---
 
@@ -48,7 +49,7 @@ Authorization: Bearer <access_token>
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| `GET` | `/api/v1/health` | 公开 | 健康检查（检查业务库连接、遥测库连通性） |
+| `GET` | `/api/v1/health` | 公开 | Phase 1 检查业务库连通性，成功返回 `{"status":"ok","checks":{"app_database":"ok"}}` |
 | `POST` | `/api/v1/auth/register` | 公开 | 注册普通工程师账号（`username`, `email`, `password`, `display_name`） |
 | `POST` | `/api/v1/auth/login` | 公开 | 登录，返回 `access_token`、`refresh_token` 与 `user` 基本信息 |
 | `POST` | `/api/v1/auth/refresh` | 公开 | 使用 `refresh_token` 轮换签发新的 `access_token` + `refresh_token` |
@@ -67,7 +68,7 @@ Authorization: Bearer <access_token>
   "user": {
     "id": "550e8400-e29b-41d4-a716-446655440000",
     "username": "zhangsan",
-    "email": "zhangsan@factory.local",
+    "email": "zhangsan@example.com",
     "display_name": "张三",
     "role": "engineer"
   }
@@ -75,6 +76,14 @@ Authorization: Bearer <access_token>
 ```
 
 ---
+
+### 2.1 Phase 1 调用约定
+
+- 每个响应都携带 `X-Request-Id`。错误响应体中的 `error.request_id` 与响应头一致。
+- 注册返回 `201` 和用户信息。用户名最长 64 字符，不能包含空白或 `@`，密码长度为 8 至 256 字符。`display_name` 省略时使用用户名。登录请求在 `username` 字段中填写用户名或邮箱。
+- 刷新和登出的请求体均为 `{"refresh_token":"..."}`。同一刷新令牌并发提交时只有一个请求能成功。登出成功返回 `204`，已签发的 Access Token 在有效期内仍需通过账号启用状态检查。
+- `GET /users/me` 在用户信息中附带 `stats`，包含 `session_count`（未归档会话）、`diagnosis_record_count`、`private_manual_count`。三项均按当前用户统计。
+- 管理员列表接受 `page`（默认 1）、`page_size`（默认 20，上限 100）和 `q`（匹配用户名、邮箱或展示名）。管理员尝试禁用自己或降低自己的角色时返回 `403 FORBIDDEN`。
 
 ## 3. 会话管理接口（Sessions）
 

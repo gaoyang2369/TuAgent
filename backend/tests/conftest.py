@@ -1,0 +1,41 @@
+import secrets
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import httpx
+import pytest
+from alembic.config import Config
+
+from alembic import command
+from app.core.config import BACKEND_DIR, Settings
+from app.main import create_app
+
+
+@pytest.fixture
+def db_url(monkeypatch):
+    with TemporaryDirectory(prefix="tuagent-phase1-") as directory:
+        url = "sqlite+aiosqlite:///" + (Path(directory) / "business.sqlite3").as_posix()
+        monkeypatch.setenv("APP_DATABASE_URL", url)
+        monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
+        yield url
+
+
+@pytest.fixture
+def migration_config():
+    return Config(str(BACKEND_DIR / "alembic.ini"))
+
+
+@pytest.fixture
+def app(db_url, migration_config):
+    command.upgrade(migration_config, "head")
+    return create_app(Settings(_env_file=None))
+
+
+@pytest.fixture
+async def client(app):
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test/api/v1/"
+        ) as client:
+            yield client

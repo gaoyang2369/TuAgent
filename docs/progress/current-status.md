@@ -1,7 +1,8 @@
 # 项目进度与交接看板（Progress & Handoff）
 
-> **最后更新**：2026-11-30  
-> **当前阶段**：Phase 0（架构设计、文档体系与契约冻结）已完成，准备进入 **Phase 1（后端基础骨架 + JWT 鉴权 + 多用户隔离）**
+> **最后更新**：2026-12-01
+>
+> **当前阶段**：Phase 1 已完成离线验收，下一阶段为 Phase 2（会话、SSE 与诊断归档）。
 
 ---
 
@@ -11,7 +12,7 @@
 |---|---|---|---|---|
 | **前置** | TuAgent 核心诊断 Agent 引擎与 CLI（v0.3.0） | ✅ 已完成 | `src/tuagent/`、`tests/`、`docs/architecture-and-usage.md` | 既有离线测试套件 |
 | **Phase 0** | Monorepo 规范、`AGENTS.md`、架构蓝图、DDL、API 契约与计划 | ✅ 已完成 | `AGENTS.md`、`docs/intent/`、`docs/product/`、`docs/architecture/`、`docs/plans/` | `docs/evidence/phase-0-verification.md` |
-| **Phase 1** | FastAPI 后端骨架、MySQL 业务库迁移、JWT 鉴权与多用户隔离 | ⬜ 待开始 | `backend/` 基础框架 + Auth/User API + 越权测试 | 待归档 |
+| **Phase 1** | FastAPI 后端骨架、MySQL 业务库迁移、JWT 鉴权与多用户隔离 | ✅ 已完成 | `backend/`、首版迁移、鉴权与资源归属校验 | [Phase 1 验证记录](../evidence/phase-1-verification.md) |
 | **Phase 2** | Agent SSE 流式桥接、`abort`/`continue`、会话与诊断归档 | ⬜ 待开始 | `runtime_service` + SSE API + `diagnosis_records` | 待归档 |
 | **Phase 3** | PDF 手册网页上传异步建库 + 遥测直连 API | ⬜ 待开始 | `manual_service` + `telemetry_service` + Range PDF 预览 | 待归档 |
 | **Phase 4** | React + TypeScript 三栏诊断工作台与管理页 | ⬜ 待开始 | `frontend/` 全功能页面 + ECharts + PDF.js | 待归档 |
@@ -19,23 +20,20 @@
 
 ---
 
-## 2. 本次完成内容（Phase 0）
-1. 确立 **Monorepo 同仓库**方案（`src/tuagent/` + `backend/` + `frontend/`），严守核心 SDK 零 Web 耦合红线。
-2. 创建根目录 [AGENTS.md](../../AGENTS.md)，固化 AI 接手流程、六类 `docs/` 目录规范、验证要求以及**每次验证后提交 Git** 的规范。
-3. 冻结 Phase 0 核心设计文档：
-   - 理解与决策：`docs/intent/project-intent.md`、`docs/product/product-decisions.md`
-   - 架构与契约：`docs/architecture/system-overview.md`、`docs/architecture/database-schema.md`（8 张 MySQL 核心表完整 DDL）、`docs/architecture/api-contract.md`（全套 REST + SSE 协议）
-   - 实施路线：`docs/plans/web-platform-plan.md`
+## 2. 本次完成内容（Phase 1）
+
+- `backend/` 已提供 8 张业务表的 ORM 与 Alembic 迁移、业务库健康检查、注册登录、令牌轮换与吊销、个人统计、管理员接口及初始化 CLI。
+- 业务连接使用 `APP_DATABASE_URL`。配置会拒绝把 `dcma` 或配置的遥测库名选作业务库。迁移与管理员 CLI 只读取数据库配置。
+- 后端 20 个离线用例与 SDK 125 个用例通过。SQLite 完成升级、回滚、再次升级，MySQL 8 方言 SQL 已核对。实库账号能登录 MySQL 8.0.46，选择指定的 `TuAgent` 业务库时返回 1044。实库迁移仍需可访问的业务库及相应 DDL 权限。
 
 ---
 
-## 3. 下一步行动（Next Action for AI / Developer）
+## 3. Phase 2 交接
 
-下一会话可直接启动 **Phase 1**：
-1. 在 `backend/` 初始化 FastAPI + SQLAlchemy 2.0 Async + Alembic 工程骨架与 `.env.example`。
-2. 严格按照 `docs/architecture/database-schema.md` 编写 8 张表的 ORM 模型与首版 Alembic 迁移脚本。
-3. 实现 JWT Access/Refresh Token 鉴权、RBAC 角色控制、`/api/v1/auth/*` 与 `/api/v1/users/me`、`/api/v1/admin/users`。
-4. 编写 `pytest` 测试套件（可用 SQLite aiosqlite 跑离线单测 + MySQL 验证迁移），验证通过后归档 `docs/evidence/phase-1-verification.md` 并提交 Git。
+1. 从 `backend/app/services/ownership.py` 复用 `require_owner` 与 `user_scoped_query`。单条与列表查询都带上当前用户，消息经所属会话限定范围。
+2. 实现会话 CRUD、归档与重置，先用往返测试固定 `messages` 和核心 SDK 的消息映射。
+3. 按 API 契约实现 SSE 桥接、同会话并发锁、断连清理、abort 与 continue。使用 fake provider 覆盖事件顺序、中止、重入与跨用户访问。
+4. 在一次事务内写入本次消息、Trace 和已核验的诊断记录，再验证归档查询与导出。
 
 ---
 
