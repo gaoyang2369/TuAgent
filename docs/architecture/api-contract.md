@@ -1,0 +1,218 @@
+# 前后端 API 与 SSE 协议契约（API Contract v1）
+
+所有接口均以 `/api/v1` 为前缀。除 `/auth/register`、`/auth/login`、`/auth/refresh` 与 `/health` 外，其余接口均需携带请求头：
+```http
+Authorization: Bearer <access_token>
+```
+
+---
+
+## 1. 统一响应与错误规范
+
+### 1.1 成功响应
+直接返回清晰的资源 JSON（RESTful 风格），分页列表统一使用：
+```json
+{
+  "items": [],
+  "total": 42,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+### 1.2 错误响应（所有 4xx / 5xx 统一结构）
+```json
+{
+  "error": {
+    "code": "SESSION_CONFLICT",
+    "message": "当前会话已有正在运行的诊断任务，请等待完成或先中止。",
+    "request_id": "req_8f9a1c2d"
+  }
+}
+```
+
+核心错误码约定：
+| HTTP Status | `error.code` | 说明 |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | 请求参数校验失败 |
+| 401 | `UNAUTHORIZED` / `TOKEN_EXPIRED` | 未登录或 Access Token 过期（前端自动触发 `/auth/refresh`） |
+| 403 | `FORBIDDEN` | 角色权限不足（如非 admin 操作全局手册） |
+| 404 | `NOT_FOUND` | 资源不存在或**不属于当前用户**（防 IDOR：统一返回 404 不泄露他人资源是否存在） |
+| 409 | `SESSION_BUSY` / `DUPLICATE_RESOURCE` | 会话正在运行中，或用户名/邮箱/同域 PDF SHA-256 重复 |
+| 422 | `MANUAL_IMPORT_INVALID` | PDF 元数据或页码格式不合法 |
+| 500 | `INTERNAL_ERROR` | 服务端未预期错误 |
+
+---
+
+## 2. 认证与用户接口（Auth & Users）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| `GET` | `/api/v1/health` | 公开 | 健康检查（检查业务库连接、遥测库连通性） |
+| `POST` | `/api/v1/auth/register` | 公开 | 注册普通工程师账号（`username`, `email`, `password`, `display_name`） |
+| `POST` | `/api/v1/auth/login` | 公开 | 登录，返回 `access_token`、`refresh_token` 与 `user` 基本信息 |
+| `POST` | `/api/v1/auth/refresh` | 公开 | 使用 `refresh_token` 轮换签发新的 `access_token` + `refresh_token` |
+| `POST` | `/api/v1/auth/logout` | 登录用户 | 吊销当前 `refresh_token` |
+| `GET` | `/api/v1/users/me` | 登录用户 | 获取当前登录用户信息与配额统计 |
+| `GET` | `/api/v1/admin/users` | `admin` | 分页查看用户列表、角色与启停状态 |
+| `PATCH` | `/api/v1/admin/users/{user_id}` | `admin` | 修改用户 `role` 或 `is_active` 状态 |
+
+登录成功响应示例：
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIs...",
+  "refresh_token": "rt_9a8b7c...",
+  "token_type": "bearer",
+  "expires_in": 1800,
+  "user": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "username": "zhangsan",
+    "email": "zhangsan@factory.local",
+    "display_name": "张三",
+    "role": "engineer"
+  }
+}
+```
+
+---
+
+## 3. 会话管理接口（Sessions）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/sessions` | 获取当前用户的会话列表（支持 `?q=&page=1&page_size=20`） |
+| `POST` | `/api/v1/sessions` | 新建会话（可指定 `title`, `default_source`, `default_window_mode`, `default_last_seconds`, `default_start_ms`, `default_end_ms`, `manual_scope`） |
+| `GET` | `/api/v1/sessions/{session_id}` | 获取会话详情 + 完整消息历史（含工具调用与回执摘要）+ 关联诊断记录列表 |
+| `PATCH` | `/api/v1/sessions/{session_id}` | 更新会话标题、默认设备源、默认时间窗或手册检索范围 |
+| `DELETE` | `/api/v1/sessions/{session_id}` | 软删除/归档会话（若会话正在运行，先触发中止） |
+| `POST` | `/api/v1/sessions/{session_id}/reset` | 清空会话历史消息并重置上下文 |
+
+---
+
+## 4. Agent 流式对话与运行控制（Runs & SSE 协议）
+
+### 4.1 接口清单
+
+| 方法 | 路径 | Content-Type | 说明 |
+|---|---|---|---|
+| `POST` | `/api/v1/sessions/{session_id}/runs` | 响应 `text/event-stream` | 发送用户问题并开启流式诊断运行 |
+| `POST` | `/api/v1/sessions/{session_id}/continue` | 响应 `text/event-stream` | 中止或未完成状态下显式调用 `agent.continue_run()` 续跑 |
+| `POST` | `/api/v1/runs/{run_id}/abort` | `application/json` | 中止当前用户正在进行的运行（调用 `agent.abort()`） |
+| `GET` | `/api/v1/runs/{run_id}/trace` | `application/json` | 获取单次运行的 Trace 详情（各轮耗时、并行工具瀑布图数据、Token 消耗） |
+
+### 4.2 发起运行请求体（`POST /api/v1/sessions/{session_id}/runs`）
+```json
+{
+  "prompt": "分析 sim_f30002_overvoltage 最近 1 小时的停机故障原因，并给出结构化诊断报告。",
+  "override_source": "sim_f30002_overvoltage",
+  "override_window": {
+    "mode": "last_seconds",
+    "last_seconds": 3600
+  },
+  "manual_scope": "all"
+}
+```
+> `override_source` / `override_window` / `manual_scope` 均为可选字段，不传则沿用会话默认配置。
+
+### 4.3 SSE 事件流协议（与 `tuagent.events.RunEvent` 映射）
+
+每条事件遵循标准 SSE 帧格式：
+```text
+event: <event_name>
+data: <json_payload>
+
+```
+
+| SSE `event` | 来源 | `data` JSON 结构 | 前端处理建议 |
+|---|---|---|---|
+| `run_start` | `RunEvent("run_start")` | `{"run_id":"...", "session_id":"...", "sequence":1, "started_at":"..."}` | 锁定发送按钮，记录 `activeRunId` 供“停止生成”按钮使用 |
+| `turn_start` | `RunEvent("turn_start")` | `{"run_id":"...", "sequence":2, "turn":1}` | 创建新思考轮次节点 |
+| `text_delta` | `RunEvent("text_delta")` | `{"run_id":"...", "sequence":3, "turn":1, "delta":"根据遥测数据..."}` | 追加到当前助手消息的流式 Markdown 缓冲 |
+| `assistant_tool_calls` | `RunEvent("message")` (AssistantMessage 含 calls) | `{"run_id":"...", "sequence":4, "turn":1, "tool_calls":[{"id":"call_1","name":"find_code_events","arguments":"{...}"}]}` | 在对话流中渲染待执行的 ToolCall 卡片列表 |
+| `tool_start` | `RunEvent("tool_start")` | `{"run_id":"...", "sequence":5, "turn":1, "tool_call_id":"call_1", "tool_name":"find_code_events"}` | 卡片切换为“执行中”加载态 |
+| `tool_end` | `RunEvent("tool_end")` | `{"run_id":"...", "sequence":6, "turn":1, "tool_call_id":"call_1", "tool_name":"find_code_events", "duration_ms":42.5, "is_error":false, "error_code":null, "summary":"..."}` | 卡片切换为成功/失败态，展示耗时与可折叠摘要 |
+| `turn_end` | `RunEvent("turn_end")` | `{"run_id":"...", "sequence":7, "turn":1, "usage":{"input_tokens":1200,"output_tokens":340,"total_tokens":1540}}` | 更新本轮 Token 统计 |
+| `diagnosis_record` | 服务端提取 `submit_diagnosis_record` 核验结果 | `{"run_id":"...", "record_id":"...", "record":{...DiagnosisRecord...}}` | 自动弹出/刷新右侧「诊断证据卡」与关联遥测波形 |
+| `run_end` | `RunEvent("run_end")` | `{"run_id":"...", "sequence":18, "status":"completed", "error_code":null, "duration_ms":6420.1, "usage":{...}, "can_continue":false}` | 结束流式状态；若 `status="cancelled"` 且 `can_continue=true` 显示“继续生成”按钮 |
+| `error` | 服务端运行异常 | `{"run_id":"...", "code":"PROVIDER_ERROR", "message":"模型调用超时"}` | 展示错误提示条并解锁输入框 |
+| `ping` | 服务端心跳（每 15s） | `{"ts":1732980000}` | 防止代理空闲断连，前端忽略 |
+
+---
+
+## 5. 工业遥测直连接口（Telemetry — 只读）
+
+直接复用 `src/tuagent/telemetry/`，为前端设备选择、波形绘制与健康看板提供低延迟数据：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/telemetry/sources` | 返回可用设备源列表（`sim_normal`、`sim_f07900_blocked`、`sim_f30002_overvoltage`、`sim_f07011_overtemp`）及其描述与字段版本 |
+| `GET` | `/api/v1/telemetry/sources/{table_name}/metadata` | 返回信号字段清单、单位与中文说明（复用 `get_signal_metadata`） |
+| `GET` | `/api/v1/telemetry/sources/{table_name}/series` | 获取指定时间窗的波形时序数据（Query: `fields=dc_voltage,speed_actual`, `start_ms`, `end_ms` 或 `last_seconds`, `max_points=500`） |
+| `GET` | `/api/v1/telemetry/sources/{table_name}/events` | 获取窗口内 `fault_code` / `alarm_code` 触发事件点（用于 ECharts `markLine` 标红线） |
+| `GET` | `/api/v1/telemetry/sources/{table_name}/health` | 获取设备健康摘要（复用 `summarize_device_health`） |
+
+`GET /series` 响应示例（直接适配 ECharts）：
+```json
+{
+  "table_name": "sim_f30002_overvoltage",
+  "profile_version": "g120_sim_v1",
+  "requested_range": { "start_ms": 1732976400000, "end_ms": 1732980000000 },
+  "downsampled": false,
+  "fields": [
+    { "name": "dc_voltage", "unit": "V" },
+    { "name": "speed_actual", "unit": "rpm" }
+  ],
+  "points": [
+    { "id": 1001, "timestamp_ms": 1732978100000, "time_beijing": "2026-11-30 22:21:40.000", "dc_voltage": 540.2, "speed_actual": 1480.0 }
+  ],
+  "fault_markers": [
+    { "code": "F30002", "code_field": "fault_code", "timestamp_ms": 1732978123000, "time_beijing": "2026-11-30 22:22:03.000" }
+  ]
+}
+```
+
+---
+
+## 6. 诊断报告归档接口（Diagnoses）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `GET` | `/api/v1/diagnoses` | 分页检索当前用户的诊断归档（支持 `?table_name=&primary_code=&subject_type=&q=`） |
+| `GET` | `/api/v1/diagnoses/{record_id}` | 获取单份完整 `DiagnosisRecord` 与 `markdown_report` |
+| `GET` | `/api/v1/diagnoses/{record_id}/export` | 导出诊断报告（`?format=markdown`，响应 `Content-Disposition: attachment`） |
+| `DELETE` | `/api/v1/diagnoses/{record_id}` | 删除当前用户的某条诊断归档 |
+
+---
+
+## 7. PDF 手册上传与知识库接口（Manuals）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| `GET` | `/api/v1/manuals` | 登录用户 | 列出当前用户可见手册（所有 `scope=global` + 自己的 `scope=private`） |
+| `POST` | `/api/v1/manuals/upload` | 登录用户（`scope=global` 需 `admin`） | `multipart/form-data` 上传 PDF 并创建异步建库任务，立即返回 `202 Accepted`（含 `manual_id` 与 `job_id`） |
+| `GET` | `/api/v1/manuals/{manual_id}` | 可见权限 | 查看手册元数据与最近一次建库任务详情 |
+| `GET` | `/api/v1/manuals/{manual_id}/jobs` | 可见权限 | 查看该手册的历史异步建库任务与进度 |
+| `POST` | `/api/v1/manuals/{manual_id}/rebuild` | 所有者 / `admin` | 手动触发重新建库或重建向量索引 |
+| `GET` | `/api/v1/manuals/{manual_id}/file` | 可见权限 | 流式返回 PDF 原件（`application/pdf`，支持 HTTP Range 请求以加速 PDF.js 按页加载） |
+| `DELETE` | `/api/v1/manuals/{manual_id}` | 所有者 / `admin` | 删除手册文件并更新对应隔离索引 |
+
+`POST /api/v1/manuals/upload` 表单字段（`multipart/form-data`）：
+- `file`: PDF 文件（必填，扩展名 `.pdf` 且校验魔数 `%PDF-`，大小上限默认 100MB）
+- `scope`: `"private"`（默认）或 `"global"`（仅 `admin` 允许）
+- `document_number`: 如 `"A5E03379753"`（必填）
+- `edition`: 如 `"04/2018"`（必填）
+- `language`: 默认 `"en"`
+- `device_series`: 如 `"G120_SIM"`（必填）
+- `control_units`: 逗号分隔或 JSON 数组，如 `["CU240E-2"]`
+- `firmware_versions`: 逗号分隔或 JSON 数组，如 `["V4.7 SP10"]`
+- `page_start` / `page_end`: 可选，1-based 闭区间页码（留空则自动探测 PDF 4.2 节书签）
+- `build_vectors`: 布尔值，默认 `true`（解析完成后是否自动构建向量索引）
+
+---
+
+## 8. 监控与管理员统计接口（Traces & Admin）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| `GET` | `/api/v1/traces` | 登录用户 | 查看当前用户的运行 Trace 列表与累计 Token 统计 |
+| `GET` | `/api/v1/admin/overview` | `admin` | 全局总览统计（用户数、会话数、诊断数、手册数、近 7 日 Token 与平均耗时趋势） |

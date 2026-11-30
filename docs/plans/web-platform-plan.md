@@ -1,0 +1,113 @@
+# TuAgent 企业级 Web 平台实施计划（Phase 0 ~ Phase 5）
+
+本计划作为整个全栈平台的执行基线。每个任务完成后请及时勾选，并在每个 Phase 结束时将验证记录沉淀到 `docs/evidence/`、更新 `docs/progress/current-status.md` 并执行 Git 提交。
+
+---
+
+## Phase 0：架构设计、文档体系与工程规范（当前阶段）
+- [x] 创建根目录 `AGENTS.md`（Monorepo 红线、六类文档规范、验证要求与“每次验证完即提交 Git”原则）
+- [x] 建立 `docs/` 六类结构化目录（`intent/`、`product/`、`architecture/`、`plans/`、`evidence/`、`progress/`）
+- [x] 输出项目理解文档（`docs/intent/project-intent.md`）与技术选型决策（`docs/product/product-decisions.md`）
+- [x] 输出系统全景架构图与目录规范（`docs/architecture/system-overview.md`）
+- [x] 输出完整 MySQL 业务库表结构 DDL 与 ER 图（`docs/architecture/database-schema.md`）
+- [x] 输出完整 REST + SSE 前后端 API 契约（`docs/architecture/api-contract.md`）
+- [x] 完善 `.gitignore`，防止后续误提交 `.env`、`storage/`、`node_modules/`、`*.sqlite3`
+- [x] 校验既有核心引擎离线测试与文档链接一致性，记录到 `docs/evidence/phase-0-verification.md` 并提交 Git
+
+---
+
+## Phase 1：后端基础骨架 + JWT 登录鉴权 + 多用户隔离（预计 3～4 天）
+**前置依赖**：Phase 0 完成；本地或 Docker MySQL 中创建 `tuagent_app` 业务库。
+
+### 任务清单
+- [ ] 初始化 `backend/` 独立 Python 项目（`pyproject.toml`、`.env.example`、`app/` 分层目录）
+- [ ] 接入 `SQLAlchemy 2.0 Async + aiomysql + Alembic`，编写 8 张表的 ORM 模型与首版迁移脚本 `0001_initial_schema`
+- [ ] 实现配置中心 `app/core/config.py`（严格区分业务库连接串与遥测库连接参数）与全局异常处理/统一错误响应结构
+- [ ] 实现密码哈希（Argon2/bcrypt）与 JWT Access/Refresh Token 签发、校验及吊销服务
+- [ ] 实现 `/api/v1/health`、`/api/v1/auth/*`（register/login/refresh/logout）、`/api/v1/users/me`
+- [ ] 实现 RBAC 依赖（`get_current_user`、`require_admin`）及管理员接口 `/api/v1/admin/users`
+- [ ] 实现初始化管理员脚本（`python -m app.cli seed-admin`）
+- [ ] 编写 `backend/tests/test_auth_and_isolation.py`，验证注册、登录、Token 刷新/吊销、角色权限与越权拦截
+
+### 验收标准
+- `alembic upgrade head` 在空库可无错建表。
+- `pytest` 与 `ruff check backend` 全部通过；结果归档到 `docs/evidence/phase-1-verification.md`。
+
+---
+
+## Phase 2：Agent SSE 流式对话服务 + 会话与诊断归档（预计 3～5 天）
+**前置依赖**：Phase 1 完成。
+
+### 任务清单
+- [ ] 实现 `session_service.py`：会话 CRUD、软删除、重置，以及 `messages` 表 ↔ `tuagent.messages` 无损双向映射（强校验 `user_id`）
+- [ ] 实现 `runtime_service.py`：
+  - 基于 `asyncio.Queue` 将 `Agent.run(..., on_event=...)` 桥接为 SSE 流（严格遵循 `api-contract.md` 事件名与结构）
+  - 实现 `ActiveRunRegistry` 与同会话并发锁（防止重入返回 `409 SESSION_BUSY`）
+  - 实现 `/api/v1/runs/{run_id}/abort`（校验归属后调用 `agent.abort()`）与客户端断连清理
+  - 实现 `/api/v1/sessions/{session_id}/continue` 显式续跑
+  - 增加 15s SSE `ping` 心跳
+- [ ] 运行结束后事务落盘：新增 `messages`、`run_traces`（含 `TraceRecorder` 耗时与 Token 统计），并自动提取核验通过的 `DiagnosisRecord` 写入 `diagnosis_records`
+- [ ] 实现 `/api/v1/diagnoses` 检索、详情、删除与 Markdown 导出接口，以及 `/api/v1/traces` 接口
+- [ ] 编写后端集成测试（使用 fake `ModelProvider` 离线测试完整 SSE 事件流、并发锁、中途 `abort`、历史恢复与跨用户隔离）
+
+### 验收标准
+- 使用 fake provider 可离线稳定跑通全部 SSE、abort、continue 与诊断归档测试。
+- 使用真实模型联调一轮 G120 故障诊断，确认数据库正确落盘 `messages`、`run_traces` 与 `diagnosis_records`。
+
+---
+
+## Phase 3：PDF 手册网页上传异步建库 + 遥测直连 API（预计 4～5 天）
+**前置依赖**：Phase 2 完成。
+
+### 任务清单
+- [ ] 实现 `telemetry_service.py` 与 `/api/v1/telemetry/*` 接口：
+  - 设备源列表与信号元数据
+  - 波形时序 `/series`（支持 `max_points` 均匀降采样，同时保留关键极值/故障点）
+  - 故障事件标记 `/events` 与设备健康概览 `/health`
+- [ ] 实现 `manual_service.py` 与 `/api/v1/manuals/*` 接口：
+  - `POST /upload`：校验 `.pdf` 魔数、大小上限、同域 SHA-256 去重、按 `storage/manuals/global/` 与 `storage/manuals/users/{user_id}/` 隔离保存
+  - 异步建库任务执行器：串行锁保护同一 `index_dir`，依次执行 `tuagent.manual.importer.import_manual()` 与可选 `build_vectors()`，实时更新 `manual_jobs` 进度与 `manuals.status`
+  - `GET /{manual_id}/file`：强权限校验（`global` 或 `owner_id == current_user.id`）+ HTTP Range 支持
+  - `DELETE /{manual_id}` 与 `POST /{manual_id}/rebuild`
+- [ ] 适配运行时手册路由：当 `manual_scope=all` 时支持同时检索全局索引与当前用户私有索引（评估在 `backend` 服务层组合或扩展 `tuagent.manual` 多索引只读检索能力）
+- [ ] 编写测试：验证 PDF 上传校验、私有手册跨用户不可见/不可下载、异步任务状态流转与异常错误信息落库
+
+### 验收标准
+- 工程师上传私有手册后，仅自己可见、可检索、可预览；管理员上传全局手册后全员可见。
+- 遥测 `/series` 与 `/events` 接口可在 500ms 内返回可供 ECharts 直接绘制的数据。
+
+---
+
+## Phase 4：React + TypeScript 企业级诊断工作台（预计 7～10 天）
+**前置依赖**：Phase 2（核心对话）与 Phase 3（遥测与手册 API）完成。
+
+### 任务清单
+- [ ] 初始化 `frontend/`（Vite + React + TypeScript + Tailwind CSS + shadcn/ui + Zustand + React Router）
+- [ ] 封装 `api/` 客户端：Bearer Token 注入、401 自动无感 Refresh 队列重试、`fetch` + `ReadableStream` 通用 SSE 消费器
+- [ ] 完成登录/注册页与路由守卫，以及企业级应用主壳（侧边栏切换：工作台 / 知识库 / 报告库 / 管理后台）
+- [ ] 完成**三栏核心诊断工作台（`WorkspacePage`）**：
+  - 左栏：会话列表、搜索、新建/重命名/删除、设备源与时间窗/手册范围设置
+  - 中栏：流式 Markdown 渲染（GFM 表格+代码）、快捷诊断模板、停止生成/继续生成按钮、**工具调用折叠时间线卡片**
+  - 右栏（四标签证据工作台）：
+    1. **诊断证据卡**：结构化展示 `DiagnosisRecord` + 一键导出 Markdown
+    2. **遥测波形图（ECharts）**：多信号切换 + 缩放联动 + 故障触发点 `markLine`
+    3. **PDF 原文溯源（react-pdf / PDF.js）**：点击手册引用 `[文档号 · Pxx]` 自动跳转对应 PDF 页
+    4. **Trace 瀑布图**：展示各 Turn 与并行 Tool 耗时区间及 Token 统计
+- [ ] 完成 **PDF 手册管理页（`ManualsPage`）**：拖拽上传表单（填文档号/版次/系列等元数据）、任务进度轮询、预览与删除
+- [ ] 完成 **历史诊断报告库（`ReportsPage`）** 与 **管理员后台（`AdminPage`）**
+- [ ] 运行 `npm run typecheck`、`npm run lint`、`npm run build` 并进行端到端手工验收
+
+### 验收标准
+- 完整演示闭环零报错：登录 → 上传手册 → 选设备提问 → 实时看工具并发执行 → 右侧同步展示诊断证据卡 + ECharts 波形 + PDF 页码定位。
+
+---
+
+## Phase 5：安全加固、容器化部署与展示包装（预计 2～3 天）
+**前置依赖**：Phase 4 完成。
+
+### 任务清单
+- [ ] 编写 `backend/Dockerfile`、`frontend/Dockerfile`、`deploy/nginx.conf`（配置 `proxy_buffering off` 保障 SSE）与根目录 `docker-compose.yml`
+- [ ] 全面安全自查：CORS 收紧、文件上传路径遍历防护、JWT 密钥与密码复杂度校验、越权回归全绿
+- [ ] 在干净环境中验证 `docker compose up --build` 一键拉起全栈服务
+- [ ] 录制端到端演示 GIF/截图，更新根目录 `README.md` 与简历项目总结材料
+- [ ] 归档终期验收证据 `docs/evidence/phase-5-final-acceptance.md` 并更新 `docs/progress/current-status.md`
