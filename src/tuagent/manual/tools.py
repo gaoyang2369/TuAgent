@@ -130,7 +130,7 @@ def _lookup_base(args: LookupArgs) -> dict:
             "source_type": "simulation_design",
             "scope": "G120_SIM / g120_sim_v1",
             "meaning": _SIMULATOR[args.code],
-            "reference": "docs/fault-diagnosis-agent-design.md §6.2",
+            "reference": "docs/architecture-and-usage.md",
         }
     return base
 
