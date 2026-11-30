@@ -322,7 +322,7 @@ class _RunLoop:
                 count + 1 if code == result.error_code else 1,
             )
         else:
-            self._errors.clear()
+            self._errors.pop(name, None)
 
     async def _execute_tools(self, calls: tuple[ToolCall, ...], turn: int) -> None:
         settled = 0

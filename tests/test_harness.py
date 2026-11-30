@@ -305,6 +305,27 @@ class HarnessTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_other_tools_success_does_not_reset_error_streak(self) -> None:
+        attempts = 0
+
+        async def fail(args: Args, ctx: ToolContext) -> ToolOutput:
+            nonlocal attempts
+            attempts += 1
+            return ToolOutput("failed", is_error=True)
+
+        model = ScriptedModel(
+            batch("ok", "fail"), batch("ok", "fail"), batch("ok", "fail"),
+            ModelReply(AssistantMessage("done")),
+        )
+        agent = Agent(model, max_consecutive_tool_errors=2)
+        agent.tools.register("ok", "ok", Args, ok)
+        agent.tools.register("fail", "always fails", Args, fail)
+        self.assertEqual((await agent.run("start")).status, "completed")
+        self.assertEqual(codes(agent), [
+            None, "tool_reported_error", None, "tool_reported_error", None, "repeated_tool_error",
+        ])
+        self.assertEqual(attempts, 2)
+
     def test_invalid_limits(self) -> None:
         for name in (
             "tool_timeout",

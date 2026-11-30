@@ -35,6 +35,36 @@ def history():
 
 
 class ContextTests(unittest.IsolatedAsyncioTestCase):
+    def test_compaction_watermark_counts_text_arguments_and_tool_results(self) -> None:
+        content = "温度" * 100
+        arguments = '{"field":"温度"}'
+        messages = (
+            UserMessage("诊断"),
+            AssistantMessage("取证", (
+                ToolCall("skill", "load_skill", "{}"),
+                ToolCall("old", "query_telemetry", arguments),
+            )),
+            ModelToolResult("skill", content, False),
+            ModelToolResult("old", content, False),
+            AssistantMessage(tool_calls=(ToolCall("new", "query_telemetry", "{}"),)),
+            ModelToolResult("new", content, False),
+        )
+        size = len("诊断取证") + len(arguments) + 2 * len("{}") + 3 * len(content)
+        options = dict(keep_recent_turns=1, max_chars=80, preserve_tools=("load_skill",))
+        for watermark in (size, size + 1):
+            with self.subTest(watermark=watermark):
+                self.assertIs(compact_tool_results(trigger_chars=watermark, **options)(messages), messages)
+        result = compact_tool_results(trigger_chars=size - 1, **options)(messages)
+        self.assertEqual(result[:3], messages[:3])
+        self.assertEqual(result[4:], messages[4:])
+        self.assertIn("compacted from 200 characters", result[3].content)
+        self.assertLessEqual(len(result[3].content), 80)
+
+    def test_invalid_compaction_watermark(self) -> None:
+        for value in (0, -1, True, False):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                compact_tool_results(trigger_chars=value)
+
     def test_preserve_tools_is_scoped_to_each_assistant_batch(self) -> None:
         content = "说明" * 200
         messages = tuple(

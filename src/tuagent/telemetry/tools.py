@@ -192,8 +192,9 @@ def register_telemetry_tools(
     )
     registry.register(
         "query_telemetry",
-        "Read original G120 samples in time and row ID order. Use latest for recent points (up to 1000) "
-        "or window for a half-open Unix millisecond range. Use the history cursor for further pages.",
+        'Read original G120 samples in time and row ID order. Explicitly pass mode="window" with '
+        'start_ms/end_ms (a half-open Unix millisecond range), last_seconds, or a pagination cursor. '
+        'Use mode="latest" with limit for recent points (up to 1000) and omit all window parameters.',
         QueryArgs, tools.execute, read_only=True,
     )
     registry.register(

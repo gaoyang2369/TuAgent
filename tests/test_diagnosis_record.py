@@ -146,6 +146,38 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
         await agent.run("取证")
         return tool_receipts(agent.history)
 
+    def test_submit_tool_schema_describes_metric_and_manual_quote(self) -> None:
+        tools = self.agent(ScriptedModel()).tool_executor().declarations()
+        submit = next(tool for tool in tools if tool.name == "submit_diagnosis_record")
+        definitions = submit.parameters["$defs"]
+        metric = definitions["TelemetryClaim"]["properties"]["metric"]["description"]
+        for term in ("query_telemetry", "省略", "null", "summarize_telemetry", "min", "max", "mean",
+                     "rate_per_second", "total_ms", "longest_continuous_ms", "summarize_device_health", "latest"):
+            self.assertIn(term, metric)
+        quote = definitions["ManualCauseClaim"]["properties"]["quote"]["description"]
+        for term in ("search_manual", "kind='cause'", "excerpt", "逐字子串",
+                     "diagnostic_value", "r0949", "remedy", "cross_reference"):
+            self.assertIn(term, quote)
+
+    async def test_default_context_preserves_early_telemetry_receipt(self) -> None:
+        self.source.data[OVERVOLTAGE] = [
+            sample(i, timestamp=str(T - (99 - i) * 3000), dc_voltage=800.0 if i == 99 else 550.0)
+            for i in range(100)
+        ]
+        query = {"table_name": OVERVOLTAGE, "fields": ["dc_voltage"]}
+        recent = batch(call("query_telemetry", **query, limit=1))
+        model = ScriptedModel(
+            batch(call("query_telemetry", **query, limit=100)),
+            *([recent] * 8),
+            ModelReply(AssistantMessage("完成")),
+        )
+        self.assertEqual((await self.agent(model).run("核查触发点")).status, "completed")
+        receipt = model.requests[1].messages[-1]
+        self.assertIsInstance(receipt, ModelToolResult)
+        self.assertGreater(len(receipt.content.encode("utf-8")), 15 * 1024)
+        self.assertEqual(json.loads(receipt.content)["data"][-1]["values"]["dc_voltage"], 800.0)
+        self.assertEqual(model.requests[-1].messages[2], receipt)
+
     async def test_claims_require_matching_source_value_time_field_unit_and_manual(
         self,
     ) -> None:

@@ -76,10 +76,19 @@ class WindowArgs(SourceArgs):
 
 
 class QueryArgs(WindowArgs):
-    mode: Literal["latest", "window"] = "latest"
+    mode: Literal["latest", "window"] = Field(
+        default="latest",
+        description=(
+            'Explicitly set mode="window" with start_ms/end_ms, last_seconds, or cursor. '
+            'Use mode="latest" with limit for recent samples and omit all window parameters.'
+        ),
+    )
     fields: list[FieldName] = Field(min_length=1, max_length=12)
     limit: int = Field(default=100, strict=True, ge=1, le=1000)
-    cursor: str | None = Field(default=None, min_length=1, max_length=2048)
+    cursor: str | None = Field(
+        default=None, min_length=1, max_length=2048,
+        description='Pass the returned next_cursor with mode="window" for the next page.',
+    )
 
     @model_validator(mode="after")
     def check_mode(self):

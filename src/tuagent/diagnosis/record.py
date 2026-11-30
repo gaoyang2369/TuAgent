@@ -20,7 +20,7 @@ class _RecordModel(BaseModel):
 
 
 class EventClaim(_RecordModel):
-    event_ref: Text
+    event_ref: Text = Field(description="原样引用本会话工具返回的事件 ref。")
     code: Text
     code_field: CodeField
     trigger_beijing: Text | None = None
@@ -33,7 +33,7 @@ class EventClaim(_RecordModel):
 
 
 class TelemetryClaim(_RecordModel):
-    ref: Text
+    ref: Text = Field(description="原样引用本会话工具返回的采样点或统计桶 ref。")
     field: Text
     value: FiniteFloat | str
     unit: str
@@ -50,7 +50,14 @@ class TelemetryClaim(_RecordModel):
             "longest_continuous_ms",
         ]
         | None
-    ) = None
+    ) = Field(
+        default=None,
+        description=(
+            "query_telemetry 原始点必须省略 metric 或填 null。仅对 summarize_telemetry "
+            "结果填写 min、max、mean、rate_per_second、total_ms 或 longest_continuous_ms，"
+            "对 summarize_device_health 结果填写 min、max 或 latest，均须与引用值对应。"
+        ),
+    )
 
 
 class ManualCauseClaim(_RecordModel):
@@ -61,7 +68,10 @@ class ManualCauseClaim(_RecordModel):
     applicability_status: Literal[
         "candidate_only", "matches_supplied_scope", "document_scope_only"
     ]
-    quote: Text
+    quote: Text = Field(description=(
+        "必须是本次 search_manual 返回的 kind='cause' 段落 excerpt 中的逐字子串。"
+        "不要填写 diagnostic_value（如 r0949）、remedy 或 cross_reference 摘录。"
+    ))
     assessment: Text
 
 

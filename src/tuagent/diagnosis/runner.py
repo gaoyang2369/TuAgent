@@ -165,7 +165,10 @@ def build_diagnosis_agent(
         max_run_seconds=max_run_seconds,
         max_tool_calls=max_tool_calls,
         max_consecutive_tool_errors=max_consecutive_tool_errors,
-        transform_context=compact_tool_results(preserve_tools=("load_skill",)),
+        transform_context=compact_tool_results(
+            keep_recent_turns=8, max_chars=4000, trigger_chars=80_000,
+            preserve_tools=("load_skill",),
+        ),
     )
     return agent
 

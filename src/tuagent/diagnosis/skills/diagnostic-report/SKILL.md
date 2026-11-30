@@ -20,3 +20,6 @@ description: 将已有诊断记录或实时遥测整理为可追溯的中文 Mar
 工具集中提供 submit_diagnosis_record 时，将事件、遥测和手册原因整理为结构化记录并提交。原始点使用存储值与存储单位；健康摘要点使用规范值与单位。桶注明 metric、桶起始北京时间和规范单位，变化率带每秒单位。按 evidence_mismatch 中的字段回查或修正，直到 accepted，再交付返回的 Markdown。缺少证据的推测列入待核实项。
 
 原始点保留工具返回的 ref、字段、值与单位、北京时间及行 ID；桶保留 ref、起止时间、字段、指标、桶宽及相关阈值与来源。事件保留事件 ref 和可确认的边界。手册条目与原因分别引用同码同文档的 sha256、文号、版次、PDF 页、适用性和可见原文。结论所用数值和引文须可由记录复查。缺证处直接说明。
+
+提交 submit_diagnosis_record 时，报告采用的每个关键物理量峰值、触发点数值、功率极值或统计桶数值都须作为独立的 telemetry_claims 条目。即使共用同一 ref，也按字段和指标逐项填写，不能只在其他条目的 note 中提及。query_telemetry 原始点省略 metric 或填 null。
+manual_causes 的 quote 只取本次 search_manual 返回的 kind='cause' 段落 excerpt 中的逐字子串。将 r0949 等诊断值、补救措施及需查阅的交叉引用列入 pending_checks。

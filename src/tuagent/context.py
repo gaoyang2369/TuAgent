@@ -11,17 +11,29 @@ def compact_tool_results(
     *,
     keep_recent_turns: int = 2,
     max_chars: int = 2000,
+    trigger_chars: int | None = None,
     preserve_tools: Collection[str] = (),
 ) -> ContextTransform:
-    """Keep the newest tool batches intact. Older long results retain a prefix and length."""
+    """Shorten old tool results once message content and call arguments exceed trigger_chars."""
     if type(keep_recent_turns) is not int or keep_recent_turns < 0:
         raise ValueError("keep_recent_turns must be a nonnegative integer")
     if type(max_chars) is not int or max_chars < 1:
         raise ValueError("max_chars must be a positive integer")
+    if trigger_chars is not None and (type(trigger_chars) is not int or trigger_chars < 1):
+        raise ValueError("trigger_chars must be a positive integer")
 
     preserved = frozenset(preserve_tools)
 
     def compact(messages: tuple[ModelMessage, ...]) -> tuple[ModelMessage, ...]:
+        if trigger_chars is not None:
+            size = sum(len(message.content) for message in messages)
+            size += sum(
+                len(call.arguments)
+                for message in messages if isinstance(message, AssistantMessage)
+                for call in message.tool_calls
+            )
+            if size <= trigger_chars:
+                return messages
         batches = [
             i
             for i, m in enumerate(messages)
