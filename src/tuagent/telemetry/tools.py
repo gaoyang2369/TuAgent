@@ -166,7 +166,7 @@ class _TelemetryTools:
                 "profile_version": args.profile_version,
             }
             return ToolOutput(_dump(error), details=error, is_error=True)
-        return ToolOutput(_model_content(result), details=result)
+        return ToolOutput(_model_content(result), details=json.loads(_dump(result)))
 
     async def execute(self, args: Any, context: ToolContext) -> ToolOutput:
         return await asyncio.to_thread(self._output, args)

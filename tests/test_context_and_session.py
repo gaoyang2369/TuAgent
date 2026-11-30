@@ -2,11 +2,15 @@ import asyncio
 import json
 import os
 import unittest
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fakes import ScriptedModel
+from test_telemetry import BASE, OVERVOLTAGE, MemorySource, sample
+from tuagent.telemetry import register_telemetry_tools
 from tuagent import (
     Agent,
     AssistantMessage,
@@ -31,6 +35,50 @@ def history():
 
 
 class ContextTests(unittest.IsolatedAsyncioTestCase):
+    def test_preserve_tools_is_scoped_to_each_assistant_batch(self) -> None:
+        content = "说明" * 200
+        messages = tuple(
+            message
+            for name in ("load_skill", "query_telemetry")
+            for message in (
+                AssistantMessage(tool_calls=(ToolCall("reused", name, "{}"),)),
+                ModelToolResult("reused", content, False),
+            )
+        )
+        compact = compact_tool_results(
+            keep_recent_turns=0, max_chars=80, preserve_tools=("load_skill",)
+        )
+        result = compact(messages)
+        self.assertEqual(result[:3], messages[:3])
+        self.assertIn("compacted", result[-1].content)
+
+    async def test_real_types_in_telemetry_history_are_json_safe(self) -> None:
+        source = MemorySource()
+        source.data[OVERVOLTAGE] = [
+            sample(0, dc_voltage=Decimal("557.25"), create_time=datetime(2026, 1, 2))
+        ]
+        args = {"table_name": OVERVOLTAGE, "fields": ["dc_voltage", "create_time"]}
+        call = ToolCall("r", "query_telemetry", json.dumps(args))
+        agent = Agent(
+            ScriptedModel(
+                ModelReply(AssistantMessage(tool_calls=(call,))),
+                ModelReply(AssistantMessage("ok")),
+            )
+        )
+        register_telemetry_tools(agent.tools, source=source, clock_ms=lambda: BASE + 1)
+        await agent.run("读取")
+        receipt = agent.history[-2]
+        assert isinstance(receipt, ToolResultMessage)
+        self.assertFalse(receipt.is_error, receipt.content)
+        self.assertEqual(
+            receipt.details["data"][0]["values"],
+            {"dc_voltage": 557.25, "create_time": "2026-01-02T00:00:00.000+08:00"},
+        )
+        with TemporaryDirectory() as tmp:
+            store = JsonlSessionStore(Path(tmp) / "session.jsonl")
+            store.save(agent.history)
+            self.assertEqual(store.load(), agent.history)
+
     async def test_sync_async_transforms_only_change_requests(self):
         for asynchronous in (False, True):
             with self.subTest(asynchronous=asynchronous):

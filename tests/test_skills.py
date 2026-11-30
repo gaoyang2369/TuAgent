@@ -62,6 +62,10 @@ class SkillTests(unittest.IsolatedAsyncioTestCase):
         register_skill_tools(registry, skills)
         executor = ToolExecutor(registry)
         self.assertTrue(executor.is_read_only("load_skill"))
+        extra = await executor.execute(
+            ToolCall("extra", "load_skill", '{"name":"read","path":"elsewhere"}')
+        )
+        self.assertEqual(extra.error_code, "invalid_arguments")
         for name in ("read", "missing"):
             result = await executor.execute(
                 ToolCall(name, "load_skill", json.dumps({"name": name}))
@@ -80,7 +84,13 @@ class SkillTests(unittest.IsolatedAsyncioTestCase):
         skills = load_builtin_diagnosis_skills()
         names = [meta.name for meta in skills.list()]
         self.assertEqual(
-            names, ["diagnostic-report", "fault-diagnosis", "telemetry-analysis"]
+            names,
+            [
+                "diagnostic-report",
+                "fault-diagnosis",
+                "operational-report",
+                "telemetry-analysis",
+            ],
         )
         scope = WindowArgs(table_name="sim_normal", last_seconds=60)
         default = diagnosis_agent(ScriptedModel(), scope, Path(".")).tool_executor()

@@ -1,5 +1,14 @@
 """Run a diagnosis and render or save its supporting evidence."""
 
+from .record import (
+    DiagnosisRecord,
+    EventClaim,
+    ManualCauseClaim,
+    TelemetryClaim,
+    register_diagnosis_record_tool,
+    render_diagnosis_markdown,
+    verify_diagnosis_record,
+)
 from .report import (
     CHECKS,
     FaultScan,
@@ -11,6 +20,7 @@ from .report import (
 from .report import save_diagnosis, stop_report, text_sha256, tool_receipts
 from .runner import (
     FAULT_DIAGNOSIS,
+    build_diagnosis_agent,
     EventQuestion,
     diagnosis_agent,
     event_question,
@@ -21,6 +31,14 @@ from .voltage import voltage_read
 
 __all__ = [
     "CHECKS",
+    "DiagnosisRecord",
+    "EventClaim",
+    "ManualCauseClaim",
+    "TelemetryClaim",
+    "build_diagnosis_agent",
+    "register_diagnosis_record_tool",
+    "render_diagnosis_markdown",
+    "verify_diagnosis_record",
     "FAULT_DIAGNOSIS",
     "EventQuestion",
     "FaultScan",

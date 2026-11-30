@@ -33,7 +33,10 @@ def _code_observations(
         yield first, None if conflict else first_code, conflict
 
 
-def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition: Row) -> Row:
+def find_events(
+    db: TelemetryReader, args: EventArgs, window: Window, definition: Row,
+    *, health_summary: bool = False,
+) -> Row:
     name = args.code_field
     fields = (name,)
     prior = None
@@ -52,6 +55,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
     changes: list[Row] = []
     event_count = change_count = new_trigger_count = 0
     latest_trigger = None
+    by_code: dict[str, int] = {}
     conflicting_times = 0
     first_in_window = True
     active = None
@@ -88,9 +92,11 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
         )
         if trigger is not None:
             new_trigger_count += 1
+            if health_summary:
+                by_code[event["code"]] = by_code.get(event["code"], 0) + 1
             latest_trigger = {"code": event["code"], "trigger": trigger, "ref": event["ref"]}
         event_count += 1
-        if len(events) < _EVENT_LIMIT:
+        if not health_summary and len(events) < _EVENT_LIMIT:
             events.append(event)
 
     rows = db.samples(args.table_name, fields, scan_start, window.available_end)
@@ -101,7 +107,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
             continue
         conflicting_times += conflict
         adjacent = previous_ms is not None and ms - previous_ms == PERIOD_MS
-        if first_in_window and adjacent and code is not None and previous_code not in (None, "0"):
+        if first_in_window and adjacent and code is not None and previous_code is not None and previous_code != "0":
             assert prior is not None
             active = begin(previous_code, prior, "continued_from_before_window")
         first_in_window = False
@@ -110,7 +116,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
             if active is not None:
                 finish(active, "invalid_code" if adjacent else "sampling_gap")
                 active = None
-            if code not in (None, "0"):
+            if code is not None and code != "0":
                 if previous_ms is None:
                     reason = "unknown_missing_predecessor"
                 elif not adjacent:
@@ -134,7 +140,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
                 finish(active, "code_change", row=row, next_code=code)
             if args.target_code in (None, previous_code, code):
                 change_count += 1
-                if len(changes) < _EVENT_LIMIT:
+                if not health_summary and len(changes) < _EVENT_LIMIT:
                     changes.append({"from": previous_code, "to": code, "at": sample_time(row)})
             active = begin(code, row, "code_change", prior_code=previous_code)
         previous_ms, previous_code = ms, code
@@ -143,6 +149,17 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
         assert previous_ms is not None
         boundary = "sampling_gap_at_end" if previous_ms + PERIOD_MS < window.available_end else "window_open"
         finish(active, boundary)
+    if health_summary:
+        known_end = (
+            coverage.points > 0 and previous_ms is not None and previous_code is not None
+            and window.end_ms == window.available_end and window.end_ms - previous_ms <= PERIOD_MS
+        )
+        return {
+            "code_field": name, "new_trigger_count": new_trigger_count, "event_count": event_count,
+            "by_code": dict(sorted(by_code.items(), key=lambda pair: (-pair[1], pair[0]))),
+            "latest_confirmed_trigger": latest_trigger,
+            "active_at_window_end": previous_code != "0" if known_end else None,
+        }
     return {
         "coverage": coverage.result(window), "values_are": "stored",
         "code_field": name, "target_code": args.target_code,

@@ -2,16 +2,23 @@
 
 import json
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
 from ..agent import Agent
+from ..context import compact_tool_results
 from ..manual import register_manual_tools
-from ..messages import AssistantMessage, ToolCall
+from ..messages import AssistantMessage, Message, ToolCall
 from ..model import ModelProvider
 from ..skills import SkillRegistry, register_skill_tools
-from ..telemetry import TELEMETRY_ANALYSIS_PROMPT, register_telemetry_tools
+from ..telemetry import (
+    TELEMETRY_ANALYSIS_PROMPT,
+    TelemetrySource,
+    register_health_summary_tool,
+    register_telemetry_tools,
+)
 from ..telemetry.contracts import CodeField, EventArgs, WindowArgs
 from ..telemetry.data import beijing
 from ..tools import ToolContext, ToolOutput, ToolRegistry
@@ -28,6 +35,7 @@ from .report import (
     tool_receipts,
 )
 from .types import Payload, Receipt
+from .record import register_diagnosis_record_tool
 from .voltage import voltage_read
 
 FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
@@ -94,6 +102,63 @@ def load_builtin_diagnosis_skills() -> SkillRegistry:
     return skills
 
 
+def _window_scope(window: WindowArgs) -> str:
+    if window.start_ms is not None:
+        assert window.end_ms is not None
+        return (
+            f"请求窗口 [{window.start_ms}, {window.end_ms}) 毫秒，"
+            f"北京时间 [{beijing(window.start_ms)}, {beijing(window.end_ms)})。"
+        )
+    return f"请求窗口为最近 {window.last_seconds} 秒。"
+
+
+def build_diagnosis_agent(
+    provider: ModelProvider,
+    index_dir: Path,
+    *,
+    window: WindowArgs | None = None,
+    source: TelemetrySource | None = None,
+    env_file: Path | None = None,
+    expected_source_sha256: str | None = None,
+    clock_ms: Callable[[], int] | None = None,
+    manual_pilot: bool = False,
+    history: Sequence[Message] | None = None,
+    max_parallel_tools: int = 4,
+) -> Agent:
+    """Assemble a multi-turn G120 agent using its committed, uncompressed receipts."""
+    skills = load_builtin_diagnosis_skills()
+    prompt = skills.catalog_prompt()
+    if window is not None:
+        window.require_window()
+        prompt += (
+            f"\n\n默认数据源 {window.table_name}，字段版本 {window.profile_version}。"
+            + _window_scope(window)
+        )
+    registry = ToolRegistry()
+    for register in (register_telemetry_tools, register_health_summary_tool):
+        register(
+            registry,
+            source=source,
+            env_file=env_file,
+            expected_source_sha256=expected_source_sha256,
+            clock_ms=clock_ms,
+        )
+    register_manual_tools(registry, index_dir=index_dir, chinese_pilot=manual_pilot)
+    register_skill_tools(registry, skills)
+    # The serial submit handler sees prior results even within the current tool batch.
+    register_diagnosis_record_tool(registry, lambda: tool_receipts(agent.history))
+    agent = Agent(
+        provider,
+        system_prompt=prompt,
+        tools=registry,
+        max_turns=18,
+        history=history,
+        max_parallel_tools=max_parallel_tools,
+        transform_context=compact_tool_results(preserve_tools=("load_skill",)),
+    )
+    return agent
+
+
 def diagnosis_agent(
     provider: ModelProvider,
     window: WindowArgs,
@@ -117,14 +182,7 @@ def diagnosis_agent(
             partial(_scope_event_handler, event_target_code),
         )
         scope += f"原问已限定 target_code={event_target_code}，首次读取、分窗和复核均沿用此码。"
-    if window.start_ms is not None:
-        assert window.end_ms is not None
-        scope += (
-            f"请求窗口 [{window.start_ms}, {window.end_ms}) 毫秒，"
-            f"北京时间 [{beijing(window.start_ms)}, {beijing(window.end_ms)})。"
-        )
-    else:
-        scope += f"请求窗口为最近 {window.last_seconds} 秒。"
+    scope += _window_scope(window)
     if use_skills:
         skills = load_builtin_diagnosis_skills()
         register_skill_tools(registry, skills)

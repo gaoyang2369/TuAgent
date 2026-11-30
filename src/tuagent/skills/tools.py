@@ -1,6 +1,6 @@
 import json
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ..tools import ToolContext, ToolOutput, ToolRegistry
 from .loader import SkillRegistry
@@ -9,6 +9,7 @@ _MAX_INSTRUCTION_CHARS = 16_384
 
 
 class LoadSkillArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str
 
 
