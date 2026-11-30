@@ -10,6 +10,7 @@ from tuagent.telemetry.mysql import MySQLConfig, MySQLTelemetrySource
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.schemas.conversations import Window
+from app.services.manual_runtime import configure_manual_tools, index_dirs
 from app.services.session_service import session_window
 
 
@@ -19,20 +20,18 @@ class RunOptions:
     source: TableName | None
     window: Window
     index_dir: Path
+    extra_index_dirs: tuple[Path, ...] = ()
 
     @classmethod
     def resolve(cls, session, request, settings):
         scope = (request and request.manual_scope) or session.manual_scope
-        index = settings.default_manual_index_dir
-        if scope == "private":
-            index = (
-                settings.storage_dir / "manuals" / "users" / session.user_id / "index"
-            )
+        primary, *extra = index_dirs(settings, session.user_id, scope)
         return cls(
             session.model_name or settings.llm_default_model,
             (request and request.override_source) or session.default_source,
             (request and request.override_window) or session_window(session),
-            index,
+            primary,
+            tuple(extra),
         )
 
 
@@ -93,7 +92,7 @@ class AgentFactory:
                 table_name=options.source,
                 **options.window.model_dump(exclude={"mode"}),
             )
-        return build_diagnosis_agent(
+        agent = build_diagnosis_agent(
             provider,
             options.index_dir,
             source=self.source,
@@ -101,6 +100,10 @@ class AgentFactory:
             window=window,
             history=history,
         )
+        configure_manual_tools(
+            agent, (options.index_dir, *options.extra_index_dirs), self.settings
+        )
+        return agent
 
     async def close(self):
         if self.client is not None:

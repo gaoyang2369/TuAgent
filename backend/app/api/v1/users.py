@@ -9,6 +9,11 @@ from app.services import user_service
 router = APIRouter(tags=["users"])
 
 
+@router.get("/admin/overview")
+async def overview(db: Db, admin: Admin):
+    return await user_service.overview(db)
+
+
 @router.get("/users/me")
 async def me(db: Db, user: CurrentUser) -> Profile:
     return await user_service.profile(db, user)

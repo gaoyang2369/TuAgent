@@ -27,6 +27,7 @@ class RunEvents:
         self.names = {}
         self.results = {}
         self.started = {}
+        self.received_delta = False
 
     def send(self, kind, **fields):
         self.sequence += 1
@@ -37,8 +38,16 @@ class RunEvents:
     def observe(self, event):
         if event.kind in ("run_start", "run_end"):
             return
+        if event.kind == "turn_start":
+            self.received_delta = False
         if event.kind == "message":
             message = event.message
+            if (
+                isinstance(message, AssistantMessage)
+                and message.content
+                and not self.received_delta
+            ):
+                self.send("text_delta", turn=event.turn, delta=message.content)
             if isinstance(message, AssistantMessage) and message.tool_calls:
                 self.names = {c.id: c.name for c in message.tool_calls}
                 self.send(
@@ -72,6 +81,7 @@ class RunEvents:
                 summary=result.content[:240] if result else "",
             )
         elif event.kind == "text_delta":
+            self.received_delta = True
             self.send("text_delta", turn=event.turn, delta=event.delta)
         elif event.kind == "turn_end":
             self.send("turn_end", turn=event.turn, usage=token_usage(event.usage))

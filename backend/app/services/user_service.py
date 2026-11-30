@@ -1,11 +1,65 @@
-from sqlalchemy import func, or_, select
+from datetime import datetime, time, timedelta
+
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, not_found
-from app.models.tables import DiagnosisRecord, Manual, Session, User
+from app.core.security import utc_now
+from app.models.tables import DiagnosisRecord, Manual, RunTrace, Session, User
 from app.schemas.users import Profile, PublicUser, UpdateUser, UserPage, UserStats
 
 from .ownership import user_scoped_query
+
+
+async def overview(db: AsyncSession):
+    models = {
+        "user_count": User,
+        "session_count": Session,
+        "diagnosis_count": DiagnosisRecord,
+        "manual_count": Manual,
+    }
+    counts = await db.execute(
+        select(
+            *(
+                select(func.count()).select_from(model).scalar_subquery().label(key)
+                for key, model in models.items()
+            )
+        )
+    )
+    now = utc_now()
+    first = now.date() - timedelta(days=6)
+    day = func.date(RunTrace.started_at)
+    rows = await db.execute(
+        select(
+            day,
+            func.count(),
+            func.sum(RunTrace.total_tokens),
+            func.avg(case((RunTrace.finished_at.is_not(None), RunTrace.duration_ms))),
+        )
+        .where(RunTrace.started_at.between(datetime.combine(first, time.min), now))
+        .group_by(day)
+    )
+    daily = {str(date): (runs, int(tokens), avg) for date, runs, tokens, avg in rows}
+    trend = []
+    for offset in range(7):
+        date = (first + timedelta(days=offset)).isoformat()
+        runs, tokens, avg = daily.get(date, (0, 0, None))
+        trend.append(
+            {
+                "date": date,
+                "run_count": runs,
+                "total_tokens": tokens,
+                "avg_duration_ms": avg,
+            }
+        )
+    return {
+        **counts.mappings().one(),
+        "last_7_days": {
+            "run_count": sum(row["run_count"] for row in trend),
+            "total_tokens": sum(row["total_tokens"] for row in trend),
+            "daily": trend,
+        },
+    }
 
 
 async def profile(db: AsyncSession, user: User) -> Profile:

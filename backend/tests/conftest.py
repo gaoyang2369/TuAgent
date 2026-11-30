@@ -28,7 +28,15 @@ def migration_config():
 @pytest.fixture
 def app(db_url, migration_config):
     command.upgrade(migration_config, "head")
-    return create_app(Settings(_env_file=None))
+    tmp_path = Path(db_url.removeprefix("sqlite+aiosqlite:///")).parent
+    return create_app(
+        Settings(
+            _env_file=None,
+            storage_dir=tmp_path / "storage",
+            default_manual_index_dir=tmp_path / "baseline",
+            ollama_base_url="",
+        )
+    )
 
 
 @pytest.fixture

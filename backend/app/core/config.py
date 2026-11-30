@@ -53,6 +53,10 @@ class Settings(DatabaseSettings):
     llm_base_url: str = "https://api.deepseek.com"
     llm_default_model: str = "deepseek-chat"
     default_manual_index_dir: Path = BACKEND_DIR.parent / ".manual" / "index"
+    max_manual_upload_bytes: PositiveInt = 100 * 1024 * 1024
+    public_api_base_url: str = "http://localhost:8000"
+    ollama_base_url: str = ""
+    embedding_model: str = "qwen3-embedding:8b"
     sse_ping_seconds: PositiveInt = 15
     jwt_secret_key: SecretStr = Field(min_length=32)
     jwt_access_minutes: PositiveInt = 30

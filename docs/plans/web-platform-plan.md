@@ -56,25 +56,29 @@
 
 ---
 
-## Phase 3：PDF 手册网页上传异步建库 + 遥测直连 API（预计 4～5 天）
+## Phase 3：PDF 手册网页上传异步建库 + 遥测直连 API（已完成）
 **前置依赖**：Phase 2 完成。
 
 ### 任务清单
-- [ ] 实现 `telemetry_service.py` 与 `/api/v1/telemetry/*` 接口：
+- [x] 实现 `telemetry_service.py` 与 `/api/v1/telemetry/*` 接口：
   - 设备源列表与信号元数据
   - 波形时序 `/series`（支持 `max_points` 均匀降采样，同时保留关键极值/故障点）
   - 故障事件标记 `/events` 与设备健康概览 `/health`
-- [ ] 实现 `manual_service.py` 与 `/api/v1/manuals/*` 接口：
+- [x] 实现 `manual_service.py` 与 `/api/v1/manuals/*` 接口：
   - `POST /upload`：校验 `.pdf` 魔数、大小上限、同域 SHA-256 去重、按 `storage/manuals/global/` 与 `storage/manuals/users/{user_id}/` 隔离保存
   - 异步建库任务执行器：串行锁保护同一 `index_dir`，依次执行 `tuagent.manual.importer.import_manual()` 与可选 `build_vectors()`，实时更新 `manual_jobs` 进度与 `manuals.status`
   - `GET /{manual_id}/file`：强权限校验（`global` 或 `owner_id == current_user.id`）+ HTTP Range 支持
   - `DELETE /{manual_id}` 与 `POST /{manual_id}/rebuild`
-- [ ] 适配运行时手册路由：当 `manual_scope=all` 时支持同时检索全局索引与当前用户私有索引（评估在 `backend` 服务层组合或扩展 `tuagent.manual` 多索引只读检索能力）
-- [ ] 编写测试：验证 PDF 上传校验、私有手册跨用户不可见/不可下载、异步任务状态流转与异常错误信息落库
+- [x] 适配运行时手册路由：当 `manual_scope=all` 时支持同时检索全局索引与当前用户私有索引，合并摘录并保留原始页码和适用性回执
+- [x] 编写测试：验证 PDF 上传校验、私有手册跨用户不可见/不可下载、异步任务状态流转与异常错误信息落库
+
+- [x] 完成管理员七日统计与非流式模型文本回退，核实 MySQL 业务库版本 `0001`。
 
 ### 验收标准
 - 工程师上传私有手册后，仅自己可见、可检索、可预览；管理员上传全局手册后全员可见。
 - 遥测 `/series` 与 `/events` 接口可在 500ms 内返回可供 ECharts 直接绘制的数据。
+
+验证结果见 [Phase 3 验证记录](../evidence/phase-3-verification.md)。
 
 ---
 

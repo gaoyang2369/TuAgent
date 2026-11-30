@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.deps import Db
 from app.core.errors import AppError
 
-from . import auth, diagnoses, runs, sessions, traces, users
+from . import auth, diagnoses, manuals, runs, sessions, telemetry, traces, users
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth.router)
@@ -14,6 +14,8 @@ router.include_router(sessions.router)
 router.include_router(runs.router)
 router.include_router(diagnoses.router)
 router.include_router(traces.router)
+router.include_router(manuals.router)
+router.include_router(telemetry.router)
 
 
 @router.get("/health")

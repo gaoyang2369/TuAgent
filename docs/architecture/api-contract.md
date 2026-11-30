@@ -131,7 +131,7 @@ Authorization: Bearer <access_token>
 
 Phase 2 使用单个 ASGI worker 管理活跃 Agent。每个运行的 UUID 同时用于 SSE、abort、消息关联及 Trace 查询；除心跳外，事件序号按发送顺序递增。消息、会话统计、终态 Trace 与诊断记录提交后，服务端才发送 `diagnosis_record` 和 `run_end`。断连会触发中止，随后可以通过会话详情和 Trace 查询结算结果。
 
-手册范围为 `global` 或 `all` 时使用 `DEFAULT_MANUAL_INDEX_DIR`，`private` 指向当前用户的 `storage/manuals/users/{user_id}/index`。全局与私有索引的联合检索留在 Phase 3。
+运行时 `global` 读取 `storage/manuals/global/index`，目录没有已发布索引时使用 `DEFAULT_MANUAL_INDEX_DIR` 的基线。`private` 仅读取当前用户的索引。`all` 同时查询两者，交替合并并去重摘录。相同代码命中不同版次时，`lookup_drive_code` 返回 `ambiguous_version`，指定文档编号或版次后可获取唯一回执。
 
 ### 4.3 SSE 事件流协议（与 `tuagent.events.RunEvent` 映射）
 
@@ -170,6 +170,12 @@ data: <json_payload>
 | `GET` | `/api/v1/telemetry/sources/{table_name}/events` | 获取窗口内 `fault_code` / `alarm_code` 触发事件点（用于 ECharts `markLine` 标红线） |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/health` | 获取设备健康摘要（复用 `summarize_device_health`） |
 
+设备列表返回 `{"items": [...]}`，每项含 `table_name`、中文 `description` 和 `profile_version`。元数据的 `fields` 数组沿用 SDK 字典字段，包括 `field_name`、`description`、`canonical_unit`、`scale_factor` 与 `offset_value`。
+
+曲线、事件及健康接口的时间窗均为左闭右开，默认最近 3600 秒，最长七天。`last_seconds` 与 `start_ms`、`end_ms` 互斥。曲线的 `fields` 为 1～12 个不同的数值或状态字段，`max_points` 为 10～2000，默认 500。数值按字典换算，缺测返回 `null`。北京时间使用带 `+08:00` 的 ISO 8601 字符串。降采样优先保留首尾、各数值字段极值和触发行，剩余名额均匀取点。独立的 `fault_markers` 保留 SDK 确认的触发点；`markers_truncated` 表示底层事件列表已达上限。
+
+`events` 接受 `code_field=fault_code|alarm_code` 与可选 `target_code`，返回 `events`、`new_trigger_count`、`latest_confirmed_trigger` 与覆盖信息。`health` 返回 SDK 的 `status_breakdown`、`signal_stats`、`fault_summary` 和 `alarm_summary`。字段、版本或窗口无效返回 400，遥测配置或连接故障返回 `503 TELEMETRY_UNAVAILABLE`。
+
 `GET /series` 响应示例（直接适配 ECharts）：
 ```json
 {
@@ -182,10 +188,10 @@ data: <json_payload>
     { "name": "speed_actual", "unit": "rpm" }
   ],
   "points": [
-    { "id": 1001, "timestamp_ms": 1732978100000, "time_beijing": "2026-11-30 22:21:40.000", "dc_voltage": 540.2, "speed_actual": 1480.0 }
+    { "id": 1001, "timestamp_ms": 1732978100000, "time_beijing": "2024-11-30T22:48:20.000+08:00", "dc_voltage": 540.2, "speed_actual": 1480.0 }
   ],
   "fault_markers": [
-    { "code": "F30002", "code_field": "fault_code", "timestamp_ms": 1732978123000, "time_beijing": "2026-11-30 22:22:03.000" }
+    { "code": "F30002", "code_field": "fault_code", "timestamp_ms": 1732978123000, "time_beijing": "2024-11-30T22:48:43.000+08:00" }
   ]
 }
 ```
@@ -213,9 +219,9 @@ data: <json_payload>
 | `POST` | `/api/v1/manuals/upload` | 登录用户（`scope=global` 需 `admin`） | `multipart/form-data` 上传 PDF 并创建异步建库任务，立即返回 `202 Accepted`（含 `manual_id` 与 `job_id`） |
 | `GET` | `/api/v1/manuals/{manual_id}` | 可见权限 | 查看手册元数据与最近一次建库任务详情 |
 | `GET` | `/api/v1/manuals/{manual_id}/jobs` | 可见权限 | 查看该手册的历史异步建库任务与进度 |
-| `POST` | `/api/v1/manuals/{manual_id}/rebuild` | 所有者 / `admin` | 手动触发重新建库或重建向量索引 |
+| `POST` | `/api/v1/manuals/{manual_id}/rebuild` | 私有仅本人，全局仅管理员 | 手动触发重新建库或重建向量索引 |
 | `GET` | `/api/v1/manuals/{manual_id}/file` | 可见权限 | 流式返回 PDF 原件（`application/pdf`，支持 HTTP Range 请求以加速 PDF.js 按页加载） |
-| `DELETE` | `/api/v1/manuals/{manual_id}` | 所有者 / `admin` | 删除手册文件并更新对应隔离索引 |
+| `DELETE` | `/api/v1/manuals/{manual_id}` | 私有仅本人，全局仅管理员 | 删除手册文件并更新对应隔离索引 |
 
 `POST /api/v1/manuals/upload` 表单字段（`multipart/form-data`）：
 - `file`: PDF 文件（必填，扩展名 `.pdf` 且校验魔数 `%PDF-`，大小上限默认 100MB）
@@ -227,7 +233,13 @@ data: <json_payload>
 - `control_units`: 逗号分隔或 JSON 数组，如 `["CU240E-2"]`
 - `firmware_versions`: 逗号分隔或 JSON 数组，如 `["V4.7 SP10"]`
 - `page_start` / `page_end`: 可选，1-based 闭区间页码（留空则自动探测 PDF 4.2 节书签）
-- `build_vectors`: 布尔值，默认 `true`（解析完成后是否自动构建向量索引）
+- `build_vectors`: 布尔值，默认 `true`。配置 `OLLAMA_BASE_URL` 和 `EMBEDDING_MODEL` 后构建向量。关闭或未配置时使用规则检索，`has_vectors=false`。
+
+上传和重建均返回 202，响应含 `manual_id`、`job_id`、`manual` 和 `job`。重建可传查询参数 `build_vectors=false`；相同手册已有活动任务时返回 `409 MANUAL_JOB_ACTIVE`。状态轮询使用详情的 `latest_job` 或 `/jobs` 的 `items`（最新在前）。任务依次报告 `pending/0`、`parsing/20`、`indexing/60`、可选 `embedding/80` 和 `succeeded/100`；失败时手册与任务均含 `error_message`。
+
+列表支持 `page`、`page_size`、`scope`、`status`、`device_series`，以及匹配文件名、文档编号和版次的 `q`。各列表项同样含 `latest_job`。私有手册的所有操作均限本人，管理员也受此限制；工程师可读取全局手册，只有管理员能上传、重建或删除全局手册。
+
+PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回 206 和 `Content-Range: bytes 0-15/{文件字节数}`，越界返回 416。PDF.js 读取引用时须携带 Bearer 凭据。手册引用 URL 使用部署配置 `PUBLIC_API_BASE_URL` 加受鉴权的文件路径和 `#page=N`。删除已索引手册时同时清理段落、词项及该域的旧向量文件。剩余手册可立即使用规则检索，重建其中任一本即可恢复该域向量。
 
 ---
 
@@ -237,3 +249,5 @@ data: <json_payload>
 |---|---|---|---|
 | `GET` | `/api/v1/traces` | 登录用户 | 查看当前用户的运行 Trace 列表与累计 Token 统计 |
 | `GET` | `/api/v1/admin/overview` | `admin` | 全局总览统计（用户数、会话数、诊断数、手册数、近 7 日 Token 与平均耗时趋势） |
+
+总量字段为 `user_count`、`session_count`（含归档会话）、`diagnosis_count` 和 `manual_count`。`last_7_days` 包含运行数 `run_count`、用量 `total_tokens` 和七项 `daily`。按运行开始的 UTC 自然日归组，含当天，升序排列。每日返回日期、运行数、Token 数与已结束运行的平均耗时 `avg_duration_ms`；当天无已结束运行时平均耗时为 `null`。
