@@ -2,6 +2,41 @@
 
 2026 年 11 月 23 日，真实生成模型 `deepseek-flash` 经现有 Agent Loop 查询只读 MySQL 实库中的 G120 **模拟采样**和本地 Siemens 英文 PDF。首例 F30002 的采样峰值、触发时刻、负轴功率和原因页均已独立核对。中文无代码试点保留原版，结束本轮检索优化。[F30002 中文报告](F30002.md) · [模型可见的完整取证记录与生成原文](F30002.record.json)
 
+## 共用入口与报告校验（第 13 节复核）
+
+业务代码和示例均调用 `tuagent.diagnosis.run_diagnosis`。它注册原有六个工具，处理模型的初次诊断、事件定位和复核。已有模型 provider 的业务调用示例如下。
+
+```python
+from pathlib import Path
+from tuagent.diagnosis import run_diagnosis
+from tuagent.diagnosis_report import save_diagnosis
+from tuagent.telemetry.contracts import WindowArgs
+
+window = WindowArgs(table_name="sim_f30002_overvoltage", last_seconds=3600)
+record = await run_diagnosis(provider, window, Path(".manual/index"), "最近一次停机怎么回事")
+report_path, evidence_path = save_diagnosis(record, Path(".manual/diagnosis/recent.md"))
+```
+
+返回的 `report` 保存最终模型原文，`markdown` 保存交付文本，`provenance` 标明两者来源和文本摘要。工具收据按助手轮次配对。首次成功保存为指定文件名及同名 JSON，重复成功时两者共用新的后缀；失败记录单独保存为 `*.failed-*.json`。命令行会打印实际路径。
+
+```powershell
+python tests/live_diagnosis.py --source sim_f30002_overvoltage --start-ms 1795363200000 --end-ms 1795427400000 --question "最近一次停机怎么回事" --out .manual/diagnosis/day.md
+python tests/check_overvoltage_report.py --markdown .manual/diagnosis/day.md --record .manual/diagnosis/day.json
+python tests/live_diagnosis.py --source sim_f30002_overvoltage --start-ms 1795363200000 --end-ms 1795427400000 --question "跳闸了几次" --out .manual/diagnosis/count.md
+python tests/check_overvoltage_report.py --markdown docs/diagnosis/F30002.md --record docs/diagnosis/F30002.record.json
+python -m unittest discover -s tests -v
+```
+
+2026-11-23 北京时间 00:00–17:50，实库模拟源完整覆盖 21,400 点，确认 36 次新触发。增加全窗摘要后，这次整窗返回的事件明细可见 19 条，止于 09:10:09；摘要给出的最新触发仍是 17:40:09、行 432642。按 09:00 拆窗，实库分别完整返回 18 次和 18 次。DeepSeek 的停机诊断经共用入口复核 T 前后各 30 秒的 21 个有效电压点，交付稿记录 800.0 V 和第 905 页原因引文。计数提问只交付 36 次及窗口覆盖。归档报告可在历史采样过期后使用原 PDF 校验。
+
+### 第 14 节交付复核
+
+2026-11-23 北京时间 17:00–17:50，`deepseek-flash` 经共用入口读取过压模拟源。指定“最近一次 F07900 停机是什么原因？”得到 F07900 的新触发 0 次，覆盖 1000/1000 点。同窗问“跳闸了几次，最后一次触发时母线电压是多少”，得到 2 次和触发行 432642 的 800.0 V。另在 00:00–17:50 问“请结合手册解释最近一次停机”，实库全窗确认 36 次，模型可见列表有 19 条。交付稿按全窗摘要定位 17:40:09，核对 21 行电压并引用 PDF 第 905 页。
+
+离线回归在原归档末行的同一毫秒追加独立行 432653。第一页有 21 行且带有游标，读完第二页才确认 22 行中的峰值为 930.0 V。删去一个采样时刻后，交付稿保留已读行的最高观测值，并标出全窗峰值待核实。校验器用取证 JSON 重建整篇 Markdown，再到原 PDF 校对原因句。原模型即使写出 1800.0 V 或误报明细条数，这些文字仅留在 JSON 的 `report` 中。
+
+报告的 `receipts` 保存工具实参和返回行。需要补页时，入口继续调用同一个 `query_telemetry`，这些收据标有 `origin=delivery_review`。交付正文从收据生成观测事实，从模型的选择生成候选原因和待核实项。[17:00–17:50 归档交付稿](F30002.md) · [同一份取证记录及生成原文](F30002.record.json)
+
 ## 带码诊断
 
 三例都使用同一个 system prompt、同一套六个工具和原问“这段时间最近一次跳闸是怎么回事”。事件查询先遍历所选窗口，取最后一个可确认的触发。模型选择工具，程序从其已读到的事件计算精确复核窗口。过压复核完整采样峰值，超温复核长窗负载和温度。以下均为北京时间，字段版本为 `g120_sim_v1`。

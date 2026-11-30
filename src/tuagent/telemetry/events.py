@@ -51,6 +51,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
     events: list[Row] = []
     changes: list[Row] = []
     event_count = change_count = new_trigger_count = 0
+    latest_trigger = None
     conflicting_times = 0
     first_in_window = True
     active = None
@@ -71,7 +72,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
         return event
 
     def finish(event: Row, boundary: str, *, row: Row | None = None, next_code: str | None = None) -> None:
-        nonlocal event_count, new_trigger_count
+        nonlocal event_count, new_trigger_count, latest_trigger
         if args.target_code and event["code"] != args.target_code:
             return
         event["end_boundary"] = boundary
@@ -87,6 +88,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
         )
         if trigger is not None:
             new_trigger_count += 1
+            latest_trigger = {"code": event["code"], "trigger": trigger, "ref": event["ref"]}
         event_count += 1
         if len(events) < _EVENT_LIMIT:
             events.append(event)
@@ -145,6 +147,7 @@ def find_events(db: TelemetryReader, args: EventArgs, window: Window, definition
         "coverage": coverage.result(window), "values_are": "stored",
         "code_field": name, "target_code": args.target_code,
         "events": events, "event_count": event_count, "new_trigger_count": new_trigger_count,
+        "latest_confirmed_trigger": latest_trigger,
         "conflicting_code_timestamps": conflicting_times,
         "code_changes": changes, "code_change_count": change_count,
         "events_truncated": len(events) < event_count,
