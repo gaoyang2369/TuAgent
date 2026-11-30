@@ -35,20 +35,20 @@
 
 ---
 
-## Phase 2：Agent SSE 流式对话服务 + 会话与诊断归档（预计 3～5 天）
+## Phase 2：Agent SSE 流式对话服务 + 会话与诊断归档（已完成）
 **前置依赖**：Phase 1 完成。
 
 ### 任务清单
-- [ ] 实现 `session_service.py`：会话 CRUD、软删除、重置，以及 `messages` 表 ↔ `tuagent.messages` 无损双向映射（强校验 `user_id`）
-- [ ] 实现 `runtime_service.py`：
+- [x] 实现 `session_service.py`：会话 CRUD、软删除、重置，以及 `messages` 表 ↔ `tuagent.messages` 无损双向映射（强校验 `user_id`）
+- [x] 实现 `runtime_service.py`：
   - 基于 `asyncio.Queue` 将 `Agent.run(..., on_event=...)` 桥接为 SSE 流（严格遵循 `api-contract.md` 事件名与结构）
   - 实现 `ActiveRunRegistry` 与同会话并发锁（防止重入返回 `409 SESSION_BUSY`）
   - 实现 `/api/v1/runs/{run_id}/abort`（校验归属后调用 `agent.abort()`）与客户端断连清理
   - 实现 `/api/v1/sessions/{session_id}/continue` 显式续跑
   - 增加 15s SSE `ping` 心跳
-- [ ] 运行结束后事务落盘：新增 `messages`、`run_traces`（含 `TraceRecorder` 耗时与 Token 统计），并自动提取核验通过的 `DiagnosisRecord` 写入 `diagnosis_records`
-- [ ] 实现 `/api/v1/diagnoses` 检索、详情、删除与 Markdown 导出接口，以及 `/api/v1/traces` 接口
-- [ ] 编写后端集成测试（使用 fake `ModelProvider` 离线测试完整 SSE 事件流、并发锁、中途 `abort`、历史恢复与跨用户隔离）
+- [x] 运行结束后事务落盘：新增 `messages`、`run_traces`（含 `TraceRecorder` 耗时与 Token 统计），并自动提取核验通过的 `DiagnosisRecord` 写入 `diagnosis_records`
+- [x] 实现 `/api/v1/diagnoses` 检索、详情、删除与 Markdown 导出接口，以及 `/api/v1/traces` 接口
+- [x] 编写后端集成测试（使用 fake `ModelProvider` 离线测试完整 SSE 事件流、并发锁、中途 `abort`、历史恢复与跨用户隔离）
 
 ### 验收标准
 - 使用 fake provider 可离线稳定跑通全部 SSE、abort、continue 与诊断归档测试。

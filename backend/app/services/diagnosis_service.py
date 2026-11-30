@@ -1,0 +1,92 @@
+from sqlalchemy import func, or_
+from sqlalchemy.orm import defer
+
+from app.models.tables import DiagnosisRecord, RunTrace
+from app.services.ownership import require_owner, user_scoped_query
+from app.services.session_service import paginate
+
+
+def accepted_record(row, session, run_id):
+    if row.tool_name != "submit_diagnosis_record" or row.is_error:
+        return None
+    receipt = row.details_json
+    if not isinstance(receipt, dict) or receipt.get("status") != "accepted":
+        return None
+    data = receipt["record"]
+    code = next(
+        (
+            claim["code"]
+            for field in ("events", "manual_causes")
+            for claim in data.get(field, [])[:1]
+            if claim.get("code")
+        ),
+        None,
+    )
+    # Bounded search columns are projections. Keep the full verified record and report.
+    return DiagnosisRecord(
+        session_id=session.id,
+        user_id=session.user_id,
+        run_id=run_id,
+        subject_type=data["subject_type"],
+        title=data["title"][:200],
+        summary=data["summary"],
+        table_name=data["table_name"][:64],
+        profile_version=data["profile_version"][:64],
+        requested_range_beijing=data["requested_range_beijing"][:128],
+        coverage_summary=data["coverage_summary"][:255],
+        primary_code=code[:16] if code else None,
+        record_json=data,
+        markdown_report=receipt["markdown"],
+    )
+
+
+async def diagnoses(db, user, page, size, table_name, primary_code, subject_type, q):
+    query = user_scoped_query(DiagnosisRecord, user)
+    for column, value in (
+        (DiagnosisRecord.table_name, table_name),
+        (DiagnosisRecord.primary_code, primary_code),
+        (DiagnosisRecord.subject_type, subject_type),
+    ):
+        if value is not None:
+            query = query.where(column == value)
+    if q:
+        query = query.where(
+            or_(
+                DiagnosisRecord.title.icontains(q, autoescape=True),
+                DiagnosisRecord.summary.icontains(q, autoescape=True),
+            )
+        )
+    query = query.options(
+        defer(DiagnosisRecord.record_json), defer(DiagnosisRecord.markdown_report)
+    )
+    return await paginate(
+        db,
+        query.order_by(DiagnosisRecord.created_at.desc(), DiagnosisRecord.id),
+        page,
+        size,
+    )
+
+
+async def delete_record(db, user, rid):
+    record = await require_owner(db, DiagnosisRecord, rid, user)
+    await db.delete(record)
+    await db.commit()
+
+
+async def traces(db, user, page, size):
+    query = user_scoped_query(RunTrace, user)
+    sums = query.with_only_columns(
+        *(
+            func.coalesce(func.sum(column), 0).label(column.key)
+            for column in (
+                RunTrace.input_tokens,
+                RunTrace.output_tokens,
+                RunTrace.total_tokens,
+            )
+        )
+    )
+    usage = (await db.execute(sums)).mappings().one()
+    query = query.options(defer(RunTrace.spans_json)).order_by(
+        RunTrace.started_at.desc(), RunTrace.run_id
+    )
+    return {**await paginate(db, query, page, size), "usage": dict(usage)}

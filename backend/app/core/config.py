@@ -49,6 +49,11 @@ class DatabaseSettings(BaseSettings):
 
 
 class Settings(DatabaseSettings):
+    llm_api_key: SecretStr = SecretStr("")
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_default_model: str = "deepseek-chat"
+    default_manual_index_dir: Path = BACKEND_DIR.parent / ".manual" / "index"
+    sse_ping_seconds: PositiveInt = 15
     jwt_secret_key: SecretStr = Field(min_length=32)
     jwt_access_minutes: PositiveInt = 30
     jwt_refresh_days: PositiveInt = 7

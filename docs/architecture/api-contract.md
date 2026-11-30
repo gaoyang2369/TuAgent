@@ -96,6 +96,10 @@ Authorization: Bearer <access_token>
 | `DELETE` | `/api/v1/sessions/{session_id}` | 软删除/归档会话（若会话正在运行，先触发中止） |
 | `POST` | `/api/v1/sessions/{session_id}/reset` | 清空会话历史消息并重置上下文 |
 
+会话列表使用统一分页结构，按更新时间倒序排列，`q` 对标题做字面子串匹配。会话详情中的 `messages` 按 `seq_no` 升序排列，`diagnosis_records` 返回诊断摘要。删除会话返回 204，之后访问该会话返回 404。归档和重置均保留诊断记录、Trace 与历史累计 Token。
+
+时间窗模式支持 `last_seconds`、`range`、`none`。新会话默认最近 3600 秒。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
+
 ---
 
 ## 4. Agent 流式对话与运行控制（Runs & SSE 协议）
@@ -122,6 +126,12 @@ Authorization: Bearer <access_token>
 }
 ```
 > `override_source` / `override_window` / `manual_scope` 均为可选字段，不传则沿用会话默认配置。
+
+运行和重置遇到活跃任务时返回 JSON 错误 `409 SESSION_BUSY`。续跑要求历史以用户消息或已结算的一批工具回执结束，否则返回 `400 VALIDATION_ERROR`。缺少模型密钥时返回 `503 MODEL_UNAVAILABLE`。这些校验先于 SSE 响应。
+
+Phase 2 使用单个 ASGI worker 管理活跃 Agent。每个运行的 UUID 同时用于 SSE、abort、消息关联及 Trace 查询；除心跳外，事件序号按发送顺序递增。消息、会话统计、终态 Trace 与诊断记录提交后，服务端才发送 `diagnosis_record` 和 `run_end`。断连会触发中止，随后可以通过会话详情和 Trace 查询结算结果。
+
+手册范围为 `global` 或 `all` 时使用 `DEFAULT_MANUAL_INDEX_DIR`，`private` 指向当前用户的 `storage/manuals/users/{user_id}/index`。全局与私有索引的联合检索留在 Phase 3。
 
 ### 4.3 SSE 事件流协议（与 `tuagent.events.RunEvent` 映射）
 
@@ -190,6 +200,8 @@ data: <json_payload>
 | `GET` | `/api/v1/diagnoses/{record_id}` | 获取单份完整 `DiagnosisRecord` 与 `markdown_report` |
 | `GET` | `/api/v1/diagnoses/{record_id}/export` | 导出诊断报告（`?format=markdown`，响应 `Content-Disposition: attachment`） |
 | `DELETE` | `/api/v1/diagnoses/{record_id}` | 删除当前用户的某条诊断归档 |
+
+诊断列表的 `q` 匹配标题和摘要，列表返回摘要字段，详情返回 `record_json` 和 `markdown_report`。Markdown 导出文件名为 `{record_id}.md`。Trace 列表在分页结构外另含 `usage`，其中 `input_tokens`、`output_tokens`、`total_tokens` 汇总当前用户所有运行。单次详情中的 `spans_json` 保留各轮及工具的单调时钟起止时间（秒）与 `duration_ms`，可相对本次运行的 `start` 绘图。
 
 ---
 
