@@ -2,19 +2,21 @@
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
-from .messages import AssistantMessage, Message, ToolResultMessage
-from .diagnosis_voltage import VoltageRead, sample_key, signal_pages, voltage_read
-from .telemetry.contracts import WindowArgs
-from .telemetry.data import beijing
+from ..messages import AssistantMessage, Message, ToolResultMessage
+from ..telemetry.contracts import CodeField, WindowArgs
+from ..telemetry.data import beijing
+from .types import Payload, Receipt, SampleKey
+from .voltage import VoltageRead, sample_key, signal_pages, voltage_read
 
 
-def tool_receipts(messages: tuple[Message, ...]) -> list[dict]:
-    receipts = []
+def tool_receipts(messages: tuple[Message, ...]) -> list[Receipt]:
+    receipts: list[Receipt] = []
     pending = {}
     turn = 0
     for message in messages:
@@ -46,11 +48,11 @@ def tool_receipts(messages: tuple[Message, ...]) -> list[dict]:
 class FaultScan:
     start: int
     end: int
-    pages: list[dict]
-    latest: dict | None
+    pages: list[Payload]
+    latest: Payload | None
 
 
-def resolved_window(receipts: list[dict], window: WindowArgs) -> WindowArgs | None:
+def resolved_window(receipts: list[Receipt], window: WindowArgs) -> WindowArgs | None:
     if window.start_ms is not None:
         return window
     for r in receipts:
@@ -73,10 +75,10 @@ def resolved_window(receipts: list[dict], window: WindowArgs) -> WindowArgs | No
 
 
 def event_scan(
-    receipts: list[dict],
+    receipts: list[Receipt],
     window: WindowArgs,
     *,
-    code_field: str = "fault_code",
+    code_field: CodeField = "fault_code",
     target_code: str | None = None,
 ) -> FaultScan | None:
     """Require scans covering the request; never infer the last event from a prefix."""
@@ -84,6 +86,7 @@ def event_scan(
     if fixed is None:
         return None
     start, end = fixed.start_ms, fixed.end_ms
+    assert start is not None and end is not None
     spans = []
     for r in receipts:
         if r["tool"] != "find_code_events" or r["is_error"]:
@@ -124,9 +127,9 @@ def event_scan(
         spans.append((lo, hi, latest, page))
 
     # An exact partition makes both the last trigger and the sum of counts meaningful.
-    paths = {end: None}
+    paths: dict[int, tuple[int, Payload | None, Payload]] = {}
     for lo, hi, event, page in sorted(spans, key=lambda item: item[:2], reverse=True):
-        if start <= lo < hi and hi in paths and lo not in paths:
+        if start <= lo < hi and (hi == end or hi in paths) and lo not in paths:
             paths[lo] = (hi, event, page)
     if start not in paths:
         return None
@@ -141,7 +144,7 @@ def event_scan(
     return FaultScan(start, end, pages, latest)
 
 
-def coverage_line(page: dict) -> str:
+def coverage_line(page: Payload) -> str:
     bounds = page["requested_range"]
     coverage = page.get("coverage", {})
     return (
@@ -169,8 +172,9 @@ def event_facts(scan: FaultScan) -> list[str]:
     if scan.latest:
         event = scan.latest
         t = event["trigger"]
+        label = "报警" if scan.pages[0]["code_field"] == "alarm_code" else ""
         lines.append(
-            f"最近一次 {event['code']} 触发于北京时间 {beijing(t['timestamp_ms'])}，"
+            f"最近一次{label} {event['code']} 触发于北京时间 {beijing(t['timestamp_ms'])}，"
             f"行 ID {t['id']}。事件引用 `{event['ref']}`。"
         )
     for page in scan.pages:
@@ -192,7 +196,7 @@ def event_facts(scan: FaultScan) -> list[str]:
     return lines
 
 
-def voltage_facts(read: VoltageRead, trigger: dict, *, peak: bool) -> list[str]:
+def voltage_facts(read: VoltageRead, trigger: Payload, *, peak: bool) -> list[str]:
     c = read.coverage
     coverage = (
         f"工具覆盖 {c['status']}，共 {c['points']} 行、{c['unique_timestamps']} 个时刻"
@@ -210,7 +214,7 @@ def voltage_facts(read: VoltageRead, trigger: dict, *, peak: bool) -> list[str]:
         default=None,
     )
 
-    def observation(label, point):
+    def observation(label: str, point: Payload) -> str:
         return (
             f"{label} | {point['values']['dc_voltage']} V | 北京时间 {point['time_beijing']} | "
             f"行 ID {point['id']} | `{point['ref']}`"
@@ -223,7 +227,7 @@ def voltage_facts(read: VoltageRead, trigger: dict, *, peak: bool) -> list[str]:
         lines.append(observation(label, trigger_point))
     else:
         lines.append("缺少与触发行 ID 对应的有效母线电压。")
-    if peak and read.complete and maximum != trigger_point:
+    if peak and read.complete and maximum and maximum != trigger_point:
         lines.append(observation("全窗采样峰值首次出现", maximum))
     if peak and not read.complete:
         lines.append("电压证据未覆盖全部有效采样，全窗峰值待核实。")
@@ -243,10 +247,9 @@ CHECKS = (
     "负载与通风",
     "温度传感器",
 )
-REGEN = "motor regenerates too much energy."
 
 
-def interpretation(generated):
+def interpretation(generated: str) -> tuple[str, list[str]]:
     try:
         choice = json.loads(
             generated.strip().removeprefix("```json").removesuffix("```")
@@ -261,13 +264,27 @@ def interpretation(generated):
             [c for c in CHECKS if isinstance(checks, list) and c in checks],
         )
     # Old model reports were free text. Recover only identifiable choices.
-    cause = REGEN if REGEN.rstrip(".") in generated else ""
+    selected = re.search(r"“\*\*([^*\n]+)\*\*”", generated)
+    cause = selected.group(1).strip() if selected else ""
+    if cause and not cause.endswith(".") and cause + "." in generated:
+        cause += "."
     return cause, [c for c in CHECKS if c in generated]
 
 
-def manual_evidence(receipts, code, preferred):
+@dataclass(frozen=True)
+class ManualEvidence:
+    heading: Payload
+    reference: Payload
+    quote: str
+    status: str
+    selected: bool
+
+
+def manual_evidence(
+    receipts: list[Receipt], code: str, preferred: str
+) -> ManualEvidence | None:
     headings = {}
-    hits = []
+    hits: list[Payload] = []
     for r in receipts:
         if r["is_error"]:
             continue
@@ -288,26 +305,26 @@ def manual_evidence(receipts, code, preferred):
     for h in hits:
         ref = h["reference"]
         heading = headings.get(ref["sha256"])
-        if not heading or h["applicability"]["status"] != "candidate_only":
+        status = h["applicability"]["status"]
+        if not heading or status not in (
+            "candidate_only",
+            "matches_supplied_scope",
+            "document_scope_only",
+        ):
             continue
-        if code == "F30002":
-            if (heading["reference"]["pdf_page"], ref["pdf_page"]) != (
-                904,
-                905,
-            ) or REGEN not in h["excerpt"]:
-                continue
-        if preferred and preferred in h["excerpt"]:
-            quote = preferred
-            if code == "F30002" and REGEN.rstrip(".") in preferred:
-                quote = REGEN
-            return heading, ref, quote, True
+        excerpt = h["excerpt"]
+        if preferred and preferred in excerpt:
+            return ManualEvidence(heading, ref, preferred, status, True)
         if fallback is None:
-            fallback = heading, ref, REGEN if code == "F30002" else h["excerpt"], False
+            fallback = ManualEvidence(heading, ref, excerpt, status, False)
     return fallback
 
 
-def thermal_history(receipts, scope, t):
-    lines = {}
+def thermal_history(
+    receipts: list[Receipt], scope: WindowArgs, t: int
+) -> tuple[str, SampleKey | None]:
+    signals = ("motor_load_rate", "motor_temp", "current_actual")
+    buckets: dict[str, tuple[int, int, dict[str, str]]] = {}
     alarm = None
     for receipt in receipts:
         if receipt["is_error"] or receipt["tool"] not in (
@@ -333,25 +350,31 @@ def thermal_history(receipts, scope, t):
         if page.get("calculation", {}).get("bucket_seconds") == 1800:
             for b in page["buckets"]:
                 if t - 10800000 <= b["start_ms"] < b["end_ms"] <= t + 1800000:
-                    means = [
-                        f"{name} {s['mean']:.2f} {s['unit']}"
-                        for name, s in b["signals"].items()
-                        if name in ("motor_load_rate", "motor_temp", "current_actual")
-                        and s.get("mean") is not None
-                    ]
-                    if means:
-                        lines[b["ref"]] = (
-                            f"- [{b['start_beijing']}, {b['end_beijing']}) 均值："
-                            + "，".join(means)
-                        )
+                    _, _, means = buckets.setdefault(
+                        b["ref"], (b["start_ms"], b["end_ms"], {})
+                    )
+                    for name, stats in b["signals"].items():
+                        if name in signals and stats.get("mean") is not None:
+                            means[name] = f"{name} {stats['mean']:.2f} {stats['unit']}"
+    lines = [
+        f"- [{beijing(start)}, {beijing(end)}) 均值："
+        + "，".join(means[name] for name in signals if name in means)
+        for start, end, means in sorted(buckets.values(), key=lambda b: b[:2])
+        if means
+    ]
     if alarm:
-        lines[alarm["ref"]] = (
+        lines.append(
             f"观察到前序报警 `{alarm['ref']}`，北京时间 {alarm['trigger']['time_beijing']}。"
         )
-    return "\n".join(lines.values()), sample_key(alarm["trigger"]) if alarm else None
+    return "\n".join(lines), sample_key(alarm["trigger"]) if alarm else None
 
 
-def mechanical_facts(receipts, scope, event, alarm_key=None):
+def mechanical_facts(
+    receipts: list[Receipt],
+    scope: WindowArgs,
+    event: Payload,
+    alarm_key: SampleKey | None = None,
+) -> tuple[str, bool]:
     """Keep samples that establish operating conditions around the confirmed trigger."""
     t = event["trigger"]["timestamp_ms"]
     signals = {
@@ -359,7 +382,7 @@ def mechanical_facts(receipts, scope, event, alarm_key=None):
         "F07900": ("speed_setpoint", "speed_actual", "torque_actual", "current_actual"),
         "F07011": ("motor_load_rate", "motor_temp", "current_actual"),
     }.get(event["code"], ())
-    rows = {}
+    rows: dict[SampleKey, dict[str, str]] = {}
     negative_power = False
     for name in signals:
         for _, page in signal_pages(receipts, scope, name):
@@ -387,7 +410,14 @@ def mechanical_facts(receipts, scope, event, alarm_key=None):
     return "\n".join(lines), negative_power
 
 
-def stop_report(receipts, scope, scan, generated, *, voltage_only=False):
+def stop_report(
+    receipts: list[Receipt],
+    scope: WindowArgs,
+    scan: FaultScan,
+    generated: str,
+    *,
+    voltage_only: bool = False,
+) -> str:
     """Render the entire delivered report from the same receipts used for acceptance."""
     lines = event_facts(scan)
     event = scan.latest
@@ -409,23 +439,32 @@ def stop_report(receipts, scope, scan, generated, *, voltage_only=False):
         preferred, checks = interpretation(generated)
         manual = manual_evidence(receipts, event["code"], preferred)
         if manual:
-            heading, ref, quote, selected = manual
+            heading, ref, quote = manual.heading, manual.reference, manual.quote
             lines.append(
                 f"## 手册与候选原因\n\n{ref['document_number']}，{ref['edition']}。"
                 f"条目“{heading['meaning']}”见 PDF 第 {heading['reference']['pdf_page']} 页。"
-                f"原因引文见 PDF 第 {ref['pdf_page']} 页：“{quote}”（candidate_only）。"
+                f"原因引文见 PDF 第 {ref['pdf_page']} 页：“{quote}”（{manual.status}）。"
             )
-            if selected and quote == REGEN and negative:
+            if (
+                manual.selected
+                and negative
+                and re.search(
+                    r"\b(?:regenerat\w*|energy fed back)\b|回馈能量|能量回馈",
+                    quote,
+                    re.I,
+                )
+            ):
                 lines.append(
                     "触发前测到负轴功率，符合电机在减速中向母线回馈能量的候选解释。"
                 )
-            elif selected:
+            elif manual.selected:
                 lines.append("模型选取了上述手册原因作为候选，仍需现场核实。")
         else:
             lines.append("缺少能与该报码条目配对的手册原因引文。")
         if checks:
             lines.append("## 待核实项\n\n" + "、".join(checks) + "。")
-    title = "最近触发点的母线电压" if voltage_only else "最近一次停机诊断"
+    label = "报警" if scan.pages[0]["code_field"] == "alarm_code" else "停机"
+    title = "最近触发点的母线电压" if voltage_only else f"最近一次{label}诊断"
     return f"# {title}\n\n" + "\n\n".join(lines)
 
 
@@ -433,7 +472,7 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf8")).hexdigest()
 
 
-def save_diagnosis(record: dict, out: Path) -> tuple[Path | None, Path]:
+def save_diagnosis(record: Payload, out: Path) -> tuple[Path | None, Path]:
     """Publish a new pair, or a separate failure receipt. Publish the Markdown last."""
     if out.suffix.lower() != ".md":
         raise ValueError("Expected a .md output path")
@@ -458,7 +497,7 @@ def save_diagnosis(record: dict, out: Path) -> tuple[Path | None, Path]:
         with reservation:
             json.dump(record, reservation, ensure_ascii=False, indent=2)
         with NamedTemporaryFile(
-            "w", dir=out.parent, delete=False, encoding="utf8"
+            "w", dir=out.parent, delete=False, encoding="utf8", newline="\n"
         ) as f:
             temporary = Path(f.name)
             f.write(record["markdown"])

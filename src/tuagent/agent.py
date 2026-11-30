@@ -35,6 +35,10 @@ class Agent:
     def history(self) -> tuple[Message, ...]:
         return tuple(self._history)
 
+    def tool_executor(self) -> ToolExecutor:
+        """Snapshot this agent's tools with its application context."""
+        return ToolExecutor(self.tools, context=self._context)
+
     async def run(
         self, text: str, *, on_event: EventHandler | None = None
     ) -> RunResult:
@@ -64,7 +68,7 @@ class Agent:
             self._provider,
             self._history,
             system_prompt=self._system_prompt,
-            executor=ToolExecutor(self.tools, context=self._context),
+            executor=self.tool_executor(),
             max_turns=self._max_turns,
             on_event=on_event,
         )

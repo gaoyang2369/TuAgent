@@ -131,6 +131,7 @@ class _RunLoop:
             reply = await self._read_reply(request, turn)
         except Exception:
             self._check_abort()
+            _logger.exception("Model call failed on turn %d of run %s", turn, self._run_id)
             return _Outcome("failed", error_code="model_error")
 
         self._check_abort()

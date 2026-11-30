@@ -7,8 +7,7 @@ from pathlib import Path
 from openai import AsyncOpenAI
 
 from live_chat_completions import _read_key
-from tuagent.diagnosis import run_diagnosis
-from tuagent.diagnosis_report import save_diagnosis
+from tuagent.diagnosis import run_diagnosis, save_diagnosis
 from tuagent.providers import ChatCompletionsProvider
 from tuagent.telemetry.contracts import WindowArgs
 from tuagent.telemetry.mysql import TABLES

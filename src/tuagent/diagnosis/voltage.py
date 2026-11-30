@@ -1,13 +1,17 @@
 """Reassemble the model-visible pages of one voltage read, including equal-time rows."""
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from .telemetry.contracts import PERIOD_MS, WindowArgs
-from .telemetry.data import beijing
+from ..telemetry.contracts import PERIOD_MS, WindowArgs
+from ..telemetry.data import beijing
+from .types import Payload, Receipt, SampleKey
 
 
-def signal_pages(receipts, scope, field_name):
+def signal_pages(
+    receipts: list[Receipt], scope: WindowArgs, field_name: str
+) -> Iterator[tuple[Receipt, Payload]]:
     for receipt in receipts:
         if receipt["tool"] != "query_telemetry" or receipt["is_error"]:
             continue
@@ -22,7 +26,7 @@ def signal_pages(receipts, scope, field_name):
             yield receipt, page
 
 
-def sample_key(point):
+def sample_key(point: Payload) -> SampleKey:
     return point["timestamp_ms"], point["id"]
 
 
@@ -30,17 +34,17 @@ def sample_key(point):
 class VoltageRead:
     start: int
     end: int
-    points: dict = field(default_factory=dict)
-    coverage: dict = field(default_factory=dict)
-    next_args: dict | None = None
+    points: dict[SampleKey, Payload] = field(default_factory=dict)
+    coverage: Payload = field(default_factory=dict)
+    next_args: Payload | None = None
     last_page: bool = False
 
     @property
-    def valid(self):
+    def valid(self) -> list[Payload]:
         return [p for p in self.points.values() if p["valid"]["dc_voltage"]]
 
     @property
-    def complete(self):
+    def complete(self) -> bool:
         c = self.coverage
         return (
             self.last_page
@@ -56,7 +60,7 @@ class VoltageRead:
 
 
 def voltage_read(
-    receipts: list[dict], scope: WindowArgs, start: int, end: int
+    receipts: list[Receipt], scope: WindowArgs, start: int, end: int
 ) -> VoltageRead:
     read = VoltageRead(start, end)
     observed = {}

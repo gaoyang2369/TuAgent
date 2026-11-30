@@ -105,7 +105,7 @@ class ChatCompletionsProvider:
                         yield ModelTextDelta(fragment)
 
                 reason = choice.finish_reason
-                if reason is not None:
+                if reason is not None and reason != "":
                     if reason not in ("stop", "tool_calls", "length"):
                         raise ChatCompletionsProtocolError(
                             f"Unsupported finish reason {reason!r}"

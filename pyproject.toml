@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["pydantic>=2,<3"]
 
 [project.optional-dependencies]
+dev = ["ruff"]
 chat-completions = ["openai>=2,<3"]
 mysql = ["PyMySQL[rsa]>=1.1.1,<2"]
 manual = ["pypdf>=6,<7"]
@@ -26,3 +27,7 @@ namespaces = false
 
 [tool.setuptools.package-data]
 tuagent = ["py.typed"]
+
+[tool.ruff]
+target-version = "py311"
+src = ["src"]

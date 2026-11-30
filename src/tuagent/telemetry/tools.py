@@ -178,24 +178,12 @@ def register_telemetry_tools(
     env_file: Path | None = None,
     expected_source_sha256: str | None = None,
     clock_ms: Callable[[], int] | None = None,
-    event_target_code: str | None = None,
 ) -> None:
     """Register G120 telemetry tools. Connection settings stay on the application side."""
     tools = _TelemetryTools(
         source if source is not None else MySQLTelemetrySource(env_file=env_file),
         expected_source_sha256, clock_ms or (lambda: time.time_ns() // 1_000_000),
     )
-
-    async def events(args: EventArgs, context: ToolContext) -> ToolOutput:
-        # A code supplied by the caller scopes the primary event search. A thermal
-        # fault can still use alarm_code to investigate the preceding warning.
-        if event_target_code:
-            primary = "alarm_code" if event_target_code.startswith("A") else "fault_code"
-            if args.code_field == primary or "code_field" not in args.model_fields_set:
-                if args.target_code and args.target_code.upper() != event_target_code:
-                    return ToolOutput(f"请求限定 {primary}={event_target_code}", is_error=True)
-                args = args.model_copy(update={"code_field": primary, "target_code": event_target_code})
-        return await tools.execute(args, context)
 
     registry.register(
         "get_signal_metadata",
@@ -219,5 +207,5 @@ def register_telemetry_tools(
         "Find G120 alarm or fault latches, observed clears, code changes and confirmed new triggers in a window. "
         "new_trigger_count and latest_confirmed_trigger cover the full scan even when the events list is truncated. "
         "If filtering, provide the full code including the leading letter and zeros.",
-        EventArgs, events,
+        EventArgs, tools.execute,
     )

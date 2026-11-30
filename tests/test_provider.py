@@ -85,7 +85,7 @@ class ChatCompletionsTests(unittest.IsolatedAsyncioTestCase):
             requests.append(request)
             return _sse(
                 _chunk({"role": "assistant", "content": ""}),
-                _chunk({"content": "Hello"}),
+                _chunk({"content": "Hello"}, ""),
                 _chunk({"content": " there"}),
                 _chunk({}, "stop"),
                 _frame([]),
@@ -378,3 +378,11 @@ class ChatCompletionsTests(unittest.IsolatedAsyncioTestCase):
                         ModelRequest("", (UserMessage("work"),), ())
                     )
                 ]
+
+    async def test_nonempty_unsupported_finish_reason_is_a_protocol_error(self) -> None:
+        async with self.client(lambda _: _sse(_chunk({}, "unknown"))) as client:
+            provider = ChatCompletionsProvider("test-model", client=client)
+            with self.assertRaisesRegex(
+                ChatCompletionsProtocolError, "Unsupported finish reason"
+            ):
+                _ = [event async for event in provider.stream(ModelRequest("", (), ()))]

@@ -1,3 +1,4 @@
+import logging
 from copy import deepcopy
 from typing import Any
 
@@ -5,6 +6,8 @@ from pydantic import ValidationError
 
 from ..messages import ToolCall, ToolResultMessage
 from .registry import ToolContext, ToolDeclaration, ToolOutput, ToolRegistry
+
+_logger = logging.getLogger(__name__)
 
 
 class ToolExecutor:
@@ -46,6 +49,7 @@ class ToolExecutor:
         try:
             output = await tool.handler(args, ToolContext(call.id, self._context))
         except Exception:
+            _logger.exception("Tool %s failed for call %s", call.name, call.id)
             return _tool_error(
                 call, "tool_exception", f"Tool {call.name!r} raised an exception."
             )

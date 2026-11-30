@@ -8,8 +8,7 @@
 
 ```python
 from pathlib import Path
-from tuagent.diagnosis import run_diagnosis
-from tuagent.diagnosis_report import save_diagnosis
+from tuagent.diagnosis import run_diagnosis, save_diagnosis
 from tuagent.telemetry.contracts import WindowArgs
 
 window = WindowArgs(table_name="sim_f30002_overvoltage", last_seconds=3600)

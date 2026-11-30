@@ -3,10 +3,19 @@
 import json
 import re
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
-from .agent import Agent
-from .diagnosis_report import (
+from ..agent import Agent
+from ..manual import register_manual_tools
+from ..messages import AssistantMessage, ToolCall
+from ..model import ModelProvider
+from ..telemetry import TELEMETRY_ANALYSIS_PROMPT, register_telemetry_tools
+from ..telemetry.contracts import CodeField, EventArgs, WindowArgs
+from ..telemetry.data import beijing
+from ..tools import ToolContext, ToolOutput, ToolRegistry
+from ..tools.registry import ToolHandler
+from .report import (
     FaultScan,
     count_report,
     CHECKS,
@@ -17,14 +26,8 @@ from .diagnosis_report import (
     text_sha256,
     tool_receipts,
 )
-from .diagnosis_voltage import voltage_read
-from .messages import AssistantMessage, ToolCall
-from .manual import register_manual_tools
-from .model import ModelProvider
-from .telemetry import TELEMETRY_ANALYSIS_PROMPT, register_telemetry_tools
-from .telemetry.contracts import WindowArgs
-from .telemetry.data import beijing
-from .tools import ToolExecutor, ToolRegistry
+from .types import Payload, Receipt
+from .voltage import voltage_read
 
 FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
 根据用户实际所问选工具。手册原因、最短时间等知识问题直接 search_manual；
@@ -32,7 +35,9 @@ FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
 问题仅问“手册列了哪些原因”时，只在手册中取证，用户已描述的现象就是检索问题，
 即使提到“今天”也不查询任何现场数据，不从表名猜报码。摘录被截断时，只列原文可见项，不推断总数。只问“报了几次”时，
 仅用 find_code_events 取 new_trigger_count，成功后直接答次数、期间与覆盖。
-以下流程只在用户要求解释一次实际跳闸、停机时执行。先用 find_code_events 读取指定窗口。原问指定报码时每次按该码读取，没有指定时读取全部 fault_code。
+报警次数或触发查 alarm_code，停机或跳闸查 fault_code。仅在解释一次实际事件时执行以下流程。
+先用 find_code_events 读取指定窗口。原问指定报码时每次按该码读取，没有指定时读取所问类型的全部报码。
+问触发前后窗口内的最低、均值、变化率等，用 summarize_telemetry 按所问时间窗与指标回答。
 以全窗 latest_confirmed_trigger 为最近可确认触发，即使 events 列表被截断。只问“跳闸了几次”时直接使用 new_trigger_count 与覆盖。
 相对时间用该次返回的 requested_range 固定起止；分窗时连续覆盖这个范围。
 若请求窗内没有 trigger，直接结束诊断并报告本窗计数、延续状态与覆盖。此时不得扩大窗口、
@@ -47,12 +52,39 @@ FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
   分桶覆盖全程，再对关键窗口看分钟桶）；在该段定位 alarm_code=A07910，
   从两个事件返回的 trigger.timestamp_ms 分别读取触发点前后各3秒的原始电流、负载率、温度与两种代码；每次仅取这五个字段，报告各自的行ID与温度。缺前史就标明可证边界。
 以实际代码 lookup_drive_code，并用同码 search_manual 查“原因”，设备系列传 G120_SIM。
-手册是 candidate_only，控制单元和固件未知；标题与原因分别引用返回的版次、PDF 页和英文原句。
+手册适用性以工具返回的 applicability.status 为准；标题与原因分别引用返回的版次、PDF 页和英文原句。
 表名只用于选源。现场保护阈值需现场配置；不要把观测值称为设定值。
 对具体停机诊断，只使用工具可见的有效采样和手册原文形成一份中文 Markdown 诊断记录。按“观测事实”
 “吻合的候选原因”“待核实项”组织。注明源、字段版本、查询时刻、请求和实际覆盖、缺口。
 数值带单位、北京时间和行ID或桶起止、字段、指标；逐字引用手册原因。简洁列出关键点。没有逐点细查的事件只报告计数。参数编号以 p 开头，页码取 pdf_page。
 时间以工具的 time_beijing 字段为准，避免手算。"""
+
+
+def _scope_event_handler(
+    target: str, handler: ToolHandler[EventArgs]
+) -> ToolHandler[EventArgs]:
+    primary = "alarm_code" if target.startswith("A") else "fault_code"
+
+    async def events(args: EventArgs, context: ToolContext) -> ToolOutput:
+        # An explicit secondary field can investigate e.g. a warning before a fault.
+        if args.code_field == primary or "code_field" not in args.model_fields_set:
+            if args.target_code and args.target_code.upper() != target:
+                error = {
+                    "status": "target_code_conflict",
+                    "code_field": primary,
+                    "target_code": target,
+                    "requested_code": args.target_code,
+                    "message": f"请求限定 {primary}={target}",
+                }
+                return ToolOutput(
+                    json.dumps(error, ensure_ascii=False), details=error, is_error=True
+                )
+            args = args.model_copy(
+                update={"code_field": primary, "target_code": target}
+            )
+        return await handler(args, context)
+
+    return events
 
 
 def diagnosis_agent(
@@ -66,14 +98,19 @@ def diagnosis_agent(
 ) -> Agent:
     window.require_window()
     registry = ToolRegistry()
-    register_telemetry_tools(
-        registry, env_file=env_file, event_target_code=event_target_code
-    )
+    register_telemetry_tools(registry, env_file=env_file)
     register_manual_tools(registry, index_dir=index_dir, chinese_pilot=manual_pilot)
     scope = f"本次数据源 {window.table_name}。"
     if event_target_code:
+        event_target_code = event_target_code.upper()
+        registry.wrap_handler(
+            "find_code_events",
+            EventArgs,
+            partial(_scope_event_handler, event_target_code),
+        )
         scope += f"原问已限定 target_code={event_target_code}，首次读取、分窗和复核均沿用此码。"
     if window.start_ms is not None:
+        assert window.end_ms is not None
         scope += (
             f"请求窗口 [{window.start_ms}, {window.end_ms}) 毫秒，"
             f"北京时间 [{beijing(window.start_ms)}, {beijing(window.end_ms)})。"
@@ -90,6 +127,7 @@ def diagnosis_agent(
 
 def _review_prompt(scan: FaultScan) -> str:
     event = scan.latest
+    assert event is not None
     t = event["trigger"]["timestamp_ms"]
     scope = (
         f"复核原请求 [{scan.start}, {scan.end}) 内最后一次已确认触发 "
@@ -107,13 +145,13 @@ def _review_prompt(scan: FaultScan) -> str:
             "半小时桶只取 motor_load_rate 和 motor_temp 的 mean；再读触发附近的分钟桶，"
             "对齐 A07910 与故障采样，附手册原句及页码。"
         )
-    return scope + "按故障指引核对该次事件附近采样及同码手册原句，再给出中文诊断。"
+    return scope + "核对该次事件附近采样及同码手册原句，再给出中文诊断。"
 
 
 @dataclass(frozen=True)
 class EventQuestion:
     target: str | None
-    field: str
+    field: CodeField
     count_only: bool
     voltage_only: bool
 
@@ -129,12 +167,13 @@ def event_question(question: str) -> EventQuestion | None:
         return None
     target = next(iter(codes), None)
     count = re.search(r"(几|多少)[次回]|次数|计数", question)
-    trip = re.search(r"停机|跳闸|触发", question)
+    trip = re.search(r"停机|跳闸", question)
+    event = trip or re.search(r"故障|触发|报警", question)
     latest = re.search(
-        r"最近一次|最后一次|上次|这次|最近.*(?:停机|跳闸|触发)", question
+        r"最近一次|最后一次|上次|这次|最近.*(?:停机|跳闸|触发|报警)", question
     )
     explanation = re.search(r"怎么回事|原因|解释|为什么|为何|诊断|分析", question)
-    voltage = re.search(r"母线电压|dc_voltage", question, re.I)
+    voltage = r"(?:直流)?(?:母线电压|dc_voltage)"
     # Positively identify a count with only scope, time and event terms. An
     # unrecognised extra request must not silently disappear behind a count.
     count_terms = (
@@ -149,12 +188,36 @@ def event_question(question: str) -> EventQuestion | None:
             count_terms, question[: count.start()] + question[count.end() :], re.I
         )
     )
-    if not (
-        count_only
-        and (target or re.search(r"停机|跳闸|触发|故障|报警|报了", question))
-        or trip
-        and (latest or explanation and "手册" not in question)
-    ):
+    at_trigger = False
+    if re.search(voltage, question, re.I):
+        window_stat = re.search(
+            r"最[低高大小]|极[大小值]|峰值|平均|均值|趋势|变化|斜率|波动|"
+            r"\b(?:min|max|mean|rate)\b|"
+            r"[前后]\s*[0-9零一二两三四五六七八九十百半.]+\s*(?:毫秒|秒|分|小时|天|ms|s|min|h)|"
+            r"(?:毫秒|秒|分钟|小时|天|\d\s*(?:ms|s|min|h))\s*(?:之)?[前后]",
+            question,
+            re.I,
+        )
+        point = (
+            r"(?:触发|跳闸|停机|报警)(?:的)?(?:时刻|时间点|时(?!间)|点|瞬间|那一刻|行)"
+        )
+        at_trigger = bool(
+            re.search(
+                rf"{point}[，,\s]*(?:的)?\s*{voltage}|"
+                rf"{voltage}\s*(?:在)?(?:最后一次|最近一次)?{point}",
+                question,
+                re.I,
+            )
+        )
+        if window_stat or (not at_trigger and not explanation):
+            # Keep the model's answer from the requested telemetry window and metric.
+            return None
+        at_trigger = at_trigger and not explanation
+    event_count = count_only and (target or event or "报了" in question)
+    review_event = (event or target) and (
+        latest or event and explanation and "手册" not in question
+    )
+    if not (event_count or at_trigger or review_event):
         return None
     alarm = target.startswith("A") if target else ("报警" in question and not trip)
     if count_only and not target and not alarm:
@@ -166,19 +229,22 @@ def event_question(question: str) -> EventQuestion | None:
             if symptom in question:
                 target = code
                 break
-    at_trigger = (
-        voltage and not explanation and not re.search(r"峰值|最高|趋势|变化", question)
-    )
     return EventQuestion(
-        target, "alarm_code" if alarm else "fault_code", count_only, bool(at_trigger)
+        target, "alarm_code" if alarm else "fault_code", count_only, at_trigger
     )
 
 
-async def _finish_voltage(agent, receipts, scope, event, voltage_only):
+async def _finish_voltage(
+    agent: Agent,
+    receipts: list[Receipt],
+    scope: WindowArgs,
+    event: Payload,
+    voltage_only: bool,
+) -> None:
     t = event["trigger"]["timestamp_ms"]
     pad = 0 if voltage_only else 30000
     start, end = t - pad, t + pad + 1
-    initial = dict(
+    initial: Payload = dict(
         table_name=scope.table_name,
         profile_version=scope.profile_version,
         start_ms=start,
@@ -189,7 +255,7 @@ async def _finish_voltage(agent, receipts, scope, event, voltage_only):
     read = voltage_read(receipts, scope, start, end)
     if read.coverage and not read.next_args:
         return
-    executor = ToolExecutor(agent.tools)
+    executor = agent.tool_executor()
     args = read.next_args or initial
     seen = set()
     restarted = False
@@ -228,7 +294,7 @@ async def run_diagnosis(
     model_name: str | None = None,
     env_file: Path | None = None,
     manual_pilot: bool = False,
-) -> dict:
+) -> Payload:
     """Run the six-tool agent, review the located stop, and return the deliverable and its evidence."""
     intent = event_question(question)
     agent = diagnosis_agent(
@@ -244,8 +310,9 @@ async def run_diagnosis(
     review = None
     scan = None
     if intent and result.status == "completed":
-        selection = dict(code_field=intent.field, target_code=intent.target)
-        scan = event_scan(receipts, window, **selection)
+        scan = event_scan(
+            receipts, window, code_field=intent.field, target_code=intent.target
+        )
         if scan is None:
             fixed = resolved_window(receipts, window)
             bounds = (
@@ -261,7 +328,9 @@ async def run_diagnosis(
                 f"数据源 {window.table_name}，code_field={intent.field}，{restriction}。"
             )
             receipts = tool_receipts(agent.history)
-            scan = event_scan(receipts, window, **selection)
+            scan = event_scan(
+                receipts, window, code_field=intent.field, target_code=intent.target
+            )
         if (
             result.status == "completed"
             and scan

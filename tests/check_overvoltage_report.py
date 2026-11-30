@@ -6,8 +6,7 @@ import json
 from pathlib import Path
 
 from tuagent.diagnosis import event_question
-from tuagent.diagnosis_report import (
-    REGEN,
+from tuagent.diagnosis.report import (
     event_scan,
     interpretation,
     manual_evidence,
@@ -15,7 +14,7 @@ from tuagent.diagnosis_report import (
     stop_report,
     text_sha256,
 )
-from tuagent.diagnosis_voltage import sample_key, voltage_read
+from tuagent.diagnosis.voltage import sample_key, voltage_read
 from tuagent.telemetry.contracts import WindowArgs
 
 
@@ -52,9 +51,9 @@ def verify(record: dict, markdown: str, pdf: Path) -> dict:
         raise ValueError("目标 Markdown 与 JSON 中保存的整理稿不一致")
     preferred, _ = interpretation(record["report"])
     manual = manual_evidence(receipts, "F30002", preferred)
-    if not manual or REGEN not in manual[2]:
+    if not manual or "motor regenerates too much energy." not in manual.quote:
         raise ValueError("缺少同码的再生能量原因引文")
-    heading, ref, cause, _ = manual
+    heading, ref, cause = manual.heading, manual.reference, manual.quote
     if hashlib.sha256(pdf.read_bytes()).hexdigest() != ref["sha256"]:
         raise ValueError("PDF 文件与检索引用的版本不一致")
     from pypdf import PdfReader
