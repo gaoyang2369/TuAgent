@@ -23,6 +23,7 @@
 2. 执行 `alembic downgrade base` 后，8 张业务表全部移除，版本表为空。再次升级成功。单独运行 `alembic check` 返回 `No new upgrade operations detected.`。
 3. 以 MySQL 方言执行 `alembic upgrade head --sql` 和 `alembic downgrade 0001:base --sql`。核对了建表与删表语句、无符号自增主键、枚举、MEDIUMTEXT、毫秒时间戳的自动更新、utf8mb4 排序规则、外键级联与降序索引。
 4. 对提供的 MySQL 服务器进行了只读连接检查。账号能连接 MySQL 8.0.46，但选择 `TuAgent` 返回错误 1044，在账号可见的 schema 中也未找到 `TuAgent` 或 `tuagent_app`。本次实库检查止于权限确认，远端 DDL 尚待具备业务库权限的环境验证。
+5. 2026-12-01 使用同一账号复测，`SELECT DATABASE(), 1` 返回 `('TuAgent', 1)`，该账号在业务库中可见 0 张表。将 FastAPI 应用连接到该库后，请求 `GET /api/v1/health` 返回 HTTP 200，`checks.app_database` 为 `ok`。本次复测仅执行只读查询。
 
 ## 后端入口
 
