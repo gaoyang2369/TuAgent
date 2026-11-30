@@ -1,6 +1,7 @@
 import asyncio
 import inspect
 import logging
+from time import monotonic
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import uuid4
@@ -25,6 +26,7 @@ from .model import (
     ModelRequest,
     ModelTextDelta,
     ModelToolResult,
+    ModelUsage,
     _project_message,
 )
 from .tools.executor import ToolExecutor, _tool_error
@@ -50,6 +52,9 @@ class _RunLoop:
         transform_context: ContextTransform | None,
         max_parallel_tools: int,
         on_event: EventHandler | None,
+        max_run_seconds: float | None = None,
+        max_tool_calls: int | None = None,
+        max_consecutive_tool_errors: int | None = None,
     ) -> None:
         self._provider = provider
         self._history = history
@@ -59,6 +64,16 @@ class _RunLoop:
         self._transform_context = transform_context
         self._max_parallel_tools = max_parallel_tools
         self._on_event = on_event
+        self._max_run_seconds = max_run_seconds
+        self._deadline: float | None = None
+        self._timer: asyncio.Timeout | None = None
+        self._max_tool_calls = max_tool_calls
+        self._tool_calls = 0
+        self._max_errors = max_consecutive_tool_errors
+        self._errors: dict[str, tuple[str, int]] = {}
+        self._usage: ModelUsage | None = None
+        self._turn_usage: ModelUsage | None = None
+        self._tool_intervals: dict[str, tuple[float, float]] = {}
         self._run_id = uuid4().hex
         self._sequence = 0
         self._turns = 0
@@ -89,20 +104,47 @@ class _RunLoop:
             if self._interrupt is not None:
                 self._interrupt.cancel()
             raise asyncio.CancelledError
+        # Synchronous providers and observers may run past the deadline without
+        # yielding to asyncio's timer. Use the same batch cleanup in both cases.
+        if self._timed_out():
+            raise asyncio.CancelledError
+
+    def _timed_out(self) -> bool:
+        return (
+            not self._abort_requested
+            and self._deadline is not None
+            and (
+                (self._timer is not None and self._timer.expired())
+                or asyncio.get_running_loop().time() >= self._deadline
+            )
+        )
+
+    def _interrupted(self) -> _Outcome:
+        if self._timed_out():
+            return _Outcome("failed", error_code="run_timeout")
+        return _Outcome("cancelled", error_code="cancelled")
 
     async def execute(self, user_message: UserMessage | None) -> RunResult:
         self._task = asyncio.current_task()
         start = len(self._history)
         outcome = _Outcome("failed", error_code="internal_error")
+        if self._max_run_seconds is not None:
+            self._deadline = asyncio.get_running_loop().time() + self._max_run_seconds
         self._emit("run_start")
         try:
             if user_message is not None:
                 self._commit(user_message)
-            outcome = await self._advance()
-        except asyncio.CancelledError:
-            outcome = _Outcome("cancelled", error_code="cancelled")
+            async with asyncio.timeout_at(self._deadline) as self._timer:
+                outcome = await self._advance()
+        except (TimeoutError, asyncio.CancelledError):
+            outcome = self._interrupted()
         finally:
-            self._emit("run_end", status=outcome.status, error_code=outcome.error_code)
+            self._emit(
+                "run_end",
+                status=outcome.status,
+                error_code=outcome.error_code,
+                usage=self._usage,
+            )
             if self._interrupt is not None:
                 self._interrupt.cancel()
             self._task = None
@@ -113,18 +155,31 @@ class _RunLoop:
             turns=self._turns,
             text=outcome.text,
             error_code=outcome.error_code,
+            usage=self._usage,
         )
 
     async def _advance(self) -> _Outcome:
         for turn in range(1, self._max_turns + 1):
             self._check_abort()
+            self._turn_usage = None
+            outcome = None
             self._emit("turn_start", turn=turn)
             try:
                 self._check_abort()
                 self._turns = turn
                 outcome = await self._run_turn(turn)
+                self._check_abort()
+            except asyncio.CancelledError:
+                outcome = self._interrupted()
+                raise
             finally:
-                self._emit("turn_end", turn=turn)
+                self._emit(
+                    "turn_end",
+                    turn=turn,
+                    usage=self._turn_usage,
+                    status=outcome.status if outcome else "completed",
+                    error_code=outcome.error_code if outcome else None,
+                )
             if outcome is not None:
                 return outcome
             self._check_abort()
@@ -156,6 +211,7 @@ class _RunLoop:
         request = ModelRequest(
             self._system_prompt, messages, self._executor.declarations()
         )
+        self._check_abort()
         try:
             reply = await self._read_reply(request, turn)
         except Exception:
@@ -220,6 +276,11 @@ class _RunLoop:
                     self._check_abort()
                 elif isinstance(event, ModelReply):
                     reply = event
+                    if event.usage is not None:
+                        self._turn_usage = event.usage
+                        self._usage = (
+                            self._usage + event.usage if self._usage else event.usage
+                        )
                 else:
                     raise ValueError("Unexpected model event")
         finally:
@@ -227,6 +288,41 @@ class _RunLoop:
             if close is not None:
                 await close()
         return reply
+
+    def _reserve_call(self, call: ToolCall) -> ToolResultMessage | None:
+        if (
+            self._max_tool_calls is not None
+            and self._tool_calls >= self._max_tool_calls
+        ):
+            return _tool_error(
+                call,
+                "tool_call_limit",
+                "Tool call budget exhausted. Answer using existing information.",
+            )
+        previous = self._errors.get(call.name)
+        if (
+            previous
+            and self._max_errors is not None
+            and previous[1] >= self._max_errors
+        ):
+            return _tool_error(
+                call,
+                "repeated_tool_error",
+                f"Repeated {previous[0]}. Stop repeating this call, correct the arguments "
+                "or explain the limitation.",
+            )
+        self._tool_calls += 1
+        return None
+
+    def _track_tool_result(self, name: str, result: ToolResultMessage) -> None:
+        if result.is_error and result.error_code:
+            code, count = self._errors.get(name, ("", 0))
+            self._errors[name] = (
+                result.error_code,
+                count + 1 if code == result.error_code else 1,
+            )
+        else:
+            self._errors.clear()
 
     async def _execute_tools(self, calls: tuple[ToolCall, ...], turn: int) -> None:
         settled = 0
@@ -236,7 +332,11 @@ class _RunLoop:
         async def execute(call: ToolCall) -> None:
             self._check_abort()
             started.add(call.id)
-            results[call.id] = await self._executor.execute(call)
+            start = monotonic()
+            try:
+                results[call.id] = await self._executor.execute(call)
+            finally:
+                self._tool_intervals[call.id] = start, monotonic()
 
         try:
             while settled < len(calls):
@@ -244,25 +344,48 @@ class _RunLoop:
                 if self._max_parallel_tools > 1 and self._executor.is_read_only(
                     calls[settled].name
                 ):
+                    names = {calls[settled].name}
                     while end < len(calls) and self._executor.is_read_only(
                         calls[end].name
                     ):
+                        # A later call to the same tool must observe its predecessor's result.
+                        if self._max_errors is not None and calls[end].name in names:
+                            break
+                        names.add(calls[end].name)
                         end += 1
-                if end == settled + 1:
-                    call = calls[settled]
-                    self._check_abort()
-                    self._emit("tool_start", turn=turn, tool_call_id=call.id)
-                    await execute(call)
-                else:
-                    await self._execute_parallel(calls[settled:end], turn, execute)
+                dispatch: list[ToolCall] = []
                 for call in calls[settled:end]:
-                    self._record_tool_result(results.pop(call.id), turn)
+                    self._check_abort()
+                    skipped = self._reserve_call(call)
+                    if skipped is not None:
+                        results[call.id] = skipped
+                    else:
+                        self._emit("tool_start", turn=turn, tool_call_id=call.id)
+                        dispatch.append(call)
+                if len(dispatch) == 1:
+                    await execute(dispatch[0])
+                elif dispatch:
+                    self._check_abort()
+                    await self._execute_parallel(dispatch, execute)
+                for call in calls[settled:end]:
+                    result = results.pop(call.id)
+                    if self._max_errors is not None and call.id in started:
+                        self._track_tool_result(call.name, result)
+                    self._record_tool_result(result, turn)
                     settled += 1
         except asyncio.CancelledError:
             for call in calls[settled:]:
                 result = results.get(call.id)
                 if result is None:
-                    if call.id in started:
+                    if self._timed_out():
+                        result = _tool_error(
+                            call,
+                            "run_timeout",
+                            "Run deadline reached. Tool outcome unknown."
+                            if call.id in started
+                            else "Tool did not start before the run deadline.",
+                        )
+                    elif call.id in started:
                         result = _tool_error(
                             call,
                             "outcome_unknown",
@@ -279,8 +402,7 @@ class _RunLoop:
 
     async def _execute_parallel(
         self,
-        calls: tuple[ToolCall, ...],
-        turn: int,
+        calls: list[ToolCall],
         execute: Callable[[ToolCall], Awaitable[None]],
     ) -> None:
         slots = asyncio.Semaphore(self._max_parallel_tools)
@@ -292,9 +414,6 @@ class _RunLoop:
         pending: set[asyncio.Task[None]] = set()
         try:
             for call in calls:
-                self._check_abort()
-                self._emit("tool_start", turn=turn, tool_call_id=call.id)
-                self._check_abort()
                 pending.add(asyncio.create_task(limited(call)))
             while pending:
                 # wait() leaves children untouched if the worker is cancelled.
@@ -321,6 +440,7 @@ class _RunLoop:
             turn=turn,
             tool_call_id=result.tool_call_id,
             error_code=result.error_code,
+            tool_interval=self._tool_intervals.pop(result.tool_call_id, None),
         )
 
     def _commit(self, message: Message, *, turn: int | None = None) -> None:
@@ -345,6 +465,8 @@ class _RunLoop:
         delta: str | None = None,
         status: RunStatus | None = None,
         error_code: str | None = None,
+        usage: ModelUsage | None = None,
+        tool_interval: tuple[float, float] | None = None,
     ) -> None:
         if self._on_event is None:
             return
@@ -359,6 +481,8 @@ class _RunLoop:
             delta,
             status,
             error_code,
+            usage,
+            tool_interval=tool_interval,
         )
         try:
             self._on_event(event)

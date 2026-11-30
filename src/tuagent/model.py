@@ -29,11 +29,26 @@ class ModelRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelUsage:
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+    def __add__(self, other: "ModelUsage") -> "ModelUsage":
+        return ModelUsage(
+            self.prompt_tokens + other.prompt_tokens,
+            self.completion_tokens + other.completion_tokens,
+            self.total_tokens + other.total_tokens,
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ModelReply:
     """The terminal event containing one complete assistant message."""
 
     message: AssistantMessage
     stop_reason: Literal["stop", "tool_calls", "length"] = "stop"
+    usage: ModelUsage | None = None
 
 
 @dataclass(frozen=True, slots=True)

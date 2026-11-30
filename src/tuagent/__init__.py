@@ -19,10 +19,12 @@ from .model import (
     ModelRequest,
     ModelTextDelta,
     ModelToolResult,
+    ModelUsage,
 )
 from .session import JsonlSessionStore, SessionError
 from .skills import Skill, SkillLoadError, SkillMeta, SkillRegistry, register_skill_tools
 from .tools import ToolContext, ToolDeclaration, ToolExecutor, ToolOutput, ToolRegistry
+from .trace import TraceRecorder, compose_event_handlers
 
 __all__ = [
     "Agent",
@@ -38,6 +40,7 @@ __all__ = [
     "ModelRequest",
     "ModelTextDelta",
     "ModelToolResult",
+    "ModelUsage",
     "RunEvent",
     "RunEventKind",
     "RunResult",
@@ -55,6 +58,8 @@ __all__ = [
     "ToolRegistry",
     "ToolResultMessage",
     "UserMessage",
+    "TraceRecorder",
+    "compose_event_handlers",
     "compact_tool_results",
     "register_skill_tools",
 ]

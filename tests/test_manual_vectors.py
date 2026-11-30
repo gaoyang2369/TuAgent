@@ -1,8 +1,11 @@
+import asyncio
 import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
+from collections.abc import Sequence
 from unittest.mock import patch
 
 from fakes import ScriptedModel
@@ -17,7 +20,13 @@ from tuagent import (
     ToolRegistry,
 )
 from tuagent.manual import register_manual_tools
-from tuagent.manual.index import read_index, read_manuals, write_index
+from tuagent.manual.index import (
+    passage_key,
+    read_index,
+    read_manuals,
+    scoped_passages,
+    write_index,
+)
 from tuagent.manual.parser import parse_pages
 from tuagent.manual.vectors import (
     DOCUMENT_TEMPLATE,
@@ -308,3 +317,118 @@ class ManualVectorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("motor regenerates energy", hit["excerpt"])
         self.assertEqual(hit["reference"]["pdf_page"], 11)
         self.assertEqual(hit["applicability"]["status"], "matches_supplied_scope")
+
+    async def test_online_corpus_cache_digest_ttl_and_publication(self) -> None:
+        build_vectors(self.root, self.embedder)
+        now = [0.0]
+        executor = self.executor("vector", clock=lambda: now[0], digest_ttl_seconds=10)
+        call = ToolCall(
+            "id", "search_manual", '{"device_series":"G120","query":"overvoltage"}'
+        )
+        with (
+            patch("tuagent.manual.vectors.corpus", wraps=corpus) as scan,
+            patch.object(self.embedder, "digest", wraps=self.embedder.digest) as digest,
+        ):
+            for result in await asyncio.gather(
+                executor.execute(call), executor.execute(call)
+            ):
+                self.assertFalse(result.is_error)
+            self.assertEqual((scan.call_count, digest.call_count), (1, 1))
+            now[0] = 10
+            self.assertFalse((await executor.execute(call)).is_error)
+            self.assertEqual((scan.call_count, digest.call_count), (1, 2))
+            self.install(descriptor("new-edition"))
+            result = await executor.execute(call)
+            self.assertEqual(
+                json.loads(result.content)["vector_error"], "vector_corpus_mismatch"
+            )
+            self.assertEqual((scan.call_count, digest.call_count), (2, 2))
+
+    def test_filtered_passage_keeps_ordinal_from_whole_partition(self) -> None:
+        with read_index(self.root) as db:
+            assert db is not None
+            (manual,) = read_manuals(db)
+            rows = list(scoped_passages(db, manual.id, "F30002"))
+            second = next(row for row in rows if row["ordinal"] == 2)
+            (selected,) = scoped_passages(
+                db, manual.id, where="AND p.id = ?", parameters=[str(second["id"])]
+            )
+            self.assertEqual(selected["ordinal"], 2)
+            self.assertEqual(passage_key(manual, selected), passage_key(manual, second))
+
+    async def test_circuit_fast_fallback_and_single_probe(self) -> None:
+        build_vectors(self.root, self.embedder)
+        now = [0.0]
+        executor = self.executor("rrf", fallback_to_rules=True, clock=lambda: now[0])
+        call = ToolCall(
+            "id", "search_manual", '{"device_series":"G120","query":"F30002 cause"}'
+        )
+        self.embedder.failing = True
+        for _ in range(3):
+            self.assertEqual(
+                json.loads((await executor.execute(call)).content)["fallback_reason"],
+                "embedding_timeout",
+            )
+        count = len(self.embedder.calls)
+        result = json.loads((await executor.execute(call)).content)
+        self.assertEqual(
+            (result["actual_mode"], result["fallback_reason"]),
+            ("hybrid_concepts", "embedding_circuit_open"),
+        )
+        self.assertEqual(len(self.embedder.calls), count)
+        now[0] = 60.0
+        self.assertEqual(
+            json.loads((await executor.execute(call)).content)["fallback_reason"],
+            "embedding_timeout",
+        )
+        now[0] += 59
+        self.assertEqual(
+            json.loads((await executor.execute(call)).content)["fallback_reason"],
+            "embedding_circuit_open",
+        )
+        now[0] += 1
+        started, release = Event(), Event()
+
+        def probe(texts: Sequence[str]) -> list[list[float]]:
+            started.set()
+            if not release.wait(3):
+                raise AssertionError("probe did not finish")
+            return [[1.0, 0.0, 0.0]]
+
+        with patch.object(self.embedder, "embed", side_effect=probe) as embed:
+            task = asyncio.create_task(executor.execute(call))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                other = await executor.execute(call)
+                self.assertEqual(
+                    json.loads(other.content)["fallback_reason"],
+                    "embedding_circuit_open",
+                )
+            finally:
+                release.set()
+                recovered = await task
+            self.assertEqual(embed.call_count, 1)
+            self.assertEqual(json.loads(recovered.content)["actual_mode"], "rrf")
+            self.assertEqual(
+                json.loads((await executor.execute(call)).content)["actual_mode"], "rrf"
+            )
+            self.assertEqual(embed.call_count, 2)
+
+    async def test_local_mismatch_does_not_trip_circuit(self) -> None:
+        executor = self.executor("vector", circuit_failure_threshold=1)
+        call = ToolCall(
+            "id", "search_manual", '{"device_series":"G120","query":"overvoltage"}'
+        )
+        self.assertEqual(
+            json.loads((await executor.execute(call)).content)["vector_error"],
+            "vector_cache_missing",
+        )
+        build_vectors(self.root, self.embedder)
+        self.embedder.revision = "b" * 64
+        for _ in range(2):
+            result = await executor.execute(call)
+            self.assertEqual(
+                json.loads(result.content)["vector_error"], "embedding_model_mismatch"
+            )
+        self.embedder.revision = "a" * 64
+        self.assertFalse((await executor.execute(call)).is_error)

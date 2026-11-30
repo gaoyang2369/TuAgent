@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any
 
+from ._limits import positive_count, positive_seconds
 from .events import EventHandler
 from .loop import _RunLoop, _can_continue
 from .messages import Message, RunResult, UserMessage, _validate_history
@@ -24,6 +25,10 @@ class Agent:
         transform_context: ContextTransform | None = None,
         max_parallel_tools: int = 4,
         history: Sequence[Message] | None = None,
+        tool_timeout: float | None = None,
+        max_run_seconds: float | None = None,
+        max_tool_calls: int | None = None,
+        max_consecutive_tool_errors: int | None = None,
     ) -> None:
         if type(max_turns) is not int or max_turns < 1:
             raise ValueError("max_turns must be a positive integer")
@@ -37,18 +42,34 @@ class Agent:
         self._max_turns = max_turns
         self._transform_context = transform_context
         self._max_parallel_tools = max_parallel_tools
-        self._history = list(history) if history is not None else []
-        _validate_history(self._history)
-        self._history = deepcopy(self._history)
+        self._tool_timeout = positive_seconds("tool_timeout", tool_timeout)
+        self._max_run_seconds = positive_seconds("max_run_seconds", max_run_seconds)
+        self._max_tool_calls = positive_count("max_tool_calls", max_tool_calls)
+        self._max_consecutive_tool_errors = positive_count(
+            "max_consecutive_tool_errors", max_consecutive_tool_errors
+        )
         self._active_run: _RunLoop | None = None
+        self._history: list[Message] = []
+        if history is not None:
+            self.replace_history(history)
 
     @property
     def history(self) -> tuple[Message, ...]:
         return tuple(self._history)
 
+    def replace_history(self, history: Sequence[Message]) -> None:
+        """Restore or reset an idle agent's conversation."""
+        if self._active_run is not None:
+            raise RuntimeError("Cannot replace history during a run")
+        messages = list(history)
+        _validate_history(messages)
+        self._history = deepcopy(messages)
+
     def tool_executor(self) -> ToolExecutor:
         """Snapshot this agent's tools with its application context."""
-        return ToolExecutor(self.tools, context=self._context)
+        return ToolExecutor(
+            self.tools, context=self._context, default_timeout=self._tool_timeout
+        )
 
     async def run(
         self, text: str, *, on_event: EventHandler | None = None
@@ -84,6 +105,9 @@ class Agent:
             transform_context=self._transform_context,
             max_parallel_tools=self._max_parallel_tools,
             on_event=on_event,
+            max_run_seconds=self._max_run_seconds,
+            max_tool_calls=self._max_tool_calls,
+            max_consecutive_tool_errors=self._max_consecutive_tool_errors,
         )
         self._active_run = run
         try:

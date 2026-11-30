@@ -4,6 +4,8 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel
 
+from .._limits import positive_seconds
+
 
 @dataclass(frozen=True, slots=True)
 class ToolContext:
@@ -35,6 +37,7 @@ class _RegisteredTool(Generic[Args]):
     args_model: type[Args]
     handler: ToolHandler[Args]
     read_only: bool
+    timeout_seconds: float | None
 
 
 class ToolRegistry:
@@ -51,12 +54,19 @@ class ToolRegistry:
         handler: ToolHandler[Args],
         *,
         read_only: bool = False,
+        timeout_seconds: float | None = None,
     ) -> None:
         if name in self._tools:
             raise ValueError(f"Tool {name!r} is already registered")
 
         declaration = ToolDeclaration(name, description, args_model.model_json_schema())
-        self._tools[name] = _RegisteredTool(declaration, args_model, handler, read_only)
+        self._tools[name] = _RegisteredTool(
+            declaration,
+            args_model,
+            handler,
+            read_only,
+            positive_seconds("timeout_seconds", timeout_seconds),
+        )
 
     def wrap_handler(
         self,

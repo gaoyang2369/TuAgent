@@ -5,7 +5,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 from ..messages import AssistantMessage, ToolCall, UserMessage
-from ..model import ModelEvent, ModelMessage, ModelReply, ModelRequest, ModelTextDelta
+from ..model import (
+    ModelEvent,
+    ModelMessage,
+    ModelReply,
+    ModelRequest,
+    ModelTextDelta,
+    ModelUsage,
+)
 from ..tools import ToolDeclaration
 
 if TYPE_CHECKING:
@@ -14,6 +21,7 @@ if TYPE_CHECKING:
         ChatCompletionAssistantMessageParam,
         ChatCompletionFunctionToolParam,
         ChatCompletionMessageParam,
+        ChatCompletionStreamOptionsParam,
     )
     from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 
@@ -24,6 +32,7 @@ class ChatCompletionsProtocolError(ValueError):
 
 class _RequestOptions(TypedDict, total=False):
     tools: list[ChatCompletionFunctionToolParam]
+    stream_options: ChatCompletionStreamOptionsParam
 
 
 class ChatCompletionsProvider:
@@ -40,17 +49,20 @@ class ChatCompletionsProvider:
         *,
         client: AsyncOpenAI,
         extra_body: Mapping[str, object] | None = None,
+        include_usage: bool = False,
     ) -> None:
         if extra_body is not None and {
             "model",
             "messages",
             "tools",
             "stream",
+            "stream_options",
         }.intersection(extra_body):
             raise ValueError(
-                "extra_body cannot override the model, messages, tools, or stream"
+                "extra_body cannot override model, messages, tools, stream or stream_options"
             )
         self._model = model
+        self._include_usage = include_usage
         self._client = client
         self._extra_body = dict(extra_body) if extra_body is not None else None
 
@@ -60,6 +72,8 @@ class ChatCompletionsProvider:
             messages.append({"role": "system", "content": request.system_prompt})
         messages.extend(_serialize_message(message) for message in request.messages)
         options: _RequestOptions = {}
+        if self._include_usage:
+            options["stream_options"] = {"include_usage": True}
         if request.tools:
             options["tools"] = [_serialize_tool(tool) for tool in request.tools]
 
@@ -74,8 +88,20 @@ class ChatCompletionsProvider:
         calls: dict[int, _ToolCallParts] = {}
         finish_reason: Literal["stop", "tool_calls", "length"] | None = None
 
+        usage: ModelUsage | None = None
         async with response:
             async for chunk in response:
+                counts = getattr(chunk, "usage", None)
+                if counts is not None:
+                    prompt = getattr(counts, "prompt_tokens", None)
+                    completion = getattr(counts, "completion_tokens", None)
+                    total = getattr(counts, "total_tokens", None)
+                    if (
+                        type(prompt) is int
+                        and type(completion) is int
+                        and type(total) is int
+                    ):
+                        usage = ModelUsage(prompt, completion, total)
                 if not chunk.choices:
                     continue
                 if len(chunk.choices) != 1 or chunk.choices[0].index != 0:
@@ -119,7 +145,9 @@ class ChatCompletionsProvider:
             raise ChatCompletionsProtocolError(
                 "The tool_calls finish reason requires a tool call"
             )
-        yield ModelReply(AssistantMessage("".join(text), tool_calls), finish_reason)
+        yield ModelReply(
+            AssistantMessage("".join(text), tool_calls), finish_reason, usage
+        )
 
 
 def _serialize_message(message: ModelMessage) -> ChatCompletionMessageParam:

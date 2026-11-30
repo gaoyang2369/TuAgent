@@ -17,6 +17,7 @@ manual = ["pypdf>=6,<7"]
 manual-vector = ["numpy>=2,<3"]
 
 [project.scripts]
+tuagent-chat = "tuagent.cli:main"
 tuagent-import-manual = "tuagent.manual.importer:main"
 tuagent-build-manual-vectors = "tuagent.manual.vectors:main"
 

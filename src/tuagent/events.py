@@ -1,9 +1,9 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
 from .messages import RunStatus
-from .model import ModelMessage
+from .model import ModelMessage, ModelUsage
 
 RunEventKind: TypeAlias = Literal[
     "run_start",
@@ -30,6 +30,9 @@ class RunEvent:
     delta: str | None = None
     status: RunStatus | None = None
     error_code: str | None = None
+    # Actual execution interval, independent of ordered tool-result delivery.
+    tool_interval: tuple[float, float] | None = field(default=None, kw_only=True)
+    usage: ModelUsage | None = None
 
 
 EventHandler: TypeAlias = Callable[[RunEvent], None]

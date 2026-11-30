@@ -19,7 +19,7 @@ from ..telemetry import (
     register_health_summary_tool,
     register_telemetry_tools,
 )
-from ..telemetry.contracts import CodeField, EventArgs, WindowArgs
+from ..telemetry.contracts import CodeField, EventArgs, TableName, WindowArgs
 from ..telemetry.data import beijing
 from ..tools import ToolContext, ToolOutput, ToolRegistry
 from ..tools.registry import ToolHandler
@@ -117,6 +117,7 @@ def build_diagnosis_agent(
     index_dir: Path,
     *,
     window: WindowArgs | None = None,
+    default_source: TableName | None = None,
     source: TelemetrySource | None = None,
     env_file: Path | None = None,
     expected_source_sha256: str | None = None,
@@ -124,6 +125,10 @@ def build_diagnosis_agent(
     manual_pilot: bool = False,
     history: Sequence[Message] | None = None,
     max_parallel_tools: int = 4,
+    tool_timeout: float | None = 30.0,
+    max_run_seconds: float | None = None,
+    max_tool_calls: int | None = 36,
+    max_consecutive_tool_errors: int | None = 3,
 ) -> Agent:
     """Assemble a multi-turn G120 agent using its committed, uncompressed receipts."""
     skills = load_builtin_diagnosis_skills()
@@ -134,6 +139,8 @@ def build_diagnosis_agent(
             f"\n\n默认数据源 {window.table_name}，字段版本 {window.profile_version}。"
             + _window_scope(window)
         )
+    elif default_source is not None:
+        prompt += f"\n\n默认数据源 {default_source}。"
     registry = ToolRegistry()
     for register in (register_telemetry_tools, register_health_summary_tool):
         register(
@@ -154,6 +161,10 @@ def build_diagnosis_agent(
         max_turns=18,
         history=history,
         max_parallel_tools=max_parallel_tools,
+        tool_timeout=tool_timeout,
+        max_run_seconds=max_run_seconds,
+        max_tool_calls=max_tool_calls,
+        max_consecutive_tool_errors=max_consecutive_tool_errors,
         transform_context=compact_tool_results(preserve_tools=("load_skill",)),
     )
     return agent

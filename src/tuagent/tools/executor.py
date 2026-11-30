@@ -1,9 +1,11 @@
+import asyncio
 import logging
 from copy import deepcopy
 from typing import Any
 
 from pydantic import ValidationError
 
+from .._limits import positive_seconds
 from ..messages import ToolCall, ToolResultMessage
 from .registry import ToolContext, ToolDeclaration, ToolOutput, ToolRegistry
 
@@ -13,7 +15,14 @@ _logger = logging.getLogger(__name__)
 class ToolExecutor:
     """Execute calls against a snapshot of a tool registry."""
 
-    def __init__(self, registry: ToolRegistry, *, context: Any = None) -> None:
+    def __init__(
+        self,
+        registry: ToolRegistry,
+        *,
+        context: Any = None,
+        default_timeout: float | None = None,
+    ) -> None:
+        self._default_timeout = positive_seconds("default_timeout", default_timeout)
         self._tools = registry._snapshot()
         self._context = context
 
@@ -51,7 +60,18 @@ class ToolExecutor:
             )
 
         try:
-            output = await tool.handler(args, ToolContext(call.id, self._context))
+            timeout = tool.timeout_seconds or self._default_timeout
+            pending = tool.handler(args, ToolContext(call.id, self._context))
+            if timeout is None:
+                output = await pending
+            else:
+                try:
+                    output = await asyncio.wait_for(pending, timeout)
+                except TimeoutError:
+                    _logger.warning("Tool %s timed out on call %s", call.name, call.id)
+                    return _tool_error(
+                        call, "tool_timeout", f"Tool {call.name!r} timed out."
+                    )
         except Exception:
             _logger.exception("Tool %s failed for call %s", call.name, call.id)
             return _tool_error(

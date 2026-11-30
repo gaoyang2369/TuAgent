@@ -1,7 +1,10 @@
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+
+if TYPE_CHECKING:
+    from .model import ModelUsage
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,3 +95,4 @@ class RunResult:
     turns: int
     text: str | None = None
     error_code: str | None = None
+    usage: "ModelUsage | None" = None

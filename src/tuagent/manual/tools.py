@@ -2,7 +2,9 @@ import asyncio
 import json
 import re
 import sqlite3
+import time
 from collections import defaultdict
+from collections.abc import Callable
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
@@ -35,7 +37,7 @@ from .retrieval import (
     keywords,
     search_codes,
 )
-from .vectors import Embedder, VectorError, VectorSearch, corpus
+from .vectors import Embedder, VectorError, VectorSearch
 
 
 _SIMULATOR = {
@@ -341,7 +343,7 @@ class _ManualTools:
         self,
         index_dir: Path,
         mode: RetrievalMode,
-        embedder: Embedder | None,
+        vectors: VectorSearch,
         fallback_to_rules: bool,
         ranking: RankingOptions,
         evidence: EvidenceOptions,
@@ -353,7 +355,7 @@ class _ManualTools:
         self.ranking = ranking
         self.evidence = evidence
         self.trace_candidates = trace_candidates
-        self.vectors = VectorSearch(index_dir, embedder)
+        self.vectors = vectors
 
     def _mode(
         self, actual: RetrievalMode | None = None, fallback_reason: str | None = None
@@ -371,6 +373,7 @@ class _ManualTools:
         manuals: list[IndexedManual],
         applicable: list[IndexedManual],
         args: SearchArgs,
+        stamp: tuple[int, ...] | None,
     ) -> ToolOutput:
         if args.section and args.section.casefold() not in {
             SECTION,
@@ -403,7 +406,7 @@ class _ManualTools:
                 )
             )
         if self.mode in {"evidence_rules", "evidence_rrf"}:
-            return self._search_evidence(db, manuals, applicable, args, codes, query)
+            return self._search_evidence(db, manuals, applicable, args, codes, query, stamp)
         plan = SearchPlan(
             query,
             self.mode != "keyword_only",
@@ -425,7 +428,8 @@ class _ManualTools:
         if self.mode in {"vector", "rrf"}:
             try:
                 vectors = self.vectors.rank(
-                    corpus(db, manuals), {m.id for m in applicable}, codes, args.query
+                    self.vectors.documents(db, manuals, stamp),
+                    {m.id for m in applicable}, codes, args.query
                 )
             except VectorError as exc:
                 if not self.fallback_to_rules:
@@ -503,6 +507,7 @@ class _ManualTools:
         args: SearchArgs,
         codes: tuple[str, ...],
         query: str,
+        stamp: tuple[int, ...] | None,
     ) -> ToolOutput:
         options = self.evidence
         question = QuestionEvidence(query)
@@ -516,14 +521,14 @@ class _ManualTools:
 
         ranked = [group[:depth] for group in rule_groups]
         if self.mode == "evidence_rrf":
-            documents = corpus(db, manuals)
+            documents = self.vectors.documents(db, manuals, stamp)
             manual_ids = {manual.id for manual in applicable}
             try:
                 vectors = self.vectors.rank(documents, manual_ids, codes, args.query)
             except VectorError as error:
                 failures = {"embedding": error.reason}
                 phases["failures"] = failures
-                if not options.fallback:
+                if not (options.fallback or self.fallback_to_rules):
                     return _output(
                         {
                             **self._mode(),
@@ -595,6 +600,7 @@ class _ManualTools:
     ) -> ToolOutput:
         base = _lookup_base(args) if isinstance(args, LookupArgs) else self._mode()
         try:
+            stamp = self.vectors.index_stamp()
             with read_index(self.index_dir) as db:
                 manuals = read_manuals(db) if db is not None else []
                 if db is None or not manuals:
@@ -641,8 +647,8 @@ class _ManualTools:
                             for m in applicable
                         )
                     ):
-                        return pilot._search(db, manuals, applicable, args)
-                return self._search(db, manuals, applicable, args)
+                        return pilot._search(db, manuals, applicable, args, stamp)
+                return self._search(db, manuals, applicable, args, stamp)
         except ManualIndexError as exc:
             return _output(
                 {**base, "status": "index_read_error", "message": str(exc)},
@@ -665,6 +671,10 @@ def register_manual_tools(
     evidence: EvidenceOptions | None = None,
     trace_candidates: bool = False,
     chinese_pilot: bool = False,
+    digest_ttl_seconds: float = 60.0,
+    circuit_failure_threshold: int = 3,
+    circuit_recovery_seconds: float = 60.0,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
     """Register read-only manual tools. The PDF and index paths stay in the application."""
     if mode is None:
@@ -682,10 +692,15 @@ def register_manual_tools(
         raise ValueError("semantic=False requires keyword_only")
     if evidence is None:
         evidence = EvidenceOptions(min_anchors=1 if mode == "evidence_rules" else 2)
+    vectors = VectorSearch(
+        Path(index_dir), embedder, digest_ttl_seconds=digest_ttl_seconds,
+        circuit_failure_threshold=circuit_failure_threshold,
+        circuit_recovery_seconds=circuit_recovery_seconds, clock=clock,
+    )
     tools = _ManualTools(
         Path(index_dir),
         mode,
-        embedder,
+        vectors,
         fallback_to_rules,
         ranking,
         evidence,
@@ -698,7 +713,7 @@ def register_manual_tools(
         pilot = _ManualTools(
             Path(index_dir),
             "evidence_rrf",
-            embedder,
+            vectors,
             fallback_to_rules,
             ranking,
             evidence,

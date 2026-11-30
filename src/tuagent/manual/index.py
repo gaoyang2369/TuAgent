@@ -296,11 +296,11 @@ def scoped_passages(
 ) -> Iterator[sqlite3.Row]:
     code_filter = "AND p.code = ?" if code else ""
     return db.execute(
-        "SELECT p.*, e.title, (SELECT count(*) FROM passages q "
-        "WHERE q.manual_id = p.manual_id AND q.code = p.code AND q.page = p.page "
-        "AND q.kind = p.kind AND q.id <= p.id) AS ordinal "
+        "SELECT p.* FROM (SELECT p.*, e.title, ROW_NUMBER() OVER ("
+        "PARTITION BY p.manual_id, p.code, p.page, p.kind ORDER BY p.id) AS ordinal "
         "FROM passages p JOIN entries e USING (manual_id, code) "
-        f"WHERE p.manual_id = ? {code_filter} AND {_SEARCHABLE} {where} ORDER BY p.id",
+        f"WHERE p.manual_id = ? {code_filter} AND {_SEARCHABLE}) p "
+        f"WHERE 1=1 {where} ORDER BY p.id",
         (manual_id, *((code,) if code else ()), *parameters),
     )
 

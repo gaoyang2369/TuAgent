@@ -12,8 +12,8 @@ import sqlite3
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
-from contextlib import closing
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
@@ -24,7 +24,9 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 from zipfile import BadZipFile
 
+from .._limits import positive_count, positive_seconds
 from .index import (
+    _INDEX_NAME,
     IndexedManual,
     ManualIndexError,
     _publish,
@@ -439,17 +441,124 @@ def _build_result(status: str, path: Path, manifest: dict, start: float) -> dict
     }
 
 
+class _Circuit:
+    """Allow concurrent closed-state requests and one recovery probe."""
+
+    def __init__(
+        self, threshold: int, recovery: float, clock: Callable[[], float]
+    ) -> None:
+        self._threshold = threshold
+        self._recovery = recovery
+        self._clock = clock
+        self._lock = Lock()
+        self._failures = 0
+        self._retry_at = 0.0
+        self._generation = 0
+        self._probing = False
+
+    @contextmanager
+    def request(self) -> Iterator[None]:
+        with self._lock:
+            if self._failures >= self._threshold:
+                if self._probing or self._clock() < self._retry_at:
+                    raise VectorError(
+                        "embedding_circuit_open", "Ollama recovery window is active."
+                    )
+                self._probing = True
+            generation = self._generation
+        transient = False
+        try:
+            yield
+        except VectorError as exc:
+            transient = exc.reason in {
+                "embedding_timeout",
+                "embedding_unavailable",
+                "embedding_http_error",
+            }
+            raise
+        finally:
+            with self._lock:
+                # Ignore late results from requests admitted before the circuit opened.
+                if generation == self._generation:
+                    self._failures = self._failures + 1 if transient else 0
+                    self._probing = False
+                    if self._failures >= self._threshold:
+                        self._retry_at = self._clock() + self._recovery
+                        self._generation += 1
+
+
+def _file_stamp(path: Path) -> tuple[int, ...]:
+    stat = path.stat()
+    return stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
+
+
 class VectorSearch:
-    def __init__(self, index_dir: Path, embedder: Embedder | None):
+    def __init__(
+        self,
+        index_dir: Path,
+        embedder: Embedder | None,
+        *,
+        digest_ttl_seconds: float = 60.0,
+        circuit_failure_threshold: int = 3,
+        circuit_recovery_seconds: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if not math.isfinite(digest_ttl_seconds) or digest_ttl_seconds < 0:
+            raise ValueError("digest_ttl_seconds must be finite and nonnegative")
+        positive_count("circuit_failure_threshold", circuit_failure_threshold)
+        positive_seconds("circuit_recovery_seconds", circuit_recovery_seconds)
+        self._circuit = _Circuit(
+            circuit_failure_threshold, circuit_recovery_seconds, clock
+        )
+        self._clock = clock
+        self._digest_ttl = digest_ttl_seconds
+        self._digest_lock = Lock()
+        self._digest_key: tuple[str, str | None, str] | None = None
+        self._digest_until = 0.0
+        self._db_path = index_dir / _INDEX_NAME
+        self._documents: tuple[tuple[int, ...], Corpus] | None = None
         self.path = index_dir / VECTOR_FILENAME
         self.embedder = embedder
         self._lock = Lock()
         self._cached: tuple[tuple[int, ...], VectorCache] | None = None
 
+    def index_stamp(self) -> tuple[int, ...] | None:
+        try:
+            return _file_stamp(self._db_path)
+        except OSError:
+            return None
+
+    def documents(
+        self,
+        db: sqlite3.Connection,
+        manuals: list[IndexedManual],
+        stamp: tuple[int, ...] | None,
+    ) -> Corpus:
+        with self._lock:
+            # The DB may have been atomically replaced between stat() and connect().
+            if stamp is None or stamp != self.index_stamp():
+                return corpus(db, manuals)
+            if self._documents is None or self._documents[0] != stamp:
+                self._documents = stamp, corpus(db, manuals)
+            return self._documents[1]
+
+    def _verify_digest(self, embedder: Embedder, expected: str) -> None:
+        key = (embedder.model, getattr(embedder, "base_url", None), expected)
+        with self._digest_lock:
+            if key == self._digest_key and self._clock() < self._digest_until:
+                return
+            if embedder.digest() != expected:
+                raise VectorError(
+                    "embedding_model_mismatch",
+                    f"Cache model digest changed. Rebuild with {REBUILD}.",
+                )
+            self._digest_key = key
+            self._digest_until = self._clock() + self._digest_ttl
+
     def _cache(self) -> VectorCache:
         with self._lock:
             try:
-                stat = self.path.stat()
+                stamp = _file_stamp(self.path)
             except FileNotFoundError:
                 raise VectorError(
                     "vector_cache_missing", f"Build the vector cache with {REBUILD}."
@@ -459,7 +568,6 @@ class VectorSearch:
                     "vector_cache_invalid",
                     f"Cannot read the vector cache. Rebuild with {REBUILD}.",
                 ) from None
-            stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
             if self._cached is None or self._cached[0] != stamp:
                 self._cached = stamp, _load(self.path)
             return self._cached[1]
@@ -496,23 +604,18 @@ class VectorSearch:
                 embedder = OllamaEmbedder.from_env()
             except ValueError as exc:
                 raise VectorError("embedding_not_configured", str(exc)) from None
-        if embedder.model != manifest.get("model") or embedder.digest() != manifest.get(
-            "model_digest"
-        ):
+        if embedder.model != manifest.get("model"):
             raise VectorError(
                 "embedding_model_mismatch",
                 f"Cache model or digest changed. Rebuild with {REBUILD}.",
             )
-        vector = _normalized(
-            embedder.embed([QUERY_TEMPLATE.format(query=query)]),
-            1,
-            manifest["dimension"],
-        )[0]
-        if embedder.digest() != manifest["model_digest"]:
-            raise VectorError(
-                "embedding_model_mismatch",
-                f"Model digest changed during search. Rebuild with {REBUILD}.",
-            )
+        with self._circuit.request():
+            self._verify_digest(embedder, manifest.get("model_digest"))
+            vector = _normalized(
+                embedder.embed([QUERY_TEMPLATE.format(query=query)]),
+                1,
+                manifest["dimension"],
+            )[0]
         np = _numpy()
         matrix = (
             saved.matrix
