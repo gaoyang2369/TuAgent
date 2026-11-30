@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypeAlias
 
@@ -16,6 +16,9 @@ class ModelToolResult:
 
 
 ModelMessage: TypeAlias = UserMessage | AssistantMessage | ModelToolResult
+ContextTransform: TypeAlias = Callable[
+    [tuple[ModelMessage, ...]], Sequence[ModelMessage] | Awaitable[Sequence[ModelMessage]]
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,10 +56,3 @@ def _project_message(message: Message) -> ModelMessage:
     if isinstance(message, ToolResultMessage):
         return ModelToolResult(message.tool_call_id, message.content, message.is_error)
     return message
-
-
-def _build_request(
-    system_prompt: str, history: Sequence[Message], tools: tuple[ToolDeclaration, ...]
-) -> ModelRequest:
-    messages = tuple(_project_message(message) for message in history)
-    return ModelRequest(system_prompt, messages, tools)

@@ -188,24 +188,24 @@ def register_telemetry_tools(
     registry.register(
         "get_signal_metadata",
         "Read G120 simulator field definitions, units, conversions, invalid values and model verification by source.",
-        MetadataArgs, tools.execute,
+        MetadataArgs, tools.execute, read_only=True,
     )
     registry.register(
         "query_telemetry",
         "Read original G120 samples in time and row ID order. Use latest for recent points (up to 1000) "
         "or window for a half-open Unix millisecond range. Use the history cursor for further pages.",
-        QueryArgs, tools.execute,
+        QueryArgs, tools.execute, read_only=True,
     )
     registry.register(
         "summarize_telemetry",
         "Compute canonical-unit numeric statistics and continuous threshold durations in time buckets "
         "within a half-open G120 telemetry window.",
-        SummaryArgs, tools.execute,
+        SummaryArgs, tools.execute, read_only=True,
     )
     registry.register(
         "find_code_events",
         "Find G120 alarm or fault latches, observed clears, code changes and confirmed new triggers in a window. "
         "new_trigger_count and latest_confirmed_trigger cover the full scan even when the events list is truncated. "
         "If filtering, provide the full code including the leading letter and zeros.",
-        EventArgs, tools.execute,
+        EventArgs, tools.execute, read_only=True,
     )

@@ -10,6 +10,7 @@ from ..agent import Agent
 from ..manual import register_manual_tools
 from ..messages import AssistantMessage, ToolCall
 from ..model import ModelProvider
+from ..skills import SkillRegistry, register_skill_tools
 from ..telemetry import TELEMETRY_ANALYSIS_PROMPT, register_telemetry_tools
 from ..telemetry.contracts import CodeField, EventArgs, WindowArgs
 from ..telemetry.data import beijing
@@ -87,6 +88,12 @@ def _scope_event_handler(
     return events
 
 
+def load_builtin_diagnosis_skills() -> SkillRegistry:
+    skills = SkillRegistry()
+    skills.load_dir(Path(__file__).with_name("skills"))
+    return skills
+
+
 def diagnosis_agent(
     provider: ModelProvider,
     window: WindowArgs,
@@ -95,6 +102,7 @@ def diagnosis_agent(
     env_file: Path | None = None,
     manual_pilot: bool = False,
     event_target_code: str | None = None,
+    use_skills: bool = False,
 ) -> Agent:
     window.require_window()
     registry = ToolRegistry()
@@ -117,11 +125,17 @@ def diagnosis_agent(
         )
     else:
         scope += f"请求窗口为最近 {window.last_seconds} 秒。"
+    if use_skills:
+        skills = load_builtin_diagnosis_skills()
+        register_skill_tools(registry, skills)
+        instructions = skills.catalog_prompt()
+    else:
+        instructions = TELEMETRY_ANALYSIS_PROMPT + "\n\n" + FAULT_DIAGNOSIS
     return Agent(
         provider,
         tools=registry,
         max_turns=18,
-        system_prompt="\n\n".join((TELEMETRY_ANALYSIS_PROMPT, FAULT_DIAGNOSIS, scope)),
+        system_prompt=instructions + "\n\n" + scope,
     )
 
 

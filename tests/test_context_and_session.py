@@ -1,0 +1,199 @@
+import asyncio
+import json
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fakes import ScriptedModel
+from tuagent import (
+    Agent,
+    AssistantMessage,
+    JsonlSessionStore,
+    ModelReply,
+    ModelToolResult,
+    SessionError,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+    compact_tool_results,
+)
+
+
+def history():
+    call = ToolCall("测点", "read", '{"字段":"温度"}')
+    return (
+        UserMessage("检查温度"),
+        AssistantMessage("读取", (call,)),
+        ToolResultMessage(call.id, "未覆盖", True, "no_data", {"时段": [1, 2]}),
+    )
+
+
+class ContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sync_async_transforms_only_change_requests(self):
+        for asynchronous in (False, True):
+            with self.subTest(asynchronous=asynchronous):
+                seen = []
+
+                def transform(messages):
+                    seen.append(messages)
+                    return [UserMessage("转换"), *messages[1:]]
+
+                async def async_transform(messages):
+                    await asyncio.sleep(0)
+                    return transform(messages)
+
+                answer = ModelReply(AssistantMessage("已读取"))
+                model = ScriptedModel(answer, answer)
+                initial = history()
+                agent = Agent(
+                    model,
+                    history=initial,
+                    transform_context=async_transform if asynchronous else transform,
+                )
+                self.assertEqual((await agent.continue_run()).status, "completed")
+                await agent.run("下一问")
+                self.assertEqual(len(seen), 2)
+                self.assertEqual(seen[0][-1], ModelToolResult("测点", "未覆盖", True))
+                for request in model.requests:
+                    self.assertEqual(request.messages[0], UserMessage("转换"))
+                self.assertEqual(agent.history[:3], initial)
+                self.assertEqual(seen[1][0], UserMessage("检查温度"))
+
+    async def test_bad_transform_is_observable_and_recoverable(self):
+        def broken(messages):
+            raise RuntimeError("transform failed")
+
+        for hook in (
+            broken,
+            lambda _: "invalid",
+            lambda _: [history()[-1]],
+            lambda _: [UserMessage(42)],
+        ):
+            with self.subTest(hook=hook):
+                model = ScriptedModel()
+                agent = Agent(model, history=history(), transform_context=hook)
+                with self.assertLogs("tuagent.loop", level="ERROR") as logs:
+                    result = await agent.continue_run()
+                self.assertIsNotNone(logs.records[0].exc_info)
+                self.assertEqual(
+                    (result.status, result.error_code),
+                    ("failed", "context_transform_error"),
+                )
+                self.assertEqual(agent.history, history())
+                self.assertFalse(model.requests)
+
+    def test_compaction_counts_batches_and_preserves_pairs(self):
+        calls = (ToolCall("1", "read", "{}"), ToolCall("2", "read", "{}"))
+        assistant = AssistantMessage(tool_calls=calls)
+        old = ModelToolResult("1", "甲" * 200, True)
+        brief = ModelToolResult("2", "乙", False)
+        recent = ModelToolResult("1", "丙" * 300, False)
+        messages = (
+            UserMessage("问"),
+            assistant,
+            old,
+            brief,
+            AssistantMessage("答"),
+            UserMessage("再问"),
+            AssistantMessage(tool_calls=calls[:1]),
+            recent,
+        )
+        output = compact_tool_results(keep_recent_turns=1, max_chars=50)(messages)
+        self.assertEqual(len(output), len(messages))
+        self.assertEqual(output[:2] + output[3:], messages[:2] + messages[3:])
+        self.assertTrue(output[2].content.startswith("甲"))
+        self.assertIn("200", output[2].content)
+        self.assertLessEqual(len(output[2].content), 50)
+        self.assertEqual((output[2].tool_call_id, output[2].is_error), ("1", True))
+        self.assertEqual(compact_tool_results()(messages), messages)
+        self.assertNotEqual(
+            compact_tool_results(keep_recent_turns=0, max_chars=50)(messages)[-1],
+            recent,
+        )
+
+
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_atomic_round_trip_and_resume_at_both_boundaries(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            store = JsonlSessionStore(path)
+            self.assertEqual(store.load(), ())
+            initial = history()
+            replace = os.replace
+
+            def busy_once(source, target):
+                if not blocked:
+                    blocked.append(True)
+                    raise PermissionError("sharing violation")
+                replace(source, target)
+
+            blocked = []
+            with patch("tuagent.session.os.replace", side_effect=busy_once) as retry:
+                store.save(initial)
+            self.assertEqual(retry.call_count, 2)
+            self.assertEqual(store.load(), initial)
+            old = path.read_bytes()
+            for failure in ("encoding", "replacement"):
+                with self.subTest(failure=failure), self.assertRaises(SessionError):
+                    if failure == "encoding":
+                        store.save(
+                            (
+                                *initial[:2],
+                                ToolResultMessage("测点", "bad", details=object()),
+                            )
+                        )
+                    else:
+                        with patch("tuagent.session.os.replace", side_effect=OSError):
+                            store.save(())
+                self.assertEqual(path.read_bytes(), old)
+                self.assertEqual(list(path.parent.iterdir()), [path])
+            answer = ModelReply(AssistantMessage("已恢复"))
+            model = ScriptedModel(answer, answer)
+            loaded = store.load()
+            agent = Agent(model, history=loaded)
+            loaded[-1].details["时段"].append(3)
+            self.assertEqual(agent.history, initial)
+            self.assertEqual((await agent.continue_run()).status, "completed")
+            self.assertEqual(
+                model.requests[0].messages[-1], ModelToolResult("测点", "未覆盖", True)
+            )
+            await agent.run("追问")
+            store.save(agent.history)
+            other = Agent(ScriptedModel(answer), history=store.load())
+            self.assertEqual(other.history, agent.history)
+            self.assertEqual((await other.run("下一轮")).status, "completed")
+
+    def test_corrupt_files_and_invalid_restored_history(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session"
+            header = '{"type":"header","version":1}\n'
+            for data in (
+                "",
+                "{",
+                header.replace(":1", ":true"),
+                header.replace(":1", ":2"),
+                header + "{}",
+                header + '{"type":"user"}',
+                header
+                + json.dumps(
+                    {"type": "assistant", "content": "", "tool_calls": ["bad"]}
+                ),
+                header + '{"type":"other"}',
+            ):
+                with self.subTest(data=data):
+                    path.write_text(data, encoding="utf-8")
+                    with self.assertRaises(SessionError):
+                        JsonlSessionStore(path).load()
+        user, assistant, receipt = history()
+        for invalid in (
+            (object(),),
+            (receipt,),
+            (user, assistant),
+            (assistant, user, receipt),
+            (assistant, ToolResultMessage("wrong", "")),
+            (UserMessage(None),),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                Agent(ScriptedModel(), history=invalid)

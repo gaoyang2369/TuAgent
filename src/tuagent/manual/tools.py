@@ -714,6 +714,7 @@ def register_manual_tools(
         "Returns an exact manual title, device applicability and an original page reference.",
         LookupArgs,
         tools.execute,
+        read_only=True,
     )
     registry.register(
         "search_manual",
@@ -722,4 +723,5 @@ def register_manual_tools(
         "To compare codes, name them in the query, explicitly ask for a comparison, and omit the code field.",
         SearchArgs,
         search_handler,
+        read_only=True,
     )

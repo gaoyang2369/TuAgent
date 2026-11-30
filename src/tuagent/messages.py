@@ -1,3 +1,5 @@
+from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
 
@@ -35,6 +37,49 @@ class ToolResultMessage:
 
 
 Message: TypeAlias = UserMessage | AssistantMessage | ToolResultMessage
+
+
+def _tool_call_error(calls: tuple[ToolCall, ...]) -> str | None:
+    call_ids: set[str] = set()
+    for call in calls:
+        if not isinstance(call, ToolCall):
+            return "invalid_tool_call"
+        if not isinstance(call.id, str) or not call.id.strip() or call.id in call_ids:
+            return "invalid_tool_call_id"
+        if not isinstance(call.name, str):
+            return "invalid_tool_call_name"
+        if not isinstance(call.arguments, str):
+            return "invalid_tool_call_arguments"
+        call_ids.add(call.id)
+    return None
+
+
+def _validate_history(messages: Sequence[Message]) -> None:
+    """Require well-formed messages and one ordered result per call in each batch."""
+    pending: deque[str] = deque()
+    for message in messages:
+        if not isinstance(message, (AssistantMessage, UserMessage, ToolResultMessage)):
+            raise ValueError("Unknown history message type")
+        if not isinstance(message.content, str):
+            raise ValueError("Message content must be text")
+        if isinstance(message, ToolResultMessage):
+            if not pending or message.tool_call_id != pending.popleft():
+                raise ValueError("Unexpected or out-of-order tool result")
+            if type(message.is_error) is not bool or not isinstance(
+                message.error_code, (str, type(None))
+            ):
+                raise ValueError("Invalid tool result error fields")
+        elif pending:
+            raise ValueError("Missing tool result before the next message")
+        elif isinstance(message, AssistantMessage):
+            error = _tool_call_error(message.tool_calls)
+            if error:
+                raise ValueError(error)
+            pending.extend(call.id for call in message.tool_calls)
+    if pending:
+        raise ValueError("History ends with missing tool results")
+
+
 RunStatus: TypeAlias = Literal[
     "completed", "failed", "turn_limit", "cancelled", "incomplete"
 ]

@@ -1,10 +1,12 @@
 import asyncio
+from collections.abc import Sequence
+from copy import deepcopy
 from typing import Any
 
 from .events import EventHandler
 from .loop import _RunLoop, _can_continue
-from .messages import Message, RunResult, UserMessage
-from .model import ModelProvider
+from .messages import Message, RunResult, UserMessage, _validate_history
+from .model import ContextTransform, ModelProvider
 from .tools import ToolExecutor, ToolRegistry
 
 
@@ -19,16 +21,25 @@ class Agent:
         tools: ToolRegistry | None = None,
         context: Any = None,
         max_turns: int = 16,
+        transform_context: ContextTransform | None = None,
+        max_parallel_tools: int = 4,
+        history: Sequence[Message] | None = None,
     ) -> None:
         if type(max_turns) is not int or max_turns < 1:
             raise ValueError("max_turns must be a positive integer")
+        if type(max_parallel_tools) is not int or max_parallel_tools < 1:
+            raise ValueError("max_parallel_tools must be a positive integer")
 
         self.tools = tools if tools is not None else ToolRegistry()
         self._provider = provider
         self._system_prompt = system_prompt
         self._context = context
         self._max_turns = max_turns
-        self._history: list[Message] = []
+        self._transform_context = transform_context
+        self._max_parallel_tools = max_parallel_tools
+        self._history = list(history) if history is not None else []
+        _validate_history(self._history)
+        self._history = deepcopy(self._history)
         self._active_run: _RunLoop | None = None
 
     @property
@@ -70,6 +81,8 @@ class Agent:
             system_prompt=self._system_prompt,
             executor=self.tool_executor(),
             max_turns=self._max_turns,
+            transform_context=self._transform_context,
+            max_parallel_tools=self._max_parallel_tools,
             on_event=on_event,
         )
         self._active_run = run

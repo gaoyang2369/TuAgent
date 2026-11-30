@@ -34,6 +34,7 @@ class _RegisteredTool(Generic[Args]):
     declaration: ToolDeclaration
     args_model: type[Args]
     handler: ToolHandler[Args]
+    read_only: bool
 
 
 class ToolRegistry:
@@ -48,12 +49,14 @@ class ToolRegistry:
         description: str,
         args_model: type[Args],
         handler: ToolHandler[Args],
+        *,
+        read_only: bool = False,
     ) -> None:
         if name in self._tools:
             raise ValueError(f"Tool {name!r} is already registered")
 
         declaration = ToolDeclaration(name, description, args_model.model_json_schema())
-        self._tools[name] = _RegisteredTool(declaration, args_model, handler)
+        self._tools[name] = _RegisteredTool(declaration, args_model, handler, read_only)
 
     def wrap_handler(
         self,

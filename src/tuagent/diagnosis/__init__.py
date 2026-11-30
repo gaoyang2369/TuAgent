@@ -14,6 +14,7 @@ from .runner import (
     EventQuestion,
     diagnosis_agent,
     event_question,
+    load_builtin_diagnosis_skills,
     run_diagnosis,
 )
 from .voltage import voltage_read
@@ -28,6 +29,7 @@ __all__ = [
     "event_facts",
     "event_question",
     "event_scan",
+    "load_builtin_diagnosis_skills",
     "resolved_window",
     "run_diagnosis",
     "save_diagnosis",

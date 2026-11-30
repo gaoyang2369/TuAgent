@@ -20,6 +20,10 @@ class ToolExecutor:
     def declarations(self) -> tuple[ToolDeclaration, ...]:
         return tuple(deepcopy(tool.declaration) for tool in self._tools.values())
 
+    def is_read_only(self, name: str) -> bool:
+        tool = self._tools.get(name)
+        return tool is not None and tool.read_only
+
     async def execute(self, call: ToolCall) -> ToolResultMessage:
         tool = self._tools.get(call.name)
         if tool is None:

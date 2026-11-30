@@ -1,7 +1,7 @@
 import asyncio
+import inspect
 import logging
-from collections import deque
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import uuid4
 
@@ -14,14 +14,17 @@ from .messages import (
     ToolCall,
     ToolResultMessage,
     UserMessage,
+    _tool_call_error,
+    _validate_history,
 )
 from .model import (
+    ContextTransform,
     ModelMessage,
     ModelProvider,
     ModelReply,
     ModelRequest,
     ModelTextDelta,
-    _build_request,
+    ModelToolResult,
     _project_message,
 )
 from .tools.executor import ToolExecutor, _tool_error
@@ -44,6 +47,8 @@ class _RunLoop:
         system_prompt: str,
         executor: ToolExecutor,
         max_turns: int,
+        transform_context: ContextTransform | None,
+        max_parallel_tools: int,
         on_event: EventHandler | None,
     ) -> None:
         self._provider = provider
@@ -51,6 +56,8 @@ class _RunLoop:
         self._system_prompt = system_prompt
         self._executor = executor
         self._max_turns = max_turns
+        self._transform_context = transform_context
+        self._max_parallel_tools = max_parallel_tools
         self._on_event = on_event
         self._run_id = uuid4().hex
         self._sequence = 0
@@ -124,14 +131,38 @@ class _RunLoop:
         return _Outcome("turn_limit", error_code="turn_limit")
 
     async def _run_turn(self, turn: int) -> _Outcome | None:
-        request = _build_request(
-            self._system_prompt, self._history, self._executor.declarations()
+        messages = tuple(_project_message(message) for message in self._history)
+        if self._transform_context is not None:
+            try:
+                transformed = self._transform_context(messages)
+                if inspect.isawaitable(transformed):
+                    transformed = await transformed
+                if not isinstance(transformed, Sequence) or isinstance(
+                    transformed, (str, bytes, bytearray)
+                ):
+                    raise ValueError(
+                        "Context transform must return a sequence of model messages"
+                    )
+                messages = tuple(transformed)
+                if not all(_valid_model_message(message) for message in messages):
+                    raise ValueError("Invalid model message in transformed context")
+            except Exception:
+                self._check_abort()
+                _logger.exception(
+                    "Context transform failed on turn %d of run %s", turn, self._run_id
+                )
+                return _Outcome("failed", error_code="context_transform_error")
+            self._check_abort()
+        request = ModelRequest(
+            self._system_prompt, messages, self._executor.declarations()
         )
         try:
             reply = await self._read_reply(request, turn)
         except Exception:
             self._check_abort()
-            _logger.exception("Model call failed on turn %d of run %s", turn, self._run_id)
+            _logger.exception(
+                "Model call failed on turn %d of run %s", turn, self._run_id
+            )
             return _Outcome("failed", error_code="model_error")
 
         self._check_abort()
@@ -199,34 +230,88 @@ class _RunLoop:
 
     async def _execute_tools(self, calls: tuple[ToolCall, ...], turn: int) -> None:
         settled = 0
-        started = False
+        started: set[str] = set()
+        results: dict[str, ToolResultMessage] = {}
+
+        async def execute(call: ToolCall) -> None:
+            self._check_abort()
+            started.add(call.id)
+            results[call.id] = await self._executor.execute(call)
+
+        try:
+            while settled < len(calls):
+                end = settled + 1
+                if self._max_parallel_tools > 1 and self._executor.is_read_only(
+                    calls[settled].name
+                ):
+                    while end < len(calls) and self._executor.is_read_only(
+                        calls[end].name
+                    ):
+                        end += 1
+                if end == settled + 1:
+                    call = calls[settled]
+                    self._check_abort()
+                    self._emit("tool_start", turn=turn, tool_call_id=call.id)
+                    await execute(call)
+                else:
+                    await self._execute_parallel(calls[settled:end], turn, execute)
+                for call in calls[settled:end]:
+                    self._record_tool_result(results.pop(call.id), turn)
+                    settled += 1
+        except asyncio.CancelledError:
+            for call in calls[settled:]:
+                result = results.get(call.id)
+                if result is None:
+                    if call.id in started:
+                        result = _tool_error(
+                            call,
+                            "outcome_unknown",
+                            "Tool was interrupted and its outcome is unknown.",
+                        )
+                    else:
+                        result = _tool_error(
+                            call,
+                            "not_started",
+                            "Tool did not start because the run was cancelled.",
+                        )
+                self._record_tool_result(result, turn)
+            raise
+
+    async def _execute_parallel(
+        self,
+        calls: tuple[ToolCall, ...],
+        turn: int,
+        execute: Callable[[ToolCall], Awaitable[None]],
+    ) -> None:
+        slots = asyncio.Semaphore(self._max_parallel_tools)
+
+        async def limited(call: ToolCall) -> None:
+            async with slots:
+                await execute(call)
+
+        pending: set[asyncio.Task[None]] = set()
         try:
             for call in calls:
                 self._check_abort()
                 self._emit("tool_start", turn=turn, tool_call_id=call.id)
                 self._check_abort()
-                started = True
-                result = await self._executor.execute(call)
-                started = False
-                self._record_tool_result(result, turn)
-                settled += 1
-        except asyncio.CancelledError:
-            for call in calls[settled:]:
-                result = (
-                    _tool_error(
-                        call,
-                        "outcome_unknown",
-                        "Tool was interrupted and its outcome is unknown.",
-                    )
-                    if started
-                    else _tool_error(
-                        call,
-                        "not_started",
-                        "Tool did not start because the run was cancelled.",
-                    )
+                pending.add(asyncio.create_task(limited(call)))
+            while pending:
+                # wait() leaves children untouched if the worker is cancelled.
+                done, pending = await asyncio.wait(
+                    pending, return_when=asyncio.FIRST_COMPLETED
                 )
-                self._record_tool_result(result, turn)
-                started = False
+                for task in done:
+                    task.result()
+        except asyncio.CancelledError:
+            for task in pending:
+                task.cancel()
+            drained = asyncio.gather(*pending, return_exceptions=True)
+            while not drained.done():
+                try:
+                    await asyncio.shield(drained)
+                except asyncio.CancelledError:
+                    continue
             raise
 
     def _record_tool_result(self, result: ToolResultMessage, turn: int) -> None:
@@ -281,34 +366,29 @@ class _RunLoop:
             _logger.exception("Run event observer failed for %s", kind)
 
 
-def _tool_call_error(calls: tuple[ToolCall, ...]) -> str | None:
-    call_ids: set[str] = set()
-    for call in calls:
-        if not isinstance(call, ToolCall):
-            return "invalid_tool_call"
-        if not isinstance(call.id, str) or not call.id.strip() or call.id in call_ids:
-            return "invalid_tool_call_id"
-        if not isinstance(call.name, str):
-            return "invalid_tool_call_name"
-        if not isinstance(call.arguments, str):
-            return "invalid_tool_call_arguments"
-        call_ids.add(call.id)
-    return None
+def _valid_model_message(message: ModelMessage) -> bool:
+    if isinstance(message, ModelToolResult):
+        return (
+            isinstance(message.tool_call_id, str)
+            and bool(message.tool_call_id.strip())
+            and isinstance(message.content, str)
+            and type(message.is_error) is bool
+        )
+    return (
+        isinstance(message, (UserMessage, AssistantMessage))
+        and isinstance(message.content, str)
+        and (
+            not isinstance(message, AssistantMessage)
+            or _tool_call_error(message.tool_calls) is None
+        )
+    )
 
 
 def _can_continue(history: Sequence[Message]) -> bool:
     if not history or not isinstance(history[-1], (UserMessage, ToolResultMessage)):
         return False
-
-    expected_ids: deque[str] = deque()
-    for message in history:
-        if isinstance(message, ToolResultMessage):
-            if not expected_ids or message.tool_call_id != expected_ids.popleft():
-                return False
-        elif expected_ids:
-            return False
-        elif isinstance(message, AssistantMessage):
-            if _tool_call_error(message.tool_calls) is not None:
-                return False
-            expected_ids.extend(call.id for call in message.tool_calls)
-    return not expected_ids
+    try:
+        _validate_history(history)
+    except ValueError:
+        return False
+    return True

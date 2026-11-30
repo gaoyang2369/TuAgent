@@ -1,4 +1,5 @@
 from .agent import Agent
+from .context import compact_tool_results
 from .events import EventHandler, RunEvent, RunEventKind
 from .messages import (
     AssistantMessage,
@@ -10,6 +11,7 @@ from .messages import (
     UserMessage,
 )
 from .model import (
+    ContextTransform,
     ModelEvent,
     ModelMessage,
     ModelProvider,
@@ -18,12 +20,16 @@ from .model import (
     ModelTextDelta,
     ModelToolResult,
 )
+from .session import JsonlSessionStore, SessionError
+from .skills import Skill, SkillLoadError, SkillMeta, SkillRegistry, register_skill_tools
 from .tools import ToolContext, ToolDeclaration, ToolExecutor, ToolOutput, ToolRegistry
 
 __all__ = [
     "Agent",
     "AssistantMessage",
+    "ContextTransform",
     "EventHandler",
+    "JsonlSessionStore",
     "Message",
     "ModelEvent",
     "ModelMessage",
@@ -36,6 +42,11 @@ __all__ = [
     "RunEventKind",
     "RunResult",
     "RunStatus",
+    "SessionError",
+    "Skill",
+    "SkillLoadError",
+    "SkillMeta",
+    "SkillRegistry",
     "ToolCall",
     "ToolContext",
     "ToolDeclaration",
@@ -44,4 +55,6 @@ __all__ = [
     "ToolRegistry",
     "ToolResultMessage",
     "UserMessage",
+    "compact_tool_results",
+    "register_skill_tools",
 ]
