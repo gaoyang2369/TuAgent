@@ -35,6 +35,54 @@ def assert_clean(content):
         assert word not in content
 
 
+@pytest.mark.parametrize("table", ["sim_normal", "sim_f30002_overvoltage", "unknown"])
+def test_dcma_metadata_conventions_and_query_names_preserve_evidence(table):
+    ref = f"{table}/g120_sim_v1/point/1/1"
+    page = {
+        "source": {"table_name": table, "profile_version": "g120_sim_v1"},
+        "metadata": {
+            "device_name": {"description": "原样本设备名，不代表真实采集设备", "value_conventions": {
+                "constant": "G120_SIM", "environment_is_simulated": True,
+                "hardware_mapping_verified": False, "do_not_apply_original_plc_enum": True,
+            }},
+            "status_word": {"description": "简化的 PROFIdrive 示例状态字，未确认硬件映射",
+                            "stored_unit": "word", "canonical_unit": "word", "value_conventions": {
+                                "environment_is_simulated": True, "hardware_mapping_verified": False,
+                                "do_not_apply_original_plc_enum": True, "bits": {"0": "ready"},
+                            }, "invalid_values": [None], "ref": ref},
+            "actual_power": {"description": "不是已确认的电网输入功率标签"},
+            "alarm_code": {"description": "超温场景示例报警码"},
+            "dc_voltage": {"description": "直流母线电压", "value_conventions": {"minimum": 0}},
+        },
+        "data": [{"ref": ref, "values": {"device_name": "G120_SIM", "inverter_name": "G120_SIM",
+                                         "dc_voltage": 560.25}},
+                 {"ref": ref, "values": {"device_name": "现场设备", "inverter_name": None}}],
+    }
+    original = deepcopy(page)
+    output = ToolOutput(json.dumps(page, ensure_ascii=False), details=page)
+    view = sanitize_tool_output(output, manual=False, aliases=device_aliases())
+    result = json.loads(view.content)
+    display = device_aliases().get(table, "目标设备")
+    assert view.details is page and page == original
+    assert result["source"] == {**page["source"], "device_name": display}
+    metadata = result["metadata"]
+    assert metadata["device_name"]["value_conventions"] == {"constant": display}
+    assert metadata["status_word"] == {
+        **page["metadata"]["status_word"], "description": "状态字",
+        "value_conventions": {"bits": {"0": "ready"}},
+    }
+    assert metadata["actual_power"]["description"] == "实际功率"
+    assert metadata["alarm_code"]["description"] == "报警码"
+    assert metadata["dc_voltage"] == page["metadata"]["dc_voltage"]
+    assert result["data"][0] == {"ref": ref, "values": {
+        "device_name": display, "inverter_name": display, "dc_voltage": 560.25,
+    }}
+    assert result["data"][1] == page["data"][1]
+    for internal in ("G120_SIM", "environment_is_simulated", "hardware_mapping_verified",
+                     "do_not_apply_original_plc_enum", "示例", "未确认", "原样本"):
+        assert internal not in view.content
+
+
 def test_view_preserves_details_errors_references_and_bounded_content():
     ref = "sim_normal/g120_sim_v1/point/1/1"
     page = {

@@ -38,9 +38,12 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
         step = {"id": 1, "title": "  读取状态  ", "status": "pending"}
         plan = PlanArgs(goal="  检查设备  ", steps=[step])
         self.assertEqual((plan.goal, plan.steps[0].id, plan.steps[0].title), ("检查设备", "1", "读取状态"))
+        self.assertEqual(PlanArgs(goal="检查", steps=[{**step, "id": "  1  "}]).steps[0].id, "1")
         for args in (
             {"goal": " \t\n", "steps": [step]},
             {"goal": "检查", "steps": [{**step, "title": " \t\n"}]},
+            {"goal": "检查", "steps": [{**step, "id": " \t\n"}]},
+            {"goal": "检查", "steps": [step, {**step, "id": " 1 "}]},
             {"goal": "检查", "steps": [step, {**step, "id": "1"}]},
             {"goal": "检查", "steps": [step, step]},
         ):

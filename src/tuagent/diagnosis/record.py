@@ -452,7 +452,7 @@ def render_diagnosis_markdown(
     markdown = markdown.replace("g120_sim_v1", "字段定义")
     for status, display in _APPLICABILITY_LABELS.items():
         markdown = markdown.replace(status, display)
-    return re.sub(r"\bsim_[A-Za-z0-9_]+\b", "目标设备", markdown)
+    return re.sub(r"(?<![A-Za-z0-9_])sim_[A-Za-z0-9_]+(?![A-Za-z0-9_])", "目标设备", markdown)
 
 
 def register_diagnosis_record_tool(

@@ -63,6 +63,6 @@ fault_triggers/alarm_triggers 绘制 bar 分布图，提炼集中时段与发生
 - 可选 markLines：每项仅 yAxis（有限数值）、可选 yAxisIndex、label、color。仅在工具或适用手册提供阈值依据时添加，并说明来源。
 - 允许颜色：#2563eb、#0f8a64、#d97706、#dc2626、#64748b。不得增加任意配置键。
 
-状态图取 status_breakdown；事件图逐桶复制 event_buckets 的开始时间与两类确认触发数；趋势图逐点复制 trend_buckets.labels 与所选信号的 mean/max/min 数组，或 summarize_telemetry.buckets 中同一指标。
+状态图取 status_breakdown；事件图逐桶复制 event_buckets 的 label 与两类确认触发数；趋势图逐点复制 trend_buckets.labels 与所选信号的 mean/max/min 数组，或 summarize_telemetry.buckets 中同一指标。
 所有序列必须采用同一时间网格；不合并不对齐的窗口，不用 max 替换 mean，不插值、不平滑补点、不把 null 改为 0。不同单位用双 Y 轴，超过两种单位时拆图或减少信号。
 通常选择 2–3 张有证据的图。图数据缺失、被截断或无有效点时省略该图并简短说明，不能为了凑齐模板生成虚构曲线。

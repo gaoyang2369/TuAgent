@@ -121,7 +121,7 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
     def test_markdown_aliases_status_and_duration_display_preserve_record(self) -> None:
         record = claim_record()
         record.title = f"{OVERVOLTAGE} 诊断"
-        record.summary = "根据 g120_sim_v1 统计。"
+        record.summary = "根据 g120_sim_v1 统计。设备sim_unmapped出现异常。"
         record.telemetry_claims[0].value = 566493000.0
         record.telemetry_claims[0].unit = "ms"
         record.telemetry_claims[0].metric = "total_ms"
@@ -131,6 +131,7 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("主线电机", markdown)
         self.assertIn("参考手册", markdown)
         self.assertIn("157.359 h", markdown)
+        self.assertIn("设备目标设备出现异常", markdown)
         for text in ("sim_", "g120_sim_v1", "candidate_only", "566493000", "total_ms"):
             self.assertNotIn(text, markdown)
         self.assertEqual(record.model_dump_json(), original)

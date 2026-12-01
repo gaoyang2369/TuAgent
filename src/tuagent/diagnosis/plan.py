@@ -21,11 +21,11 @@ class PlanStep(BaseModel):
     def integer_id(cls, value):
         return str(value) if type(value) is int else value
 
-    @field_validator("title")
+    @field_validator("id", "title")
     @classmethod
-    def nonblank_title(cls, value: str) -> str:
+    def nonblank_text(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("title must contain non-whitespace text")
+            raise ValueError("step id and title must contain non-whitespace text")
         return value.strip()
 
 
