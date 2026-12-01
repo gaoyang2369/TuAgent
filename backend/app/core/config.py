@@ -63,3 +63,9 @@ class Settings(DatabaseSettings):
     jwt_refresh_days: PositiveInt = 7
     cors_origins: list[str] = ["http://localhost:5173"]
     storage_dir: Path = BACKEND_DIR.parent / "storage"
+
+    @model_validator(mode="after")
+    def reject_wildcard_cors(self) -> Self:
+        if any("*" in origin for origin in self.cors_origins):
+            raise ValueError("CORS_ORIGINS must list explicit origins")
+        return self

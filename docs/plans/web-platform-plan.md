@@ -108,12 +108,15 @@
 
 ---
 
-## Phase 5：安全加固、容器化部署与展示包装（预计 2～3 天）
+## Phase 5：安全加固、容器化部署与展示包装（已完成，Docker 运行态待外部环境验证）
 **前置依赖**：Phase 4 完成。
 
 ### 任务清单
-- [ ] 编写 `backend/Dockerfile`、`frontend/Dockerfile`、`deploy/nginx.conf`（配置 `proxy_buffering off` 保障 SSE）与根目录 `docker-compose.yml`
-- [ ] 全面安全自查：CORS 收紧、文件上传路径遍历防护、JWT 密钥与密码复杂度校验、越权回归全绿
-- [ ] 在干净环境中验证 `docker compose up --build` 一键拉起全栈服务
-- [ ] 录制端到端演示 GIF/截图，更新根目录 `README.md` 与简历项目总结材料
-- [ ] 归档终期验收证据 `docs/evidence/phase-5-final-acceptance.md` 并更新 `docs/progress/current-status.md`
+- [x] 编写两份 Dockerfile、Nginx SSE/Range/SPA 配置、Compose、自托管/外部 MySQL 配置、`.dockerignore` 与环境模板
+- [x] 安全复查：CORS 明确列表与导出头、上传路径/大小、JWT 密钥及现行密码长度校验、全部业务路由鉴权覆盖与越权回归
+- [x] 按本次任务明确允许的无 Docker 环境例外，完成容器配置静态校验；提供构建、迁移、运行与持久化验证步骤，不声称容器运行成功
+- [x] 真实浏览器验收：注册登录 → dcma 模拟遥测与故障图 → PDF 建库/206 Range → 真实模型 SSE/工具/Trace/报告；清理账号、文件及进程
+- [x] 保存两张脱敏高清截图，升级根目录 README、部署手册和简历/面试/演示材料
+- [x] 全仓回归并归档 [终期验收证据](../evidence/phase-5-final-acceptance.md)，同步更新进度看板
+
+运行态外部跟进：在装有 Docker 的主机执行 `docker compose --env-file .env.docker up --build`，验证 `nginx -t`、代理 SSE、SPA、Range、重启持久化；该环境验证尚未执行。Phase 5 完成范围是本次授权的配置交付、静态核验和本机真实全栈验收。

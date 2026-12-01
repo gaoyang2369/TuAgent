@@ -80,6 +80,7 @@ Authorization: Bearer <access_token>
 ### 2.1 Phase 1 调用约定
 
 - 每个响应都携带 `X-Request-Id`。错误响应体中的 `error.request_id` 与响应头一致。
+- 跨域允许列表必须使用明确 origin，不允许通配符。CORS 暴露 `X-Request-Id`、`Accept-Ranges`、`Content-Range`、`Content-Length` 与 `Content-Disposition`，供鉴权 PDF 和 Markdown 导出读取。
 - 注册返回 `201` 和用户信息。用户名最长 64 字符，不能包含空白或 `@`，密码长度为 8 至 256 字符。`display_name` 省略时使用用户名。登录请求在 `username` 字段中填写用户名或邮箱。
 - 刷新和登出的请求体均为 `{"refresh_token":"..."}`。同一刷新令牌并发提交时只有一个请求能成功。登出成功返回 `204`，已签发的 Access Token 在有效期内仍需通过账号启用状态检查。
 - `GET /users/me` 在用户信息中附带 `stats`，包含 `session_count`（未归档会话）、`diagnosis_record_count`、`private_manual_count`。三项均按当前用户统计。

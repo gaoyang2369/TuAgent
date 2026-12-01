@@ -1,0 +1,68 @@
+name: tuagent
+services:
+  mysql:
+    image: mysql:8.0
+    profiles: [mysql]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: tuagent_app
+      MYSQL_USER: tuagent_app
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
+    volumes:
+      - tuagent_mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP -h 127.0.0.1 -u tuagent_app tuagent_app -e "SELECT 1" >/dev/null 2>&1']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 120s
+    environment:
+      APP_DATABASE_URL: ${APP_DATABASE_URL:?Set the business database URL}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set a random JWT secret of at least 32 characters}
+      JWT_ACCESS_MINUTES: ${JWT_ACCESS_MINUTES:-30}
+      JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-7}
+      CORS_ORIGINS: ${CORS_ORIGINS:-[]}
+      STORAGE_DIR: /app/storage
+      DEFAULT_MANUAL_INDEX_DIR: /app/storage/baseline/index
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8080}
+      MAX_MANUAL_UPLOAD_BYTES: ${MAX_MANUAL_UPLOAD_BYTES:-104857600}
+      SSE_PING_SECONDS: 15
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_DEFAULT_MODEL: ${LLM_DEFAULT_MODEL:-deepseek-chat}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:8b}
+      TELEMETRY_MYSQL_HOST: ${TELEMETRY_MYSQL_HOST:-host.docker.internal}
+      TELEMETRY_MYSQL_PORT: ${TELEMETRY_MYSQL_PORT:-3306}
+      TELEMETRY_MYSQL_DATABASE: ${TELEMETRY_MYSQL_DATABASE:-dcma}
+      TELEMETRY_MYSQL_USERNAME: ${TELEMETRY_MYSQL_USERNAME:-telemetry_reader}
+      TELEMETRY_MYSQL_PASSWORD: ${TELEMETRY_MYSQL_PASSWORD:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - tuagent_storage:/app/storage
+    expose: ["8000"]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  tuagent_mysql:
+  tuagent_storage:

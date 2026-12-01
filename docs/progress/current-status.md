@@ -1,47 +1,44 @@
-# 项目进度与交接看板（Progress & Handoff）
+﻿# 项目进度与交接看板（Progress & Handoff）
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 4 前端诊断工作台已完成并通过本地验收，准备交接 Phase 5 容器化、安全复查与展示收尾。
-
----
+> **当前阶段**：Phase 0～5 全部完成（可交付展示状态）。本次交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
 ## 1. 阶段总览
 
 | Phase | 目标 | 状态 | 关键产出 | 验收证据 |
 |---|---|---|---|---|
-| **前置** | TuAgent 核心诊断 Agent 引擎与 CLI（v0.3.0） | ✅ 已完成 | `src/tuagent/`、`tests/`、`docs/architecture-and-usage.md` | 既有离线测试套件 |
-| **Phase 0** | Monorepo 规范、`AGENTS.md`、架构蓝图、DDL、API 契约与计划 | ✅ 已完成 | `AGENTS.md`、`docs/intent/`、`docs/product/`、`docs/architecture/`、`docs/plans/` | `docs/evidence/phase-0-verification.md` |
-| **Phase 1** | FastAPI 后端骨架、MySQL 业务库迁移、JWT 鉴权与多用户隔离 | ✅ 已完成 | `backend/`、首版迁移、鉴权与资源归属校验 | [Phase 1 验证记录](../evidence/phase-1-verification.md) |
-| **Phase 2** | Agent SSE 流式桥接、`abort`/`continue`、会话与诊断归档 | ✅ 已完成 | 会话、SSE、中止与续跑、诊断与 Trace 归档 | [Phase 2 验证记录](../evidence/phase-2-verification.md) |
-| **Phase 3** | PDF 手册网页上传异步建库 + 遥测直连 API | ✅ 已完成 | 遥测曲线与事件、PDF 异步建库及授权预览、跨索引取证 | [Phase 3 验证记录](../evidence/phase-3-verification.md) |
-| **Phase 4** | React + TypeScript 三栏诊断工作台与管理页 | ✅ 已完成 | `frontend/` 全功能页面 + ECharts + PDF.js | [Phase 4 验证记录](../evidence/phase-4-verification.md) |
-| **Phase 5** | Docker Compose 一键部署、安全复查与展示包装 | ⬜ 待开始 | `deploy/`、`docker-compose.yml`、演示材料 | 待归档 |
+| 前置 | 核心诊断 SDK 与 CLI | ✅ 已完成 | `src/tuagent/`、核心离线回归 | 125 项核心测试 |
+| Phase 0 | Monorepo 规范与架构契约 | ✅ 已完成 | `AGENTS.md`、六类文档、DDL/API | [Phase 0](../evidence/phase-0-verification.md) |
+| Phase 1 | 鉴权、业务库迁移与隔离 | ✅ 已完成 | FastAPI、ORM、JWT、RBAC | [Phase 1](../evidence/phase-1-verification.md) |
+| Phase 2 | SSE、运行控制与归档 | ✅ 已完成 | 会话、abort/continue、诊断与 Trace | [Phase 2](../evidence/phase-2-verification.md) |
+| Phase 3 | PDF 异步知识库与只读遥测 | ✅ 已完成 | 上传、索引、Range、series/events/health | [Phase 3](../evidence/phase-3-verification.md) |
+| Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
+| Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 本次交付完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 
----
+## 2. 最近完成项
 
-## 2. Phase 3 完成情况
+- 容器配置已具备独立业务 MySQL、外部只读 dcma、文件持久卷、非 root 后端、单 worker、启动迁移与健康检查。Nginx 配置 SSE 无缓冲、Range、大 PDF 上传、SPA 和安全响应头；20 个后端配置字段静态核对通过。
+- CORS 暴露 `Content-Disposition` 并拒绝通配符。36 个业务操作中 4 个公开、32 个需要鉴权，3 个管理员操作额外验证 RBAC；既有 IDOR、密码/Token、上传与隔离回归通过。
+- 全仓验证：核心 125、后端 44、前端 23 项测试通过；全仓/后端 Ruff、TypeScript、ESLint、Vite 构建通过。全仓 Ruff 使用 0.15.21，后端使用 0.17.6。
+- 真实 Chromium 链路完成：注册登录 → 真实模拟遥测（51 点、1 个故障标记）→ PDF 异步建库/206 Range → 真实模型 SSE（7 轮、11 个工具、1351 文本分片）→ 19 条消息、1 份诊断和 completed Trace。
+- 本地 JWT 和模型密钥现已配置；未修改任何环境文件。此次模型返回的累计用量为 155,203 Token，已写入验收记录。
+- 临时测试账号及全部外键关联数据已清零，私有 PDF/索引与临时日志已清理，8000/4173 无监听。两张脱敏高清截图位于 `docs/assets/`。
+- 根 README 保留 CLI/Python SDK，新增全栈架构、两种启动方式与文档导航；已输出部署手册、简历亮点、面试问答和两分钟演示步骤。
 
-- MySQL 业务库 `TuAgent` 已执行首版迁移，8 张业务表和版本 `0001 (head)` 均已回读核对。
-- 遥测 API 接入只读 SDK。真实 `dcma` 的 60 秒窗口复测中，曲线耗时 94.5～105.0 毫秒，事件耗时 89.8～89.9 毫秒。
-- 手册上传、权限检查、异步解析与可选向量构建、Range 预览及删除均已接入。Agent 的 `all` 检索可同时引用全局与本人私有手册，SDK 已验证联合回执。
-- 后端 41 项、核心 SDK 125 项测试通过。覆盖并发上传、失败任务恢复、向量构建失败后的旧索引保留、非流式 SSE 回退和管理员概览。
+## 3. 再次启动与演示
 
-## 3. Phase 4 完成情况
+1. 本地从 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动，另从 `frontend/` 使用 `npm run dev`。业务数据库已处于 `0001`；不应重复初始化或清空现有库。
+2. Docker 从 `.env.docker.example` 创建私有配置，按 [部署手册](../architecture/deployment.md) 填写参数；自托管业务库默认 `COMPOSE_PROFILES=mysql`，外部业务库清空此值。首启自动迁移，当前只允许一个实例与一个 ASGI worker。
+3. 原演示账号和测试手册已删除，复演应新建账号、上传正式且版本适配的手册并选有故障的模拟窗口。截图中的合成 PDF 不是厂家手册，不能作为现场处置依据。
+4. 真实验收复现：先构建前端并安装 Playwright Chromium，再执行 `backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run`。它会真实创建临时数据并调用已配置模型，用量并非免费；退出时按精确账号与受限路径清理。
+5. 模型、遥测、业务库连接仍分别配置。不要将 Web 依赖引入核心，也不要向 dcma 写业务表。
 
-- 新增 `frontend/`，完成认证与角色路由、三栏工作台、PDF 知识库、诊断报告库、管理员用户管理和七日趋势。
-- 实现 Bearer 单飞刷新、带鉴权的 SSE、历史工具恢复、停止/续跑、结构化证据、Markdown 导出、遥测多信号图表、PDF Range 和引用页码定位、Trace 瀑布图。
-- `typecheck`、`lint`、`test`、`build` 全部通过：23 项单元/组件测试，6 项浏览器验收。已视觉检查 1600px 桌面和 390px 移动端。
-- 真实 FastAPI `/api/v1/health` 经生产预览代理返回 `200`，应用业务库检查为 `ok`。业务页面使用隔离的契约测试数据，无新增真实用户/手册/报告，无真实模型调用；后端与核心 SDK 无改动。
-- 本次启动发现本地 JWT 密钥为空，仅为临时验证进程注入随机密钥，没有改写 `.env`。正式运行前需配置稳定的 `JWT_SECRET_KEY`。
-- 启动与测试说明见 [前端 README](../../frontend/README.md)。依赖、构建产物、测试临时截图和 trace 均已忽略。
+## 4. 已知限制与下一步
 
-## 4. Phase 5 交接
-
-1. 在 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动。Agent 注册表、手册任务和索引写锁均在进程内，当前部署使用单个 ASGI worker。
-2. 编写 Dockerfile、Compose 与 Nginx；前端 `npm run build` 输出 `frontend/dist/`。生产优先同源 `/api`，关闭 SSE 代理缓冲，启用 SPA 路由回退。图表与健康摘要已对齐同一对 `start_ms`、`end_ms`。
-3. 手册管理页提交 multipart，收到 202 后轮询 `latest_job`。PDF.js 携带 Bearer，使用 Range 按需读取。部署时配置 `PUBLIC_API_BASE_URL`；跨域部署需确保 CORS 允许实际前端 origin。引用按文档号与版次精确匹配，本地基线原件缺失时显示说明。
-4. 正常停止后端会等待在途建库任务结束。如进程异常退出，重新提交该手册的 rebuild 会将遗留任务标记为失败并重新建库。缺少向量配置时仍可做规则检索；删除手册后如需恢复该域的向量，重建任一剩余手册即可。
-5. 继续保留 `dcma` 只读与业务库独立的边界。前端从 API 获取遥测和已授权 PDF。
-6. 展示前配置有效 JWT、模型与手册索引，补做真实账号登录、真实 PDF 上传建库与真实模型诊断闭环，再录制演示。当前前端验收不能替代生产网络、真实模型和真实大 PDF 的性能验证。
-7. 非阻塞优化：ECharts 分包约 591 kB（gzip 200 kB）有 Vite 大包提示；Trace 列表按当前契约需前端逐页筛选会话，大规模历史时可另行扩展后端筛选接口。
+- **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
+- 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
+- 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。
+- 真实验收覆盖规则索引与合成小 PDF；真实厂家大 PDF、在线向量构建及多用户负载尚未执行本轮验收。
+- ECharts 分包约 591 kB（gzip 200 kB），有非阻塞构建提示。Trace 按当前契约逐页筛选会话，大规模历史查询可后续扩展后端筛选。
+- 文档中的结果区分模拟数据、工具回执和现场事实；证据引用一致性不等于真实设备因果结论已被验证。

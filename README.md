@@ -1,43 +1,109 @@
-# TuAgent
+# TuAgent · 工业设备故障诊断 AI 平台
 
-一个参考 **Pi Agent** 核心设计、使用 Python 3.11+（`asyncio` + Pydantic v2）实现的工业设备故障诊断 Agent 引擎与参考应用。
+面向 SINAMICS G120 的企业级全栈诊断工作台：用只读遥测还原设备现象，用版本化手册追溯依据，用结构化证据与 Trace 保存诊断过程。
 
-核心定位：**Pi Agent 异步运行时 + 9 个只读/核验工具 + 4 个渐进式 Skills + 五大核心业务能力 + 完备 Agent Harness**。基础安装仅依赖 `pydantic>=2,<3`，模型 SDK、MySQL 驱动、PDF 解析与向量检索均通过可选依赖按需引入。
+项目采用 Monorepo：独立 Python Agent SDK、FastAPI 业务后端和 React 工作台单向依赖。既可作为 Web 平台使用，也可通过 CLI 或 Python API 运行核心引擎。核心基础安装仅依赖 Pydantic，模型、MySQL、PDF 与向量能力通过 extras 按需安装。
 
----
+![TuAgent 真实链路工作台](docs/assets/live-workbench.png)
 
-## 核心全景
+截图来自真实 FastAPI、MySQL 模拟遥测和模型服务，使用临时演示账号及明确标注的合成验收手册；不代表厂家认证诊断或真实生产设备测试。账号与测试文件在验收后已清理。
+
+## 平台能力
+
+| 能力 | 实现与价值 |
+|---|---|
+| SDK / 平台解耦 | `src/tuagent/` 提供 Pi Agent 异步循环、9 个只读/核验工具、4 个渐进式 Skills 与 Harness；核心不反向依赖 Web |
+| 双数据源隔离 | `dcma` 只读遥测与独立 MySQL 业务库分离；用户、会话、消息、诊断、Trace 与手册元数据落业务库 |
+| 可取消的流式诊断 | Bearer 鉴权的 fetch SSE、并发工具卡、会话互斥、abort/continue；结算并事务落库后发送终态 |
+| JWT + RBAC | Access/Refresh 轮换、原子防重放、前端单飞刷新；Service 层归属校验与统一 404 防止 IDOR |
+| PDF 异步知识库 | 私有/全局隔离、上传限额与去重、进度轮询、可选向量化、阶段发布与鉴权 Range 预览 |
+| 结论—波形—原文溯源 | 结构化报告关联遥测行、故障点、文档版次/哈希与 PDF 页码；提交前核验工具回执 |
+| 工程可观测性 | 每轮及并行工具的 Trace 瀑布图、耗时和 Token；报告检索与 Markdown 导出，管理员七日统计 |
+
+## 全栈架构
 
 ```mermaid
 flowchart TB
-    User["用户 / tuagent-chat CLI / Python API"] --> Agent["Agent 会话管理 (agent.py)"]
-    Agent --> Loop["_RunLoop 状态机 (loop.py)"]
-    Loop --> Transform["上下文转换 / 水位压缩 (context.py)"]
-    Loop --> Provider["ModelProvider (ChatCompletionsProvider)"]
-    Loop --> Exec["ToolExecutor (超时 / 并发 / 护栏)"]
-    Loop --> Events["RunEvent 事件流"]
-    Events --> Trace["TraceRecorder & Token Usage (trace.py)"]
-    Agent -.持久化.-> Session["JsonlSessionStore (session.py)"]
-
-    Exec --> T1["遥测工具 ×5 (telemetry/)"]
-    Exec --> T2["手册与 RAG 工具 ×2 (manual/)"]
-    Exec --> T3["Skill 按需加载 ×1 (skills/)"]
-    Exec --> T4["结构化证据核验 ×1 (diagnosis/record.py)"]
+    Browser["React + TypeScript 工作台"] --> Proxy["Nginx 静态托管 / SPA / SSE 无缓冲"]
+    Proxy --> API["FastAPI / JWT / RBAC / Service 归属校验"]
+    API --> DB[("MySQL 业务库：读写")]
+    API --> Runtime["SSE 桥接 / 活跃运行注册表 / 单 worker"]
+    Runtime --> SDK["TuAgent SDK / Agent 循环 / Tools / Skills / Harness"]
+    CLI["CLI / Python API"] --> SDK
+    SDK --> LLM["模型服务"]
+    API --> Telemetry["SDK 遥测查询"]
+    SDK --> Telemetry
+    Telemetry --> DCMA[("dcma 遥测库：只读")]
+    API --> Jobs["PDF 异步解析与索引任务"]
+    Jobs --> Storage[("持久卷：PDF / global 与 users 索引")]
+    SDK --> Storage
 ```
 
-### 一览表
+```text
+src/tuagent/   核心 SDK 与 CLI
+backend/      FastAPI、业务 ORM、Alembic、权限与 SSE
+frontend/     React 工作台、知识库、报告库、管理后台
+deploy/       Nginx、启动入口、静态校验与真实验收脚本
+docs/         理解、决策、架构、计划、证据与交接
+tests/        核心 SDK 离线回归
+```
 
-| 维度 | 组成与能力 |
+## 技术栈
+
+| 层次 | 技术 |
 |---|---|
-| **Pi Agent 架构** | 有状态会话 `Agent` + `_RunLoop` 多轮状态机、流式文本与工具调用分片组装、只读工具并发执行（按声明顺序写回）、严谨取消结算（`outcome_unknown` / `not_started`）与显式续跑 `continue_run()` |
-| **9 个只读 / 核验工具** | 遥测 5 个（`get_signal_metadata`、`query_telemetry`、`summarize_telemetry`、`find_code_events`、`summarize_device_health`）+ 手册 2 个（`lookup_drive_code`、`search_manual`）+ Skill 加载 1 个（`load_skill`）+ 诊断证据核验提交 1 个（`submit_diagnosis_record`） |
-| **4 个渐进式 Skills** | `telemetry-analysis`、`fault-diagnosis`、`diagnostic-report`、`operational-report`（`SKILL.md` 仅将 `name` + `description` 目录注入 `system_prompt`，命中任务时由模型调用 `load_skill` 按需加载全文） |
-| **五大核心业务能力** | ① 原始遥测数据查询、② 窗口指标统计与事件计数、③ 故障码精确查询与手册检索、④ 带结构化证据核验闭环的故障诊断、⑤ 实时/周期设备运行报告生成 |
-| **Agent Harness** | 结构化 `TraceRecorder`（JSONL 耗时/错误/调用统计）、`ModelUsage`（Token 汇总）、单工具超时 `tool_timeout`、单次运行预算（`max_run_seconds` / `max_tool_calls`）、按工具独立防死循环（`max_consecutive_tool_errors`）、上下文水位压缩（`compact_tool_results` + `trigger_chars`）、向量检索缓存与熔断器（`_Circuit`）、原子会话持久化（`JsonlSessionStore`） |
+| Agent | Python 3.11+、asyncio、Pydantic v2、OpenAI-compatible provider |
+| 后端 | FastAPI、SQLAlchemy 2 Async、aiomysql、Alembic、PyJWT、Argon2 |
+| 前端 | React 19、TypeScript strict、Vite 7、Tailwind CSS 4、Zustand、React Router |
+| 分析与知识 | ECharts 6、PDF.js 5、pypdf、SQLite 手册索引、可选 Ollama embeddings |
+| 部署 | Python 3.12 / Node 22 构建镜像、Nginx、MySQL 8.0、Docker Compose |
+| 验证 | unittest、pytest、Ruff、Vitest、Playwright Chromium |
 
----
+## 快速开始 A：Docker Compose
 
-## 快速开始
+需要 Docker Engine/Desktop 与 Compose，以及外部只读 `dcma` 数据源。Compose 自托管独立应用业务库，不生成工业模拟数据。
+
+```powershell
+Copy-Item .env.docker.example .env.docker
+# 编辑 .env.docker：填写两组 MySQL 密码、对应业务 URL、JWT、遥测和模型配置
+docker compose --env-file .env.docker up --build -d
+docker compose --env-file .env.docker ps
+Invoke-RestMethod http://localhost:8080/api/v1/health
+```
+
+打开 `http://localhost:8080` 注册工程师账号。启动入口自动等待业务库、执行 Alembic 迁移，再启动一个 Uvicorn worker。PDF 和索引保存在 `tuagent_storage` 命名卷；业务库保存在 `tuagent_mysql`。
+
+连接已有 MySQL 时将 `COMPOSE_PROFILES` 设为空并修改 `APP_DATABASE_URL`。配置字段、管理员初始化、手动迁移、持久化与回滚见 [部署说明](docs/architecture/deployment.md)。
+
+**验收边界：本机没有 Docker，已完成配置静态核验；容器构建与运行态验证需在装有 Docker 的主机执行 `docker compose up --build`。** 使用上述 `.env.docker` 文件时须带 `--env-file .env.docker`。当前代理入口为 HTTP，生产 HTTPS 需另配 TLS。
+
+## 快速开始 B：本地开发
+
+以下命令在仓库根目录开始执行（PowerShell）。先准备独立业务 MySQL 数据库，然后配置 `backend/.env`；业务 URL 不得指向 `dcma`，JWT 使用至少 32 字符随机密钥。
+
+```powershell
+python -m venv backend/.venv
+backend/.venv/Scripts/python.exe -m pip install -e ".[chat-completions,mysql,manual,manual-vector,dev]" -e "./backend[dev]"
+Copy-Item backend/.env.example backend/.env
+# 编辑 backend/.env，配置业务库、JWT、只读遥测与模型
+Set-Location backend
+.venv/Scripts/alembic.exe upgrade head
+.venv/Scripts/uvicorn.exe app.main:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+另开终端启动前端：
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+访问 `http://localhost:5173`。Vite 将 `/api` 代理到后端，无需在前端放密钥。生产构建预览使用 `npm run build`、`npm run preview`。已有配置文件不要覆盖；跨域部署、构建参数与组件说明见 [前端 README](frontend/README.md)。
+
+知识库中上传正式手册并填写适用范围、版次与页码；不配置 Ollama 也能使用规则检索。配置 `LLM_API_KEY` 后才能运行诊断。验收用合成 PDF 仅测试建库和证据链路，不作为真实设备操作依据。
+
+## CLI 与 Python SDK 独立使用
 
 ### 1. 安装
 
@@ -53,8 +119,8 @@ pip install -e ".[chat-completions,mysql,manual,manual-vector,dev]"
 
 ```env
 TUAGENT_API_KEY=your-api-key
-HOST=10.108.12.164
-MYSQL_USER=root
+HOST=127.0.0.1
+MYSQL_USER=telemetry_reader
 MYSQL_PW=your-mysql-password
 DB_NAME=dcma
 PORT=3306
@@ -74,18 +140,21 @@ REPL 内置命令：`/history`（会话统计）、`/trace`（耗时/工具/Toke
 
 ### 4. Python API 调用
 
+此示例从进程环境读取 `TUAGENT_API_KEY`；`.env.local` 作为遥测配置传入，不会替 Python 自动导出模型密钥。
+
 ```python
 import asyncio
+import os
 from pathlib import Path
 from openai import AsyncOpenAI
-from tuagent import JsonlSessionStore, TraceRecorder, compose_event_handlers
+from tuagent import JsonlSessionStore, TraceRecorder
 from tuagent.diagnosis import build_diagnosis_agent
 from tuagent.providers import ChatCompletionsProvider
 
 async def main() -> None:
     trace = TraceRecorder(Path(".local/trace.jsonl"))
     store = JsonlSessionStore(Path(".local/session.jsonl"))
-    async with AsyncOpenAI(api_key="...", base_url="https://api.deepseek.com") as client:
+    async with AsyncOpenAI(api_key=os.environ["TUAGENT_API_KEY"], base_url="https://api.deepseek.com") as client:
         provider = ChatCompletionsProvider("deepseek-flash", client=client, include_usage=True)
         agent = build_diagnosis_agent(
             provider,
@@ -104,18 +173,41 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-### 5. 离线测试与检查
+
+
+## 验证
 
 ```powershell
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
 ruff check .
-python tests/check_overvoltage_report.py
+backend/.venv/Scripts/python.exe -m pytest backend/tests -v
+backend/.venv/Scripts/ruff.exe check backend
+Set-Location frontend
+npm run typecheck
+npm run lint
+npm run test
+npm run build
 ```
 
----
+本次验收覆盖核心 125 项、后端 44 项、前端 23 项测试。真实链路已验证注册登录、模拟遥测、PDF 建库与 206 Range、模型 SSE、工具卡、Trace 及诊断归档，结束后清理临时账号/文件/进程。完整结果、限制和复现方法见 [Phase 5 终期验收](docs/evidence/phase-5-final-acceptance.md)。
 
-## 文档导航
+复现本轮 Lint 基线时，全仓 Ruff 使用 0.15.21，后端 Ruff 使用 0.17.6；较新 Ruff 对既有 SDK 的风格检查存在差异，具体环境见验收报告。
 
-- **[系统架构与使用手册](docs/architecture-and-usage.md)**：完整查阅项目目录、Pi Agent 运行时、9 个工具契约、4 个 Skills、五大业务能力、Harness 机制、G120 模拟数据与手册建库命令。
-- **[Agent 与 Harness 源码实战学习指南](docs/agent-learning-guide.md)**：面向学习者的 6 模块渐进课程——从最小 Agent 循环到并发取消、Skills、证据核验与 Harness 护栏，结合本项目真实代码行号、踩坑复盘与动手改造实验。
-- **验收归档样本**：[F30002.md](docs/diagnosis/F30002.md) 与 [F30002.record.json](docs/diagnosis/F30002.record.json)（供 `tests/check_overvoltage_report.py` 与 `tests/test_diagnosis.py` 自动化回归使用）。
+![鉴权 PDF 原文预览](docs/assets/live-manual-preview.png)
+
+## 工程文档导航
+
+| 入口 | 内容 |
+|---|---|
+| [AGENTS.md](AGENTS.md) | 协作规范、依赖红线、验证和本地提交规则 |
+| [理解文档](docs/intent/project-intent.md) | 业务背景、用户角色与边界 |
+| [产品决策](docs/product/product-decisions.md) · [展示与简历素材](docs/product/showcase-and-resume-brief.md) | 技术取舍、项目描述、面试问答和两分钟演示 |
+| [架构蓝图](docs/architecture/system-overview.md) · [DDL](docs/architecture/database-schema.md) · [API/SSE](docs/architecture/api-contract.md) · [部署](docs/architecture/deployment.md) | 系统结构与运行契约 |
+| [任务计划](docs/plans/web-platform-plan.md) | Phase 0～5 实施与验收项 |
+| [验证证据](docs/evidence/) | 分阶段测试、真实联调、截图与环境限制 |
+| [当前进度与交接](docs/progress/current-status.md) | 完成项、运行前提和后续工作 |
+| [核心架构与使用手册](docs/architecture-and-usage.md) | Agent 循环、9 个工具、Skills、Harness 和建库命令 |
+| [源码学习指南](docs/agent-learning-guide.md) | 从最小 Agent 到工具取消、证据核验的学习路径 |
+| [F30002 报告](docs/diagnosis/F30002.md) · [结构化记录](docs/diagnosis/F30002.record.json) | 既有离线回归样本 |
+
+当前平台按单实例设计。多副本、持久化分布式任务、大规模 Trace 查询及生产容量测试属于后续工作；静态配置和单次真实验收不替代生产可靠性验证。

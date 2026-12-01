@@ -1,0 +1,3 @@
+# Local deployment validation helpers only; not application runtime dependencies.
+PyYAML>=6,<7
+reportlab>=4,<6

@@ -46,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Accept-Ranges",
             "Content-Range",
             "Content-Length",
+            "Content-Disposition",
         ],
     )
     install_error_handlers(app)

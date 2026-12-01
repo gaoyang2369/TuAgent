@@ -163,5 +163,6 @@ frontend/
    proxy_read_timeout 600s;
    ```
    否则 Nginx 会缓冲 SSE 分片导致前端无法实时流式输出。
-2. **文件存储持久化**：Docker Compose 将宿主机目录挂载到后端容器的 `/app/storage`（存放 PDF 原件与 SQLite/向量索引），并在 `.gitignore` 中忽略 `storage/`。
-3. **环境变量隔离**：开发与部署通过 `.env` 注入 `APP_DATABASE_URL`、`TELEMETRY_MYSQL_*`、`JWT_SECRET_KEY`、`TUAGENT_API_KEY`，仅提交 `.env.example`。
+2. **文件存储持久化**：Docker Compose 使用命名卷 `tuagent_storage:/app/storage` 保存 PDF 原件与 SQLite/向量索引，`tuagent_mysql` 保存业务数据库。本地 `storage/` 已被 Git 和 Docker 构建上下文忽略。
+3. **环境变量隔离**：后端从 `backend/.env` 读取 `APP_DATABASE_URL`、`TELEMETRY_MYSQL_*`、`JWT_SECRET_KEY`、`LLM_API_KEY`；Compose 通过 `.env.docker` 插值传入，仅提交 `.env.docker.example` 等模板。`TUAGENT_API_KEY` 属于独立 CLI 配置，不是后端的模型密钥字段。
+4. **单实例与迁移**：容器以非 root 用户、单 ASGI worker 运行，启动前等待业务库并执行 `alembic upgrade head`。自托管 MySQL 使用 `mysql` profile，可通过配置改为外部业务库；遥测库始终外置只读。详细命令和本次 Docker 环境限制见 [部署说明](deployment.md)。
