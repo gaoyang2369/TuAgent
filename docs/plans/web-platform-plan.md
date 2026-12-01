@@ -126,3 +126,4 @@
 - [x] Stage 1（2026-12-01）：设计令牌、5 个自研原语、实时证据纯函数与单测；前端四项验证通过，56 项单测、5 项既有页面浏览器回归通过。详见 [专项计划](frontend-redesign-plan.md) 与 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。
 - [x] Stage 2（2026-12-01）：极简登录、56px 图标轨/52px 移动导航、二级页瘦身与 Select 接入；五项验证通过，60 项单测、8 项 E2E（排除 real FastAPI）。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。
 - [x] Stage 3（2026-12-01）：48px 会话顶栏、可折叠列表/可拖拽检查器、上下文微胶囊、对话与表格降噪、实时快照/推断波形/折叠 Trace；五项验证通过，76 项单测、10 项 E2E（排除 real FastAPI）。详见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。
+- [x] Stage 4（2026-12-01）：健康卡片语义与时间/数组摘要精修、波形窗口兜底、原生 dialog 快捷命令面板；五项验证通过，93 项单测、11 项 E2E（排除 real FastAPI），UI v2 全部收官。详见 [Stage 4 验收记录](../evidence/frontend-redesign-stage-4.md)。

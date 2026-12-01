@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端样式、布局与实时分析体验优化专项（v2 UI Redesign）的 Stage 1～3 已完成**：基础原语与证据解析、极简登录/导航/二级页、工作台空间重构与实时分析检查器均已交付。
+> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端 UI v2 的 Stage 1～4 全部收官**：基础原语与证据解析、极简登录/导航/二级页、工作台与实时检查器、细节抛光及 Ctrl+K / ⌘K 快捷命令面板均已交付。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -17,9 +17,13 @@
 | Phase 3 | PDF 异步知识库与只读遥测 | ✅ 已完成 | 上传、索引、Range、series/events/health | [Phase 3](../evidence/phase-3-verification.md) |
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
-| UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～3 完成 | OKLCH Token、5 个原语、实时证据纯函数、登录/导航/二级页与实时检查器；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md) |
+| UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
 
 ## 2. 最近完成项
+
+- UI v2 Stage 4：零/未知故障与告警采用中性徽章；北京时间区间合并日期、保留原串 title；数组参数显示前两项及总数。波形时间窗按归档 > 会话 > 工具推断回退，包括显式设备源配「不限时间」的场景；采样胶囊与首图间距增大。
+- 新增原生 dialog 命令面板与导航轨入口：Ctrl+K / ⌘K、即时多关键词过滤、上下键/Enter 执行、Esc/遮罩关闭与焦点恢复；支持按角色导航、新建会话和打开时拉取第一页最近会话，加载/执行失败可见，执行中防重复触发。
+- Stage 4 验证：typecheck / lint / test / build / E2E 全部通过，**93 项 Vitest（原有 76 + 新增 17）、11 项 E2E（原有 10 + 新增 1，排除 real FastAPI）**；仅按新需求更新旧「不限时间不借用推断窗口」断言。记录及桌面/移动截图见 [Stage 4 验收](../evidence/frontend-redesign-stage-4.md)。后端、SDK、API 契约与 npm 依赖均未改动。
 
 - UI v2 Stage 3：移除工作台大顶栏与上下文 Portal，改为 48px 会话顶栏、240px 可折叠列表、3 枚输入区微胶囊、居中正文与折叠工具步骤；接入可拖拽检查器（340～640px、默认 420px、持久化宽度）。
 - 实时检查器整合「分析 / 波形 / 原文」；分析同时展示正式归档、健康/事件/手册快照、当前步骤及折叠 Trace；波形使用归档 > 显式会话 > 推断上下文，信号选择收进浮层；Markdown 表格与可复制溯源短签、Trace/PDF 自研 Select 已接入。
@@ -50,7 +54,7 @@
 
 ## 4. 已知限制与下一步
 
-- UI v2 三阶段已完成。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。可选命令面板尚未实现，不在本次范围。
+- UI v2 四阶段全部收官。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」，零/未知触发数保持中性；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。命令面板仅加载最近会话第一页；其他原生模态框打开时不抢占 Ctrl+K 焦点。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。

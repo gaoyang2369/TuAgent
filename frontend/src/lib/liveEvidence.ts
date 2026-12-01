@@ -11,6 +11,15 @@ const toolNames: Record<string, string> = {
 export function toolDisplayName(name: string): string {
   return Object.hasOwn(toolNames, name) ? toolNames[name] : name;
 }
+/** Display-only compaction; preserve unfamiliar ranges verbatim. */
+export function formatBeijingRange(value: string): string {
+  const match = value.match(/^\[\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:\+08:00)?\s*,\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:\+08:00)?\s*[)\]]$/);
+  if (!match) return value;
+  const [, startDate, startTime, endDate, endTime] = match;
+  if (startDate === endDate) return `${startDate} ${startTime} ~ ${endTime}`;
+  const end = startDate.slice(0, 4) === endDate.slice(0, 4) ? endDate.slice(5) : endDate;
+  return `${startDate} ${startTime.slice(0, 5)} ~ ${end} ${endTime.slice(0, 5)}`;
+}
 type Data = Record<string, unknown>;
 function object(value: unknown): Data {
   if (typeof value === "string") {
@@ -187,7 +196,11 @@ function step(tool: ToolState): EvidenceStep {
   const args = object(tool.arguments);
   const summary = Object.entries(args).slice(0, 5).map(([name, value]) => {
     const label = ({ table_name: "设备", last_seconds: "最近秒数", start_ms: "起始", end_ms: "截止",
-      code_field: "字段", target_code: "故障码", query: "检索", code: "故障码" } as Record<string, string>)[name] ?? name;
+      code_field: "字段", signals: "信号", fields: "字段", target_code: "故障码", query: "检索", code: "故障码" } as Record<string, string>)[name] ?? name;
+    if (Array.isArray(value)) {
+      const preview = value.slice(0, 2).map((item: unknown) => short(typeof item === "object" ? JSON.stringify(item) : String(item), 40)).join(", ");
+      return `${label}: ${preview || "无"}${value.length > 2 ? ` 等 ${value.length} 项` : ""}`;
+    }
     return `${label}: ${typeof value === "object" ? JSON.stringify(value) : String(value)}`;
   }).join(" · ");
   return { id: tool.id, runId: tool.runId, turn: tool.turn, name: tool.name, displayName: toolDisplayName(tool.name),

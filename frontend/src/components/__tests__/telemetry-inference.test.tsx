@@ -38,10 +38,20 @@ it("uses explicit session source and window ahead of inference", async () => {
   expect(telemetryApi.series).toHaveBeenCalledWith("explicit", expect.any(Array), { start_ms: 3000, end_ms: 4000 });
   expect(screen.queryByText(/已从对话自动识别/)).not.toBeInTheDocument();
 });
-it("does not borrow an inferred window for an explicitly selected device set to none", () => {
+it("falls back to the inferred window for an explicitly selected device set to none", async () => {
   render(<TelemetryChartPanel session={{ ...session, default_source: "explicit" }} inferred={inferred} />);
+  await screen.findByRole("img", { name: "测试波形" });
+  expect(telemetryApi.series).toHaveBeenCalledWith("explicit", expect.any(Array), inferred.window);
+});
+it("keeps the empty state when neither session nor tools supply a window", () => {
+  render(<TelemetryChartPanel session={{ ...session, default_source: "explicit" }} />);
   expect(screen.getByText("设置遥测上下文")).toBeInTheDocument();
   expect(telemetryApi.series).not.toHaveBeenCalled();
+});
+it("prefers the session window even when the device is inferred", async () => {
+  render(<TelemetryChartPanel session={{ ...session, default_window_mode: "range", default_start_ms: 3000, default_end_ms: 4000 }} inferred={inferred} />);
+  await screen.findByRole("img", { name: "测试波形" });
+  expect(telemetryApi.series).toHaveBeenCalledWith("sim_normal", expect.any(Array), { start_ms: 3000, end_ms: 4000 });
 });
 it("prioritizes the archive device and Beijing window over both session and inference", async () => {
   render(<TelemetryChartPanel session={{ ...session, default_source: "explicit" }} diagnosis={diagnosis} inferred={inferred} />);

@@ -2,6 +2,58 @@ import { test, expect, type Page } from "@playwright/test";
 import { diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
+test("Stage 4 command palette supports shortcuts, keyboard navigation and native dialog dismissal", async ({ page }) => {
+  const audit = await fixtures(page, true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/reports");
+  await expect(page.getByRole("heading", { name: "诊断报告库" })).toBeVisible();
+  expect(audit.requests.filter((request) => request.path === "/sessions")).toHaveLength(0);
+  const trigger = page.getByRole("button", { name: "快捷命令", exact: true });
+  await trigger.focus();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "快捷命令" });
+  const input = palette.getByRole("combobox");
+  await expect(input).toBeFocused();
+  await expect(palette.getByRole("option", { name: /管理后台/ })).toBeVisible();
+  await expect(palette.getByRole("option", { name: /G120 母线过压故障排查/ })).toBeVisible();
+  const box = (await palette.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - 400)).toBeLessThan(2);
+  await page.screenshot({ path: ".smoke/stage4-command-desktop.png" });
+  await page.keyboard.press("Escape");
+  await expect(palette).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await input.fill("PDF");
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/manuals$/);
+  await expect(palette).not.toBeVisible();
+  await page.keyboard.press("Meta+k");
+  await input.fill("过压");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\?session=session-1$/);
+  await expect(palette).not.toBeVisible();
+  await page.getByRole("link", { name: "诊断报告库" }).click();
+  await trigger.click();
+  await input.fill("新建");
+  await input.press("Enter");
+  await expect(page).toHaveURL(/\/workspace\?session=session-1$/);
+  await expect(palette).not.toBeVisible();
+  expect(audit.requests.filter((request) => request.path === "/sessions" && request.method === "POST")).toHaveLength(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trigger.click();
+  await expect(input).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const mobile = (await palette.boundingBox())!;
+  expect(mobile.x).toBeGreaterThanOrEqual(15);
+  expect(mobile.x + mobile.width).toBeLessThanOrEqual(375);
+  await page.screenshot({ path: ".smoke/stage4-command-mobile.png" });
+  await page.mouse.click(4, 4);
+  await expect(palette).not.toBeVisible();
+  expect(audit.errors).toEqual([]);
+});
+
 const session: SessionDetail = {
   id: "session-1",
   title: "G120 母线过压故障排查",

@@ -64,7 +64,7 @@ export default function TelemetryChartPanel({
   const window = useMemo(
     () =>
       (diagnosis && recordWindow(diagnosis.requested_range_beijing)) ||
-      (session.default_source || diagnosis?.table_name ? sessionWindow(session) : inferred?.window ?? null),
+      sessionWindow(session) || inferred?.window || null,
     [diagnosis, session, inferred],
   );
   if (!table || !window)
@@ -198,7 +198,7 @@ function TelemetryData({
       </div>
       {automatic ? <Badge>已从对话自动识别 · {table}</Badge> : <p className="muted mono">{table}</p>}
       {fallback && (
-        <p className="notice">归档窗口无法解析，当前图表使用会话时间窗。</p>
+        <p className="notice">归档窗口无法解析，当前图表使用会话或自动推断时间窗。</p>
       )}
       <ErrorNotice error={metadata.error} />
       <Popover className="signal-popover" trigger={(props) => <button {...props} className="signal-trigger">信号选择 (已选 {fields.length}/6) ▾</button>}>

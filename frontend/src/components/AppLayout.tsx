@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -6,13 +6,17 @@ import {
   ShieldCheck,
   LogOut,
   Cpu,
+  Search,
+  Plus,
+  MessageSquare,
 } from "lucide-react";
-import { Navigate, NavLink, Outlet } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../store/auth";
 import { authApi } from "../api/auth";
 import { Badge, ErrorNotice, useAction, useAsync } from "./ui";
 import type { Role } from "../api/types";
-import { Popover } from "./primitives";
+import { CommandPalette, Popover, type CommandItem } from "./primitives";
+import { sessionsApi } from "../api/sessions";
 export function AppNavigation({ role }: { role: Role }) {
   return (
     <nav aria-label="主导航">
@@ -45,6 +49,9 @@ export function AuthGuard({ admin = false }: { admin?: boolean }) {
   return <Outlet />;
 }
 export default function AppLayout() {
+  const navigate = useNavigate();
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const recent = useAsync(useCallback(() => commandsOpen ? sessionsApi.list("", 1) : Promise.resolve(null), [commandsOpen]));
   const user = useAuth((state) => state.user)!,
     action = useAction();
   const profile = useAsync(
@@ -54,6 +61,18 @@ export default function AppLayout() {
       return p;
     }, []),
   );
+  const commands: CommandItem[] = [
+    { id: "workspace", label: "诊断工作台", group: "导航", icon: <Activity />, onSelect: () => { void navigate("/workspace"); } },
+    { id: "manuals", label: "PDF 知识库", group: "导航", icon: <BookOpen />, onSelect: () => { void navigate("/manuals"); } },
+    { id: "reports", label: "诊断报告库", group: "导航", icon: <FileClock />, onSelect: () => { void navigate("/reports"); } },
+    ...(user.role === "admin" ? [{ id: "admin", label: "管理后台", group: "导航", icon: <ShieldCheck />, onSelect: () => { void navigate("/admin"); } }] : []),
+    { id: "create", label: "新建诊断会话", group: "操作", icon: <Plus />, onSelect: async () => {
+      const session = await sessionsApi.create();
+      await navigate(`/workspace?session=${encodeURIComponent(session.id)}`);
+    } },
+    ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: session.title || "未命名会话",
+      group: "最近会话", icon: <MessageSquare />, onSelect: () => { void navigate(`/workspace?session=${encodeURIComponent(session.id)}`); } })),
+  ];
   return (
     <div className="app-shell">
       <aside className="app-sidebar">
@@ -64,6 +83,7 @@ export default function AppLayout() {
         </NavLink>
         <AppNavigation role={user.role} />
         <div className="sidebar-bottom">
+          <button className="command-trigger" aria-label="快捷命令" title="快捷命令 (Ctrl+K)" onClick={() => setCommandsOpen(true)}><Search size={18} /></button>
           <Popover align="start" trigger={(props) =>
             <button {...props} className="avatar" aria-label="账户信息" title="账户信息">
               {user.display_name.slice(0, 1)}
@@ -102,6 +122,8 @@ export default function AppLayout() {
         <ErrorNotice error={action.error} />
         <Outlet />
       </main>
+      <CommandPalette open={commandsOpen} onOpenChange={setCommandsOpen} items={commands}
+        loading={recent.loading} error={recent.error ? "最近会话加载失败，可重新打开重试。" : undefined} />
     </div>
   );
 }

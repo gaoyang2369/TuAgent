@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Message } from "../../api/types";
 import type { ToolState } from "../../components/ToolCallTimeline";
 import { message } from "../../test/fixtures";
-import { extractLiveEvidence, toolDisplayName } from "../liveEvidence";
+import { extractLiveEvidence, formatBeijingRange, toolDisplayName } from "../liveEvidence";
 
 function live(name: string, args: unknown = {}, changes: Partial<ToolState> = {}): ToolState {
   return { id: name, name, arguments: JSON.stringify(args), runId: "run-1", turn: 1, state: "success", ...changes };
@@ -24,6 +24,20 @@ const health = {
 };
 
 describe("live evidence projection", () => {
+  it.each([
+    ["[2026-12-01T10:35:26.395+08:00, 2026-12-01T11:35:26.395+08:00)", "2026-12-01 10:35:26 ~ 11:35:26"],
+    ["[2026-11-24T14:04:00+08:00, 2026-12-01T14:04:00+08:00)", "2026-11-24 14:04 ~ 12-01 14:04"],
+    ["[2026-12-31 23:00, 2027-01-01 01:00)", "2026-12-31 23:00 ~ 2027-01-01 01:00"],
+    ["无法解析的区间", "无法解析的区间"],
+  ])("formats Beijing ranges without losing the year or guessing unknown input", (value, expected) => {
+    expect(formatBeijingRange(value)).toBe(expected);
+  });
+  it("summarizes signal and field arrays without raw JSON or lost counts", () => {
+    const result = extractLiveEvidence([], [live("query_telemetry", {
+      signals: ["dc_voltage", "speed_actual", "a", "b", "c", "d", "e", "f"], fields: ["fault_code", "alarm_code"], empty: [],
+    })]);
+    expect(result.steps[0].argumentSummary).toBe("信号: dc_voltage, speed_actual 等 8 项 · 字段: fault_code, alarm_code · empty: 无");
+  });
   it("maps every registered display name and leaves unknown names intact", () => {
     const names = ["load_skill", "get_signal_metadata", "summarize_device_health", "find_code_events", "summarize_telemetry",
       "query_telemetry", "lookup_drive_code", "search_manual", "submit_diagnosis_record"];

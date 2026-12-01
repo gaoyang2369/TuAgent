@@ -4,7 +4,7 @@
 >
 > **关联决策记录**：[ADR-007](../product/product-decisions.md#adr-007前端精密工业极简风重构自研原语与实时证据投影)
 >
-> **执行策略**：纯前端改造，拆分为 **3 个独立可验证、可回滚的原子阶段（Stage 1 ~ Stage 3）**。每完成一个阶段先跑通 `typecheck + lint + test + build` 并做人工/浏览器审查，审查通过后再进入下一阶段。
+> **执行策略**：纯前端改造，原定 Stage 1～3，加上收官精修 Stage 4，共 **4 个独立可验证、可回滚的原子阶段**。每完成一个阶段先跑通 `typecheck + lint + test + build` 并做人工/浏览器审查，审查通过后再进入下一阶段。
 
 ---
 
@@ -15,6 +15,7 @@
 | **Stage 1** | 设计令牌体系与自研基础组件库 | `styles.css`（OKLCH Token + `@layer`）、`components/primitives/*`、工具解析纯逻辑 `lib/liveEvidence.ts` 及单测 | ✅ 已完成，2026-12-01 |
 | **Stage 2** | 登录页、极简导航壳层与二级管理页瘦身 | `LoginPage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`ReportsPage.tsx`、`AdminPage.tsx` | ✅ 已完成，2026-12-01 |
 | **Stage 3** | 工作台空间重构与右侧「实时分析检查器」盘活 | `WorkspacePage.tsx`、`SessionContext.tsx`、`ToolCallTimeline.tsx`、`Markdown.tsx`、`TelemetryChartPanel.tsx`、`DiagnosisEvidencePanel.tsx`、`LiveAnalysisPanel.tsx` | ✅ 已完成，2026-12-01 |
+| **Stage 4** | 视觉细节抛光与快捷命令面板 | `LiveAnalysisPanel.tsx`、`liveEvidence.ts`、`TelemetryChartPanel.tsx`、`AppLayout.tsx`、`CommandPalette.tsx`、样式及测试 | ✅ 已完成，2026-12-01 |
 
 ---
 
@@ -120,4 +121,14 @@
 - [x] Stage 2 审阅修补：dialog 使用 margin: auto 居中；报告摘要三行截断。
 - [x] 单测、E2E 与截图留档：76 项 Vitest、10 项模拟契约 E2E（排除 real FastAPI）通过；五项命令均退出 0。
 
-2026-12-01 Stage 3 验收完成。1280×800 下默认 803px 对话列 + 420px 检查器，收起检查器后对话列 1224px；390×844 下纵向检查器无横向溢出。原有 60 项单测保持通过，新增 16 项；E2E 保留原有 8 项覆盖并按微胶囊/分析 Tab 新交互调整选择器，新增 2 项。截图、自动显隐策略及验证范围见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。UI v2 三阶段均已完成；可选命令面板不属于本次交付。
+2026-12-01 Stage 3 验收完成。1280×800 下默认 803px 对话列 + 420px 检查器，收起检查器后对话列 1224px；390×844 下纵向检查器无横向溢出。原有 60 项单测保持通过，新增 16 项；E2E 保留原有 8 项覆盖并按微胶囊/分析 Tab 新交互调整选择器，新增 2 项。截图、自动显隐策略及验证范围见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。命令面板在后续 Stage 4 交付。
+
+## Stage 4：细节抛光与快捷命令面板
+
+- [x] 健康快照零/未知触发数使用中性徽章；时间区间紧凑显示并保留 title 原值；数组参数摘要汉化且保留项数。
+- [x] 波形时间窗按归档 > 会话 > 推断回退，支持显式设备源配不限时间；调整采样点胶囊下方间距。
+- [x] 零新增依赖的原生 dialog CommandPalette；Ctrl+K / ⌘K 与搜索按钮、关键词过滤、键盘执行、按角色导航、新建会话与最近会话切换。
+- [x] 模态关闭/焦点恢复、失败反馈及重复触发防护；93 项单测和 11 项 E2E 全部通过，五项命令退出 0。
+- [x] 更新进度看板及 [Stage 4 验收记录](../evidence/frontend-redesign-stage-4.md)，附桌面/移动命令面板截图。
+
+2026-12-01 UI v2 Stage 1～4 全部收官；未修改后端、SDK、API 契约或 npm 依赖。

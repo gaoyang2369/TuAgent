@@ -38,13 +38,24 @@ describe("live analysis inspector", () => {
     }]} />);
     const card = screen.getByRole("region", { name: "设备健康快照" });
     expect(within(card).getByText("80.0%")).toBeInTheDocument();
-    expect(within(card).getByText("新故障 0")).toBeInTheDocument();
-    expect(within(card).getByText("新告警 —")).toBeInTheDocument();
+    expect(within(card).getByText("新故障 0")).not.toHaveClass("red");
+    expect(within(card).getByText("新告警 —")).not.toHaveClass("amber");
     expect(card.querySelector(".signal-stats code")).toHaveTextContent("dc_voltage");
     expect(card).toHaveTextContent("北京时间");
     fireEvent.click(screen.getByRole("button", { name: "查看波形" }));
     expect(onWaveform).toHaveBeenCalledOnce();
     expect(screen.getByText("42 ms")).toBeInTheDocument();
+  });
+  it.each([0, null, 2])("uses semantic color only for positive trigger counts (%s)", (count) => {
+    const range = "[2026-12-01T10:35:26.395+08:00, 2026-12-01T11:35:26.395+08:00)";
+    render(<LiveAnalysisPanel {...props} tools={[{ id: "h", runId: "r", turn: 1, name: "summarize_device_health",
+      arguments: "{}", state: "success", summary: JSON.stringify({ ...health, requested_range_beijing: range,
+        fault_summary: { new_trigger_count: count }, alarm_summary: { new_trigger_count: count } }) }]} />);
+    for (const [label, tone] of [["新故障", "red"], ["新告警", "amber"]]) {
+      const badge = screen.getByText(`${label} ${count ?? "—"}`);
+      expect(badge.classList.contains(tone)).toBe(count !== null && count > 0);
+    }
+    expect(screen.getByTitle(range)).toHaveTextContent("2026-12-01 10:35:26 ~ 11:35:26");
   });
   it("uses persisted receipts for events and complete manual citations", () => {
     const onCitation = vi.fn();

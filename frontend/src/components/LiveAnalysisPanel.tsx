@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Waves } from "lucide-react";
 import type { DiagnosisDetail, SessionDetail } from "../api/types";
-import { extractLiveEvidence } from "../lib/liveEvidence";
+import { extractLiveEvidence, formatBeijingRange } from "../lib/liveEvidence";
 import type { ToolState } from "./ToolCallTimeline";
 import DiagnosisEvidencePanel, { type CitationHandler } from "./DiagnosisEvidencePanel";
 import TraceWaterfallPanel from "./TraceWaterfallPanel";
@@ -48,12 +48,12 @@ export default function LiveAnalysisPanel({ session, tools, running, diagnosis, 
     {health && <section className="snapshot-card" aria-label="设备健康快照">
       <div className="panel-actions"><h3>设备健康快照</h3><button onClick={onWaveform}><Waves size={14} />查看波形</button></div>
       <p className="mono">{health.tableName || "设备未指定"}</p>
-      {health.requestedRangeBeijing && <p className="snapshot-range">北京时间 · {health.requestedRangeBeijing}</p>}
+      {health.requestedRangeBeijing && <p className="snapshot-range" title={health.requestedRangeBeijing}>北京时间 · {formatBeijingRange(health.requestedRangeBeijing)}</p>}
       <div className="status-ratio-bar" aria-hidden="true">{(["RUNNING", "STOPPED", "FAULT"] as const).map((state) =>
         <span key={state} className={state.toLowerCase()} style={{ width: `${(health.statusBreakdown[state].durationRatio ?? 0) * 100}%` }} />)}</div>
       <div className="status-legend tabular-nums">{(["RUNNING", "STOPPED", "FAULT"] as const).map((state) =>
         <span key={state}>{state} <strong>{health.statusBreakdown[state].durationRatio === null ? "—" : `${(health.statusBreakdown[state].durationRatio! * 100).toFixed(1)}%`}</strong></span>)}</div>
-      <div className="snapshot-counts tabular-nums"><Badge tone="red">新故障 {metric(health.faultNewTriggers)}</Badge><Badge tone="amber">新告警 {metric(health.alarmNewTriggers)}</Badge></div>
+      <div className="snapshot-counts tabular-nums"><Badge tone={health.faultNewTriggers !== null && health.faultNewTriggers > 0 ? "red" : undefined}>新故障 {metric(health.faultNewTriggers)}</Badge><Badge tone={health.alarmNewTriggers !== null && health.alarmNewTriggers > 0 ? "amber" : undefined}>新告警 {metric(health.alarmNewTriggers)}</Badge></div>
       <div className="signal-stats tabular-nums">{signals.map(([name, stats]) => <div key={name}>
         <code>{name}</code><strong>{metric(stats.latest)} <small>{stats.unit}</small></strong>
         <small>最小 {metric(stats.min)} · 最大 {metric(stats.max)}</small>
