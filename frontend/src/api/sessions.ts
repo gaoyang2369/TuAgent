@@ -3,7 +3,7 @@ import type { Page, Session, SessionChanges, SessionDetail } from "./types";
 export const sessionsApi = {
   list: (q = "", page = 1) =>
     api<Page<Session>>("/sessions" + query({ q, page })),
-  get: (id: string) => api<SessionDetail>(`/sessions/${id}`),
+  get: (id: string, signal?: AbortSignal) => api<SessionDetail>(`/sessions/${id}`, { signal }),
   create: (data: SessionChanges = {}) =>
     api<Session>("/sessions", json("POST", data)),
   update: (id: string, data: SessionChanges) =>

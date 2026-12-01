@@ -38,6 +38,7 @@ const session: SessionDetail = {
   diagnosis_records: [],
 };
 beforeEach(() => {
+  vi.spyOn(sessionsApi, "abort").mockResolvedValue({ status: "aborting" });
   vi.spyOn(sessionsApi, "list").mockResolvedValue({
     items: [session],
     page: 1,
@@ -47,9 +48,11 @@ beforeEach(() => {
   vi.spyOn(sessionsApi, "get").mockResolvedValue(session);
   vi.spyOn(telemetryApi, "sources").mockResolvedValue({ items: [] });
   Element.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 async function send() {
-  render(
+  const view = render(
     <MemoryRouter initialEntries={["/workspace?session=s"]}>
       <WorkspacePage />
     </MemoryRouter>,
@@ -59,8 +62,94 @@ async function send() {
     target: { value: "分析故障" },
   });
   fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
+  return view;
 }
 describe("run controls", () => {
+  it("stops immediately before run_start and notifies a late run id", async () => {
+    let emit!: (event: RunEvent) => void, signal!: AbortSignal;
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback, abortSignal) => {
+      emit = callback; signal = abortSignal;
+      await new Promise<void>((_resolve, reject) => abortSignal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+    });
+    await send();
+    const stop = screen.getByRole("button", { name: "停止生成" });
+    expect(stop).toBeEnabled();
+    await act(async () => fireEvent.click(stop));
+    expect(signal.aborted).toBe(true);
+    expect(screen.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("已停止生成");
+    act(() => emit({ event: "run_start", data: { run_id: "late", session_id: "s", started_at: "" } }));
+    expect(sessionsApi.abort).toHaveBeenCalledWith("late");
+  });
+  it("aborts both the fetch and backend when an active conversation unmounts", async () => {
+    let signal!: AbortSignal;
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback, abortSignal) => {
+      signal = abortSignal;
+      callback({ event: "run_start", data: { run_id: "running", session_id: "s", started_at: "" } });
+      await new Promise<void>((_resolve, reject) => abortSignal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+    });
+    const view = await send();
+    await act(async () => view.unmount());
+    expect(signal.aborted).toBe(true);
+    expect(sessionsApi.abort).toHaveBeenCalledExactlyOnceWith("running");
+  });
+  it("keeps stop effective while reading settled history without cancelling an already ended backend run", async () => {
+    let signal: AbortSignal | undefined;
+    vi.mocked(sessionsApi.get).mockResolvedValueOnce(session).mockImplementationOnce(async (_id, abortSignal) => {
+      signal = abortSignal;
+      return new Promise<SessionDetail>((_resolve, reject) => abortSignal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+    });
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => callback(endEvent));
+    await send();
+    await waitFor(() => expect(signal).toBeDefined());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "停止生成" })));
+    expect(signal!.aborted).toBe(true);
+    expect(sessionsApi.abort).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
+  });
+  it.each([0, 79, 80, 400])("follows streaming only when the previous bottom distance is <80px (%s)", async (distance) => {
+    let emit!: (event: RunEvent) => void, finish!: () => void;
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => { emit = callback; await new Promise<void>((resolve) => { finish = resolve; }); });
+    await send();
+    const scroller = document.querySelector(".chat-messages")!;
+    Object.defineProperties(scroller, { scrollHeight: { configurable: true, value: 2000, writable: true }, clientHeight: { configurable: true, value: 500 } });
+    scroller.scrollTop = 1500 - distance;
+    fireEvent.scroll(scroller);
+    Object.defineProperty(scroller, "scrollHeight", { value: 2500 });
+    act(() => emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "新文本" } }));
+    expect(scroller.scrollTop).toBe(distance < 80 ? 2500 : 1500 - distance);
+    await act(async () => { emit(endEvent); finish(); });
+  });
+  it("renames from the latest automatic title and cancels drafts using Escape or Cancel", async () => {
+    vi.mocked(sessionsApi.get).mockResolvedValueOnce(session).mockResolvedValue({ ...session, title: "自动生成的设备报告" });
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => callback(endEvent));
+    const update = vi.spyOn(sessionsApi, "update");
+    await send();
+    fireEvent.click(await screen.findByRole("button", { name: "自动生成的设备报告" }));
+    const title = screen.getByRole("textbox", { name: "会话标题" });
+    expect(title).toHaveValue("自动生成的设备报告");
+    fireEvent.change(title, { target: { value: "未保存" } });
+    fireEvent.keyDown(title, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "自动生成的设备报告" }));
+    expect(screen.getByRole("textbox", { name: "会话标题" })).toHaveValue("自动生成的设备报告");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(update).not.toHaveBeenCalled();
+  });
+  it("confirms reset and clears the open historical planning panel", async () => {
+    vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ content: "历史报告" })] });
+    const reset = vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
+    render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "查看分析过程" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
+    expect(reset).not.toHaveBeenCalled();
+    vi.mocked(sessionsApi.get).mockResolvedValue(session);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "重置会话" })).getByRole("button", { name: "确认" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(reset).toHaveBeenCalledWith("s");
+    expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
+    expect(screen.queryByText("历史报告")).not.toBeInTheDocument();
+  });
   it("offers copy/export only for final assistant answers, not user messages or tool narration", async () => {
     vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [
       message({ id: 1, role: "user", content: "生成报告" }),

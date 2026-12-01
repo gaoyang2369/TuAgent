@@ -1,12 +1,16 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { useSearch } from "../lib/useSearch";
+import { createRunControl } from "../lib/runControl";
+import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import {
   Activity,
   Plus,
@@ -56,15 +60,17 @@ export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
     selected = params.get("session") || "";
   const [sidebarOpen, setSidebarOpen] = useState(() => !selected || window.innerWidth >= 1440);
-  const [q, setQ] = useState(""),
-    [page, setPage] = useState(1),
-    [revision, setRevision] = useState(0),
+  const { q, setQ, query, page, setPage } = useSearch();
+  const { state: navigationState } = useLocation();
+  const refreshSessions = (navigationState as { refreshSessions?: string } | null)?.refreshSessions;
+  const [revision, setRevision] = useState(0),
     [running, setRunning] = useState(false);
   const list = useAsync(
     useCallback(() => {
       void revision;
-      return sessionsApi.list(q, page);
-    }, [q, page, revision]),
+      void refreshSessions;
+      return sessionsApi.list(query, page);
+    }, [query, page, revision, refreshSessions]),
   );
   const sources = useAsync(useCallback(() => telemetryApi.sources(), [])),
     action = useAction();
@@ -103,7 +109,6 @@ export default function WorkspacePage() {
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value);
-                  setPage(1);
                 }}
               />
             </div>
@@ -259,9 +264,14 @@ function ActiveConversation({
     [title, setTitle] = useState(displayDeviceText(initial.title));
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(true),
-    bottom = useRef<HTMLDivElement>(null),
+    scrolling = useRef<HTMLDivElement>(null),
+    reading = useRef<HTMLDivElement>(null),
     action = useAction(),
     [runError, setRunError] = useState<unknown>();
+  const activeControl = useRef<ReturnType<typeof createRunControl> | null>(null);
+  const followBottom = useRef(true);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  function beginRename() { setTitle(displayDeviceText(session.title, sources)); setRenaming(true); }
   const manualPanel = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   function clearCloseTimer() { clearTimeout(closeTimer.current); }
@@ -284,13 +294,23 @@ function ActiveConversation({
     return () => {
       mounted.current = false;
       clearCloseTimer();
-      controller.current?.abort();
+      activeControl.current?.cancel();
       onRunningRef.current(false);
     };
   }, []);
+  useLayoutEffect(() => {
+    const node = scrolling.current;
+    if (node && running && followBottom.current) node.scrollTop = node.scrollHeight;
+  }, [turns, tools, running, session.messages, live]);
   useEffect(() => {
-    if (running) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [turns, tools, running]);
+    if (!running || !reading.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const node = scrolling.current;
+      if (node && followBottom.current) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(reading.current);
+    return () => observer.disconnect();
+  }, [running]);
   useEffect(() => {
     if (!running) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -302,8 +322,12 @@ function ActiveConversation({
   }, [running]);
   async function run(text: string | null) {
     if (controller.current) return;
-    const abort = new AbortController();
+    const control = createRunControl((error) => { if (mounted.current && activeControl.current === control) setRunError(error); });
+    activeControl.current = control;
+    const abort = control.controller;
     controller.current = abort;
+    const scroller = scrolling.current;
+    followBottom.current = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     clearCloseTimer();
     manualPanel.current = false;
     setSelectedProcess(null);
@@ -328,7 +352,10 @@ function ActiveConversation({
         session.id,
         text,
         (event) => {
-          if (!mounted.current) return;
+          if (event.event === "run_start") control.start(event.data.run_id);
+          if (event.event === "run_end") control.end();
+          if (!mounted.current || activeControl.current !== control) return;
+          if (abort.signal.aborted && event.event !== "run_end") return;
           const data = event.data;
           switch (event.event) {
             case "run_start":
@@ -415,7 +442,7 @@ function ActiveConversation({
       if (!ended)
         throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
       if (text !== null) setPrompt("");
-      const updated = await sessionsApi.get(session.id);
+      const updated = await sessionsApi.get(session.id, abort.signal);
       if (mounted.current) {
         setSession(updated);
         setLivePrompt("");
@@ -423,11 +450,12 @@ function ActiveConversation({
         onChanged();
       }
     } catch (e) {
-      if (mounted.current && !abort.signal.aborted) {
-        setRunError(e);
+      if (mounted.current) {
+        setRunError(abort.signal.aborted ? new Error("已停止生成。请刷新会话结算状态后继续分析。") : e);
         setRunStatus("interrupted");
       }
     } finally {
+      if (!ended) control.cancel();
       controller.current = null;
       if (mounted.current) {
         setRunning(false);
@@ -488,31 +516,34 @@ function ActiveConversation({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRenaming(false); } }}
             />
             <button disabled={action.busy} className="primary">
               保存
             </button>
+            <button type="button" disabled={action.busy} onClick={() => setRenaming(false)}>取消</button>
           </form>
-        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={() => setRenaming(true)}>{display(session.title)}</button></h2>}
+        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
           </div>
           <div className="icon-actions">
             <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
-              { label: "重命名会话", icon: <Pencil size={15} />, onSelect: () => setRenaming(true) },
+              { label: "重命名会话", icon: <Pencil size={15} />, onSelect: beginRename },
               { label: "重置会话", icon: <RotateCcw size={15} />, onSelect: () => {
-                if (confirm("清空当前会话消息？已归档报告和 Trace 会保留。"))
-                  void action.run(async () => {
+                setConfirmation({ title: "重置会话", message: "清空当前会话消息？已归档报告和 Trace 会保留。", action: async () => {
                     await sessionsApi.reset(session.id);
                     setSession(await sessionsApi.get(session.id));
                     setCanContinue(false); setLivePrompt(""); setTurns({}); setTools([]);
                     clearCloseTimer(); setLive(false); setActiveRun(undefined); setPlan(undefined);
                     setSelectedProcess(null); setInspectorVisible(false); manualPanel.current = false;
+                    setToolTurns([]); setRunError(undefined); setDurationMs(undefined); setCitation(null);
+                    setPrompt(""); setLiveGoal(""); activeControl.current = null;
                     onChanged();
-                  });
+                  } });
               } },
               { type: "separator" },
               { label: "归档会话", icon: <Trash2 size={15} />, danger: true, onSelect: () => {
-                if (confirm("归档此会话？报告和运行记录会保留。"))
-                  void action.run(async () => { await sessionsApi.delete(session.id); onDeleted(); });
+                setConfirmation({ title: "归档会话", message: "归档此会话？报告和运行记录会保留。",
+                  action: async () => { await sessionsApi.delete(session.id); onDeleted(); } });
               } },
             ]} />
             <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
@@ -523,7 +554,10 @@ function ActiveConversation({
           </div>
         </div>
         <ErrorNotice error={action.error} />
-        <div className="chat-messages"><div className="chat-reading">
+        <div className="chat-messages" ref={scrolling} onScroll={(event) => {
+          const node = event.currentTarget;
+          followBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+        }}><div className="chat-reading" ref={reading}>
           {!session.messages.length && !livePrompt && (
             <div className="chat-empty">
               <span className="assistant-symbol">
@@ -593,7 +627,6 @@ function ActiveConversation({
             </button>
             </div>
           )}
-          <div ref={bottom} />
         </div></div>
         <div className="composer-region">
           <ErrorNotice error={sourcesError} />
@@ -624,20 +657,18 @@ function ActiveConversation({
             <small>Enter 发送 · Shift + Enter 换行</small>
             {running ? (
               <button
+                key="stop"
                 type="button"
                 className="stop-button"
-                disabled={!activeRun || action.busy}
-                onClick={() =>
-                  void action.run(async () => {
-                    await sessionsApi.abort(activeRun!);
-                  })
-                }
+                onClick={(event) => { event.preventDefault(); activeControl.current?.cancel(); }}
               >
                 <Square size={15} />
                 停止生成
               </button>
             ) : (
               <button
+                key="send"
+                type="submit"
                 className="primary"
                 disabled={!prompt.trim() || action.busy}
               >
@@ -652,6 +683,7 @@ function ActiveConversation({
 
       </ResizablePane>
       {citation && <Modal title="手册原文溯源" wide onClose={() => setCitation(null)}><CitationPreview target={citation} /></Modal>}
+      {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
     </div>
   );
 }

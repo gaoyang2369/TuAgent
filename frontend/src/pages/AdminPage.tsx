@@ -1,3 +1,4 @@
+import { useSearch } from "../lib/useSearch";
 import { useCallback, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import {
@@ -26,9 +27,8 @@ const metricNames = {
   avg_duration_ms: "平均耗时 (ms)",
 };
 export default function AdminPage() {
+  const { q, setQ, query, page, setPage } = useSearch();
   const user = useAuth((s) => s.user)!,
-    [q, setQ] = useState(""),
-    [page, setPage] = useState(1),
     [revision, setRevision] = useState(0),
     [metric, setMetric] = useState<
       "run_count" | "total_tokens" | "avg_duration_ms"
@@ -42,8 +42,8 @@ export default function AdminPage() {
     list = useAsync(
       useCallback(() => {
         void revision;
-        return adminApi.users(q, page);
-      }, [q, page, revision]),
+        return adminApi.users(query, page);
+      }, [query, page, revision]),
     ),
     action = useAction();
   const option = useMemo<EChartsOption>(
@@ -135,7 +135,6 @@ export default function AdminPage() {
                 value={q}
                 onChange={(e) => {
                   setQ(e.target.value);
-                  setPage(1);
                 }}
               />
             </div>

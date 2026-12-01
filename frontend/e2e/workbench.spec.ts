@@ -2,6 +2,93 @@ import { test, expect, type Page } from "@playwright/test";
 import { diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
+test("Stage E cancels before run_start, follows only near the bottom and aborts on route navigation", async ({ page }) => {
+  const audit = await fixtures(page, false, { ...session, messages: [] });
+  const aborted: string[] = [];
+  await page.route("**/api/v1/runs/*/abort", (route) => {
+    aborted.push(new URL(route.request().url()).pathname.split("/").at(-2)!);
+    return route.fulfill({ json: { status: "aborting" } });
+  });
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    const state = window as unknown as { emitLive: (event: string, data: object) => void; cancellations: number; starts: number };
+    state.cancellations = 0;
+    state.starts = 0;
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith("/sessions/session-1/runs")) return new Response(new ReadableStream<Uint8Array>({
+        start(controller) { state.starts++; state.emitLive = (event, data) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); },
+        cancel() { state.cancellations++; },
+      }), { headers: { "Content-Type": "text/event-stream" } });
+      return original(input, init);
+    };
+  });
+  const emit = (event: string, data: object) => page.evaluate(({ event, data }) =>
+    (window as unknown as { emitLive: (event: string, data: object) => void }).emitLive(event, data), { event, data });
+  await page.goto("/workspace?session=session-1");
+  const ask = async () => {
+    await page.getByRole("textbox", { name: "诊断问题" }).fill("检查设备");
+    await page.getByRole("button", { name: "开始诊断" }).click();
+    await expect(page.getByRole("button", { name: "停止生成" })).toBeEnabled();
+  };
+  await ask();
+  await page.getByRole("button", { name: "停止生成" }).click();
+  await expect(page.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as { starts: number }).starts)).toBe(1);
+  expect(aborted).toEqual([]);
+  await ask();
+  await emit("run_start", { run_id: "scroll-run", session_id: "session-1" });
+  await emit("text_delta", { run_id: "scroll-run", turn: 1, delta: "已核对设备运行数据。\n\n".repeat(100) });
+  const chat = page.locator(".chat-messages");
+  await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  await chat.evaluate((el) => { el.scrollTop = 100; el.dispatchEvent(new Event("scroll")); });
+  await emit("text_delta", { run_id: "scroll-run", turn: 1, delta: "更多核验结果。\n\n".repeat(10) });
+  await expect.poll(() => chat.evaluate((el) => el.scrollTop)).toBe(100);
+  await chat.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 79; el.dispatchEvent(new Event("scroll")); });
+  await emit("text_delta", { run_id: "scroll-run", turn: 1, delta: "最终核验结果。\n\n".repeat(10) });
+  await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  await page.getByRole("button", { name: "停止生成" }).click();
+  await expect.poll(() => aborted).toEqual(["scroll-run"]);
+  await expect(page.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
+  await ask();
+  await emit("run_start", { run_id: "route-run", session_id: "session-1" });
+  await page.getByRole("link", { name: "诊断报告库" }).click();
+  await expect.poll(() => aborted).toEqual(["scroll-run", "route-run"]);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { cancellations: number }).cancellations)).toBe(3);
+  expect(audit.errors).toEqual([]);
+});
+
+test("Stage E refreshes command-created sessions and uses cancellable app confirmation dialogs", async ({ page }) => {
+  const audit = await fixtures(page);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/workspace?session=session-1");
+  await expect(page.getByRole("heading", { name: session.title })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const command = page.getByRole("combobox", { name: "搜索命令或会话" });
+  await command.fill("新建");
+  const before = audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length;
+  await command.press("Enter");
+  await expect.poll(() => audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length).toBeGreaterThan(before);
+  await page.getByRole("button", { name: session.title, exact: true }).click();
+  await page.getByRole("textbox", { name: "会话标题" }).fill("未保存的标题");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "会话标题" })).toHaveCount(0);
+  await page.getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "重置会话" }).click();
+  const dialog = page.getByRole("dialog", { name: "重置会话" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeFocused();
+  await page.screenshot({ path: ".smoke/stage-e-confirm.png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(audit.requests.some((r) => r.path.endsWith("/reset"))).toBe(false);
+  await page.getByRole("link", { name: "诊断报告库" }).click();
+  await page.getByRole("button", { name: `删除 ${diagnosis.title}` }).click();
+  await expect(page.getByRole("dialog", { name: "删除报告" })).toBeVisible();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  expect(audit.requests.some((r) => r.method === "DELETE")).toBe(false);
+  expect(audit.errors).toEqual([]);
+});
+
 test("Stage D report figures support hover, legends, responsive layout, citations and Markdown download", async ({ page, context }) => {
   const specs = [
     { type: "donut", title: "运行状态分布", items: [{ name: "运行", value: 3600.125, unit: "s" }, { name: "停机", value: 600, unit: "s" }] },

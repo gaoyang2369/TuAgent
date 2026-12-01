@@ -1573,7 +1573,7 @@
 .rename-form { display: flex; gap: 6px; min-width: 0; flex: 1; }
 .rename-form input { min-width: 0; height: 32px; }
 .rename-form button { height: 32px; padding: 4px 8px; white-space: nowrap; }
-.chat-messages { flex: 1; min-height: 0; overflow: auto; padding: 24px; scroll-behavior: smooth; }
+.chat-messages { flex: 1; min-height: 0; overflow: auto; padding: 24px; scroll-behavior: auto; }
 .chat-reading { max-width: 780px; margin: 0 auto; }
 .message { margin-bottom: 22px; min-width: 0; overflow-wrap: anywhere; }
 .message .markdown { font-size: 14.5px; line-height: 1.75; }
@@ -1761,3 +1761,7 @@
 .answer-actions small { color: var(--status-fault); font-size: 11px; }
 @keyframes chart-loading { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .report-chart-skeleton > div { animation: none; } }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.reference-feedback { color: var(--text-secondary); font-size: 11px; margin-left: 6px; }
+.error-boundary { max-width: 520px; margin: 15vh auto; padding: 24px; }
+.error-boundary a { display: inline-block; margin: 12px; }

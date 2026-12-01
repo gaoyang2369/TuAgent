@@ -40,28 +40,12 @@ describe("cross-page resource resolution", () => {
     });
     expect(await resolveManual("BASELINE", "2018")).toBeNull();
   });
-  it("finds older session traces without inventing unsupported API parameters", async () => {
-    const usage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
-    const lookup = vi
-      .spyOn(tracesApi, "list")
-      .mockResolvedValueOnce({
-        items: [{ run_id: "other", session_id: "other" } as Trace],
-        page: 1,
-        page_size: 100,
-        total: 101,
-        usage,
-      })
-      .mockResolvedValueOnce({
-        items: [{ run_id: "old", session_id: "wanted" } as Trace],
-        page: 2,
-        page_size: 100,
-        total: 101,
-        usage,
-      });
-    expect(await sessionTraces("wanted")).toEqual([
-      { run_id: "old", session_id: "wanted" },
-    ]);
-    expect(lookup).toHaveBeenLastCalledWith(2);
+  it("loads only the requested server-filtered session page without scanning global history", async () => {
+    const result = { items: [{ run_id: "old", session_id: "wanted" } as Trace], page: 2,
+      page_size: 100, total: 201, usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 } };
+    const lookup = vi.spyOn(tracesApi, "list").mockResolvedValue(result);
+    expect(await sessionTraces("wanted", 2)).toEqual(result);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(2, "wanted");
   });
 });
 

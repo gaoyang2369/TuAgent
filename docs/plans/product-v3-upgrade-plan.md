@@ -16,7 +16,7 @@
 | **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ✅ 已完成（2026-12-01） |
 | **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ✅ 已完成（2026-12-01） |
 | **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ✅ 已完成（2026-12-01） |
-| **Stage E** | 高价值交互细节打磨、全栈实机联调验收与文档留档 | `WorkspacePage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`AdminPage.tsx`、`main.tsx`、`docs/evidence/`、`docs/progress/current-status.md` | ⏳ 待执行 |
+| **Stage E** | 高价值交互细节打磨、全栈回归验收与文档留档 | `WorkspacePage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`AdminPage.tsx`、`main.tsx`、`docs/evidence/`、`docs/progress/current-status.md` | ✅ 已完成（2026-12-01） |
 
 ---
 
@@ -166,17 +166,19 @@ npm run build
 - 四项命令全部退出 0。
 - 完成原子提交：`feat(frontend): 支持报告内嵌 ECharts 交互图表及一键复制导出`。
 
-验收结果（2026-12-01）：前端四项必验命令通过，154 项 Vitest（原 118 + 新增 36）、12 项模拟 Chromium E2E（排除 real FastAPI）通过；复用 ECharts 6.0，未增加 npm 依赖。三类图表安全校验、流式实例保留、引用预览与回答复制/导出已交付。详见 [Stage D 验收记录](../evidence/product-v3-stage-d-verification.md)。Stage E 待执行。
+验收结果（2026-12-01）：前端四项必验命令通过，154 项 Vitest（原 118 + 新增 36）、12 项模拟 Chromium E2E（排除 real FastAPI）通过；复用 ECharts 6.0，未增加 npm 依赖。三类图表安全校验、流式实例保留、引用预览与回答复制/导出已交付。详见 [Stage D 验收记录](../evidence/product-v3-stage-d-verification.md)。Stage E 验收范围与结果见下方。
 
 ---
 
-## Stage E：交互细节打磨、全栈实机联调与验收留档
+## Stage E：交互细节打磨、全栈回归与验收留档
 
 ### E.1 目标
-清扫全栈调研发现的 P1 交互与稳定性隐患，执行真实全栈端到端验收并完成证据与进度文档闭环。
+清扫全栈调研发现的 P1 交互与稳定性隐患，完成三端回归、本地浏览器验收与证据/进度文档闭环。
+
+本轮按用户明确允许的既有 E2E 方式执行，排除 real FastAPI/外网实模场景；不调用真实模型或业务/遥测库。以下真实模型场景保留为后续现场复验清单，不代表本轮已验证。
 
 ### E.2 任务拆解
-- [ ] **高价值交互修复**：
+- [x] **高价值交互修复**：
   - 停止按钮在 `running` 全周期可用，点击立即 `controller.current.abort()` 并调用后端 abort；`AppLayout` 切页/切会话卸载时同步 abort 活跃运行；
   - 流式输出仅在用户距底部 `< 80px` 时自动滚动；
   - 会话重命名支持 `Esc` / 取消并同步自动生成的标题；重置会话同步清理右侧状态；
@@ -186,18 +188,20 @@ npm run build
   - `EvidenceReference` 复制反馈改为可见视觉提示；
   - `main.tsx` 增加全局 `ErrorBoundary`；
   - 更新 `frontend/src/api/traces.ts` 改用服务端 `session_id` 参数过滤。
-- [ ] **全栈回归验证与实机联调**：
+- [x] **全栈回归验证与本地浏览器验收**：
   - 核心 SDK：`python -m unittest discover -s tests -v` + `ruff check .`；
   - 后端：`pytest` + `ruff check`；
   - 前端：`typecheck` + `lint` + `test` + `build` + `test:e2e`；
-  - 实机场景核验：
+  - 后续真实模型场景（本轮未执行）：
     1. 未选设备问“生成运行报告” → Agent 主动简明询问目标设备；
     2. 选 `3# 变频电机` 问“给出近一周运行状态报告” → 右侧规划面板自动展开实时推进、主对话无旁白/无重试自语、输出 6 章节解读报告 + 2～3 张可悬停看数的 ECharts 图表、答完自动收起右侧面板；
     3. 选 `3# 变频电机` 问“最近有没有异常？” → 默认查最近 1 小时并给出清晰中文结论。
-- [ ] **归档验收证据与更新看板**：
+- [x] **归档验收证据与更新看板**：
   - 写入 `docs/evidence/product-v3-upgrade-verification.md`；
   - 同步勾选本计划复选框并更新 `docs/progress/current-status.md`。
 
 ### E.3 验收标准
 - 全仓三端测试、Lint、Typecheck、Build、E2E 全部通过。
 - 完成原子提交：`feat: 完成 v3 产品化交互细节打磨与全栈验收留档`。
+
+验收结果（2026-12-01）：核心 139 项、后端 73 项、前端 177 项单测及 14 项模拟 Chromium E2E 全部通过；全仓/后端 Ruff、前端 Typecheck、Lint、Build 全部通过。全部 Stage A～E 的本轮授权范围完成，详见 [v3 完整验收记录](../evidence/product-v3-upgrade-verification.md)。真实模型三场景、Docker 与生产容量验证仍按该记录列出的边界单独复验。

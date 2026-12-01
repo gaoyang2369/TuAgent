@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Select } from "./primitives";
 import { sessionTraces, tracesApi } from "../api/traces";
-import { Badge, Empty, ErrorNotice, Loading, dateTime, useAsync } from "./ui";
+import { Badge, Empty, ErrorNotice, Loading, Pagination, dateTime, useAsync } from "./ui";
 export default function TraceWaterfallPanel({
   sessionId,
   runId,
@@ -11,14 +11,18 @@ export default function TraceWaterfallPanel({
   runId?: string;
   revision: number;
 }) {
+  return <SessionTracePanel key={sessionId} sessionId={sessionId} runId={runId} revision={revision} />;
+}
+function SessionTracePanel({ sessionId, runId, revision }: { sessionId: string; runId?: string; revision: number }) {
+  const [page, setPage] = useState(1);
   const list = useAsync(
     useCallback(() => {
       void revision;
-      return sessionTraces(sessionId);
-    }, [sessionId, revision]),
+      return sessionTraces(sessionId, page);
+    }, [sessionId, page, revision]),
   );
   const [selected, setSelected] = useState("");
-  const id = selected || runId || list.data?.[0]?.run_id;
+  const id = selected || (page === 1 ? runId : undefined) || list.data?.items[0]?.run_id;
   const result = useAsync(
     useCallback(() => {
       void revision;
@@ -37,9 +41,11 @@ export default function TraceWaterfallPanel({
     <div className="panel-content">
       <h3>运行链路</h3>
       <Select size="sm" aria-label="历史运行 Trace" value={id || ""} onChange={setSelected}
-        placeholder="选择运行记录" options={(list.data || []).map((trace) => ({
+        placeholder="选择运行记录" options={(list.data?.items || []).map((trace) => ({
           value: trace.run_id, label: `${dateTime(trace.started_at)} · ${trace.status}`,
         }))} />
+      {list.data && list.data.total > list.data.page_size && <Pagination page={page} total={list.data.total}
+        pageSize={list.data.page_size} onChange={(value) => { setSelected(""); setPage(value); }} />}
       <ErrorNotice error={list.error || result.error} />
       {result.loading && <Loading />}
       {trace ? (

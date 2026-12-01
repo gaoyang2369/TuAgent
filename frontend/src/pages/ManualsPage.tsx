@@ -1,3 +1,5 @@
+import { useSearch } from "../lib/useSearch";
+import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Upload,
@@ -39,12 +41,12 @@ export function canManageManual(
     : manual.owner_id === user.id;
 }
 export default function ManualsPage() {
+  const { q, setQ, query, page, setPage } = useSearch();
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const user = useAuth((s) => s.user)!,
-    [q, setQ] = useState(""),
     [scope, setScope] = useState(""),
     [status, setStatus] = useState(""),
     [series, setSeries] = useState(""),
-    [page, setPage] = useState(1),
     [revision, setRevision] = useState(0),
     [upload, setUpload] = useState(false),
     [preview, setPreview] = useState<Manual>(),
@@ -53,13 +55,13 @@ export default function ManualsPage() {
       useCallback(() => {
         void revision;
         return manualsApi.list({
-          q,
+          q: query,
           scope,
           status,
           device_series: series,
           page,
         });
-      }, [q, scope, status, series, page, revision]),
+      }, [query, scope, status, series, page, revision]),
     ),
     action = useAction();
   const working = list.data?.items.some(
@@ -90,7 +92,6 @@ export default function ManualsPage() {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setPage(1);
               }}
             />
           </div>
@@ -248,13 +249,10 @@ export default function ManualsPage() {
                                 ["pending", "indexing"].includes(manual.status)
                               }
                               onClick={() => {
-                                if (
-                                  confirm(`删除 ${manual.file_name} 及其索引？`)
-                                )
-                                  void action.run(async () => {
+                                setConfirmation({ title: "删除手册", message: `删除 ${manual.file_name} 及其索引？`, action: async () => {
                                     await manualsApi.delete(manual.id);
                                     refresh();
-                                  });
+                                  } });
                               }}
                             >
                               <Trash2 size={16} />
@@ -285,6 +283,7 @@ export default function ManualsPage() {
           <p className="muted">正在自动更新构建进度，每 2 秒检查一次。</p>
         )}
       </div>
+      {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
       {upload && (
         <UploadModal
           admin={user.role === "admin"}

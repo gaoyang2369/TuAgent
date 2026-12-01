@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppLayout, { AuthGuard } from "./components/AppLayout";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { Loading } from "./components/ui";
 import "./styles.css";
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -11,6 +12,7 @@ const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <ErrorBoundary>
     <BrowserRouter>
       <Suspense fallback={<Loading text="正在打开工作台…" />}>
         <Routes>
@@ -29,5 +31,6 @@ createRoot(document.getElementById("root")!).render(
         </Routes>
       </Suspense>
     </BrowserRouter>
+    </ErrorBoundary>
   </StrictMode>,
 );

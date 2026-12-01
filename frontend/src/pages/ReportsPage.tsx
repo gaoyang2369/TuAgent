@@ -1,3 +1,5 @@
+import { useSearch } from "../lib/useSearch";
+import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
@@ -24,11 +26,11 @@ import {
   useAsync,
 } from "../components/ui";
 export default function ReportsPage() {
-  const [q, setQ] = useState(""),
-    [table, setTable] = useState(""),
+  const { q, setQ, query, page, setPage } = useSearch();
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [table, setTable] = useState(""),
     [code, setCode] = useState(""),
     [subject, setSubject] = useState<Subject | "">(""),
-    [page, setPage] = useState(1),
     [revision, setRevision] = useState(0),
     [id, setId] = useState(""),
     [citation, setCitation] = useState<CitationTarget | null>(null);
@@ -36,13 +38,13 @@ export default function ReportsPage() {
       useCallback(() => {
         void revision;
         return diagnosesApi.list({
-          q,
+          q: query,
           table_name: table,
           primary_code: code,
           subject_type: subject,
           page,
         });
-      }, [q, table, code, subject, page, revision]),
+      }, [query, table, code, subject, page, revision]),
     ),
     sources = useAsync(useCallback(() => telemetryApi.sources(), [])),
     action = useAction();
@@ -67,7 +69,6 @@ export default function ReportsPage() {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setPage(1);
               }}
             />
           </div>
@@ -150,11 +151,10 @@ export default function ReportsPage() {
                   title="删除报告"
                   disabled={action.busy}
                   onClick={() => {
-                    if (confirm("删除此诊断归档？此操作不可撤销。"))
-                      void action.run(async () => {
+                    setConfirmation({ title: "删除报告", message: "删除此诊断归档？此操作不可撤销。", action: async () => {
                         await diagnosesApi.delete(report.id);
                         setRevision((v) => v + 1);
-                      });
+                      } });
                   }}
                 >
                   <Trash2 size={17} />
@@ -172,6 +172,7 @@ export default function ReportsPage() {
           <Pagination page={page} total={list.data.total} onChange={setPage} />
         )}
       </div>
+      {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
       {id && (
         <Modal
           title={citation ? "手册原文溯源" : "诊断报告详情"}
