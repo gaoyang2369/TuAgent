@@ -1,8 +1,8 @@
-﻿# 项目进度与交接看板（Progress & Handoff）
+# 项目进度与交接看板（Progress & Handoff）
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端样式、布局与实时分析体验优化专项（v2 UI Redesign）的 Stage 1、Stage 2 已完成**（基础原语与证据解析层、极简登录、56px 图标轨与二级页瘦身）。下一阶段为 Stage 3，工作台内部重构与实时分析面板接入尚未实施。
+> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端样式、布局与实时分析体验优化专项（v2 UI Redesign）的 Stage 1～3 已完成**：基础原语与证据解析、极简登录/导航/二级页、工作台空间重构与实时分析检查器均已交付。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -17,9 +17,14 @@
 | Phase 3 | PDF 异步知识库与只读遥测 | ✅ 已完成 | 上传、索引、Range、series/events/health | [Phase 3](../evidence/phase-3-verification.md) |
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
-| UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1/2 完成；Stage 3 待执行 | OKLCH Token、5 个原语、实时证据纯函数、登录/导航/二级页；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md) |
+| UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～3 完成 | OKLCH Token、5 个原语、实时证据纯函数、登录/导航/二级页与实时检查器；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md) |
 
 ## 2. 最近完成项
+
+- UI v2 Stage 3：移除工作台大顶栏与上下文 Portal，改为 48px 会话顶栏、240px 可折叠列表、3 枚输入区微胶囊、居中正文与折叠工具步骤；接入可拖拽检查器（340～640px、默认 420px、持久化宽度）。
+- 实时检查器整合「分析 / 波形 / 原文」；分析同时展示正式归档、健康/事件/手册快照、当前步骤及折叠 Trace；波形使用归档 > 显式会话 > 推断上下文，信号选择收进浮层；Markdown 表格与可复制溯源短签、Trace/PDF 自研 Select 已接入。
+- Stage 3 验证：五项命令全部退出 0，**76 项 Vitest（原有 60 + 新增 16）、10 项 E2E（原有 8 + 新增 2，排除 real FastAPI）**。验证自动展开、手动折叠优先、新归档展开、会话切换复位、未归档普通问答快照、推断波形、PDF Range 与 1280/390px 无横向溢出；既有 700px 二级页回归保持通过。记录见 [Stage 3 验收](../evidence/frontend-redesign-stage-3.md)。
+- 同步修复所有原生 dialog 居中与报告摘要三行截断；后端、SDK、API、package.json/锁文件无改动，零新增依赖。
 
 - UI v2 Stage 2：精密点阵居中登录卡片与密码显隐；桌面 56px 图标轨、移动 52px 导航；头像 Popover 显示账户/统计，一步退出；知识库、报告库、管理后台 56px 页头、自研 Select、报告语义色条与等宽故障码。
 - 原语兼容修补：Popover 挂载到最近 dialog，Select 隐藏域支持原生 FormData，ActionMenu 使用仅依赖 open 的 effect 保持重渲染焦点；冷白 Token 应用到基础控件与二级页，移动表格容器内横向滚动。
@@ -45,7 +50,7 @@
 
 ## 4. 已知限制与下一步
 
-- UI v2 下一步仅在新任务授权后推进 Stage 3（工作台与分析面板接入）；使用 `inferredTelemetry.tableName/window`，不要将缺失统计值 `null` 当作零。Stage 2 已完成登录/导航/二级页；`WorkspacePage.tsx` 及其三栏、上下文与证据面板仍保留旧结构，当前 103px 工作台顶栏需由 Stage 3 处理。二级页使用独立 `.compact-header`，不要误将其高度规则应用到尚未迁移的工作台。
+- UI v2 三阶段已完成。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。可选命令面板尚未实现，不在本次范围。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。

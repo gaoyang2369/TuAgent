@@ -14,7 +14,7 @@
 |---|---|---|---|
 | **Stage 1** | 设计令牌体系与自研基础组件库 | `styles.css`（OKLCH Token + `@layer`）、`components/primitives/*`、工具解析纯逻辑 `lib/liveEvidence.ts` 及单测 | ✅ 已完成，2026-12-01 |
 | **Stage 2** | 登录页、极简导航壳层与二级管理页瘦身 | `LoginPage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`ReportsPage.tsx`、`AdminPage.tsx` | ✅ 已完成，2026-12-01 |
-| **Stage 3** | 工作台空间重构与右侧「实时分析检查器」盘活 | `WorkspacePage.tsx`、`SessionContext.tsx`、`ToolCallTimeline.tsx`、`Markdown.tsx`、`TelemetryChartPanel.tsx`、`DiagnosisEvidencePanel.tsx`、`LiveAnalysisPanel.tsx` | ⏳ 待执行 |
+| **Stage 3** | 工作台空间重构与右侧「实时分析检查器」盘活 | `WorkspacePage.tsx`、`SessionContext.tsx`、`ToolCallTimeline.tsx`、`Markdown.tsx`、`TelemetryChartPanel.tsx`、`DiagnosisEvidencePanel.tsx`、`LiveAnalysisPanel.tsx` | ✅ 已完成，2026-12-01 |
 
 ---
 
@@ -84,7 +84,7 @@
 - 实机浏览器验收 `/login`、`/manuals`、`/reports` 页面：视觉留白克制、零冗余宣传文字、零双箭头、窄屏适配正常。
 - 原子提交 Git。
 
-2026-12-01 Stage 2 验收完成：按顺序执行 typecheck / lint / test / build / E2E（排除 real FastAPI），均退出 0；**60 项单测、8 项 Chromium E2E** 通过。检查 1280×800、700×844、390×844 视口，工作台内部结构与既有 E2E 选择器均未修改。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。Stage 3 仍待执行。
+2026-12-01 Stage 2 验收完成：按顺序执行 typecheck / lint / test / build / E2E（排除 real FastAPI），均退出 0；**60 项单测、8 项 Chromium E2E** 通过。检查 1280×800、700×844、390×844 视口，工作台内部结构与既有 E2E 选择器均未修改。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。当时 Stage 3 尚待执行；本次完成情况见下文。
 
 ---
 
@@ -94,24 +94,30 @@
 彻底解决工作台四栏挤压、对话按钮繁琐、表格断字、以及对话过程中右侧“证据分析”完全空白的核心痛点。
 
 ### 3.2 任务拆解
-- [ ] **工作台布局与顶栏重构**（[WorkspacePage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/WorkspacePage.tsx)）：
+- [x] **工作台布局与顶栏重构**（[WorkspacePage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/WorkspacePage.tsx)）：
   - 移除 `/workspace` 的 `103px` 顶栏，直接采用 `48px` 会话顶栏。
   - 会话列表支持一键折叠；删除侧栏底部常驻上下文 Portal 与冗余说明文案。
   - 会话顶栏 5 个图标按钮收敛为 2 个入口：`ActionMenu`（`···` 收纳重命名/重置/归档）+ 右侧检查器显隐开关（带实时状态提示点）。
   - 引入 `<ResizablePane>` 支持拖拽调整对话区与右侧检查器比例；空白会话默认收起右侧面板。
-- [ ] **上下文微胶囊栏**（重构 [SessionContext.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/SessionContext.tsx)）：
+- [x] **上下文微胶囊栏**（重构 [SessionContext.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/SessionContext.tsx)）：
   - 改造为输入框正上方的单行 3 胶囊栏（设备源 / 时间窗 / 手册范围），通过 `Popover` 按需展开配置。
-- [ ] **对话流与工具调用降噪**（[ToolCallTimeline.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/ToolCallTimeline.tsx)、[Markdown.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/Markdown.tsx)）：
+- [x] **对话流与工具调用降噪**（[ToolCallTimeline.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/ToolCallTimeline.tsx)、[Markdown.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/Markdown.tsx)）：
   - 用户消息改为右对齐轻气泡，助手消息去掉重复角色头采用杂志流排版。
   - 同轮多工具调用收敛为紧凑可展开步骤组（保留 `historyTools` 导出与单测兼容）；Markdown 表格接入 `<ProseTable>` 根治断字。
-- [ ] **右侧「实时分析与证据检查器」**（新增 `LiveAnalysisPanel.tsx`，联动 [DiagnosisEvidencePanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/DiagnosisEvidencePanel.tsx)、[TelemetryChartPanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/TelemetryChartPanel.tsx)、[TraceWaterfallPanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/TraceWaterfallPanel.tsx)）：
+- [x] **右侧「实时分析与证据检查器」**（新增 `LiveAnalysisPanel.tsx`，联动 [DiagnosisEvidencePanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/DiagnosisEvidencePanel.tsx)、[TelemetryChartPanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/TelemetryChartPanel.tsx)、[TraceWaterfallPanel.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/TraceWaterfallPanel.tsx)）：
   - Tab 精简整合为 `分析` / `波形` / `原文`（Trace 瀑布作为「分析」底部可展开执行链路区块）。
   - 对话流式进行中与普通问答后，右侧「分析」即时展示工具执行进度、设备健康快照卡、事件检索卡与手册命中卡，不再空白。
-  - 「波形」Tab 接入 `inferredSource` / `inferredWindow`，即使未手动选设备源也能自动渲染对应遥测曲线；信号选择 19 项复选框收纳为紧凑多选浮层。
+  - 「波形」Tab 接入 `inferred: { tableName, window }`，即使未手动选设备源也能自动渲染对应遥测曲线；信号选择 19 项复选框收纳为紧凑多选浮层。
 
 ### 3.3 Stage 3 验收标准
 - `typecheck / lint / test / build` 全部通过（含新增交互与实时投影测试）。
 - 内置浏览器实机验证：
-  - `1280×800` 下对话阅读区宽度 ≥ `620px`（展开面板）或 ≥ `820px`（收起面板），Markdown 表格无英文字段断字。
+  - `1280×800` 下会话侧栏默认收起，对话列宽度 ≥ `620px`（展开面板）或 ≥ `820px`（收起面板）；正文居中限制 `max-width: 780px`，Markdown 表格无英文字段断字。
   - 点开历史会话及发起新对话时，右侧「分析」实时展示健康指标/事件/工具步骤，「波形」自动识别设备源并加载曲线。
 - 验收截图归档至 `docs/evidence/`，同步更新 `docs/progress/current-status.md` 并完成 Git 提交。
+
+- [x] 补齐全站 Select：Trace 历史运行、PDF 缩放、归档切换使用自研 Select；上下文通过 Popover 配置，源码无原生 select。
+- [x] Stage 2 审阅修补：dialog 使用 margin: auto 居中；报告摘要三行截断。
+- [x] 单测、E2E 与截图留档：76 项 Vitest、10 项模拟契约 E2E（排除 real FastAPI）通过；五项命令均退出 0。
+
+2026-12-01 Stage 3 验收完成。1280×800 下默认 803px 对话列 + 420px 检查器，收起检查器后对话列 1224px；390×844 下纵向检查器无横向溢出。原有 60 项单测保持通过，新增 16 项；E2E 保留原有 8 项覆盖并按微胶囊/分析 Tab 新交互调整选择器，新增 2 项。截图、自动显隐策略及验证范围见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。UI v2 三阶段均已完成；可选命令面板不属于本次交付。

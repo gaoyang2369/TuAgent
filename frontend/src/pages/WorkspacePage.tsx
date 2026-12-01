@@ -1,17 +1,18 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
 import { useSearchParams } from "react-router-dom";
-import { createPortal } from "react-dom";
 import {
   Activity,
   Plus,
   Search,
-  SlidersHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Square,
@@ -22,7 +23,6 @@ import {
   Sparkles,
   BookOpen,
   Waves,
-  ListTree,
   FileCheck2,
 } from "lucide-react";
 import { sessionsApi } from "../api/sessions";
@@ -31,7 +31,6 @@ import { telemetryApi } from "../api/telemetry";
 import { streamRun } from "../api/sse";
 import type { DiagnosisDetail, SessionDetail, Source } from "../api/types";
 import {
-  Badge,
   Empty,
   ErrorNotice,
   Loading,
@@ -45,12 +44,13 @@ import ToolCallTimeline, {
   type ToolState,
 } from "../components/ToolCallTimeline";
 import SessionContext from "../components/SessionContext";
-import DiagnosisEvidencePanel from "../components/DiagnosisEvidencePanel";
+import LiveAnalysisPanel from "../components/LiveAnalysisPanel";
+import { ActionMenu, ResizablePane } from "../components/primitives";
+import { extractLiveEvidence } from "../lib/liveEvidence";
 import TelemetryChartPanel from "../components/TelemetryChartPanel";
 import CitationPreview, {
   type CitationTarget,
 } from "../components/CitationPreview";
-import TraceWaterfallPanel from "../components/TraceWaterfallPanel";
 const suggestions = [
   "分析最近 1 小时的跳闸原因",
   "查询 F30002 的手册原因与适用范围",
@@ -60,6 +60,7 @@ const suggestions = [
 export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
     selected = params.get("session") || "";
+  const [sidebarOpen, setSidebarOpen] = useState(() => !selected || window.innerWidth >= 1440);
   const [q, setQ] = useState(""),
     [page, setPage] = useState(1),
     [revision, setRevision] = useState(0),
@@ -73,33 +74,27 @@ export default function WorkspacePage() {
   const sources = useAsync(useCallback(() => telemetryApi.sources(), [])),
     action = useAction();
   function select(id: string) {
-    if (!running) setParams({ session: id });
+    if (!running) {
+      setParams({ session: id });
+      if (window.innerWidth < 1440) setSidebarOpen(false);
+    }
   }
+  function createSession() {
+    void action.run(async () => {
+      const item = await sessionsApi.create();
+      select(item.id);
+      setRevision((v) => v + 1);
+    });
+  }
+  const showSidebar = sidebarOpen || !selected;
   return (
-    <>
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">DIAGNOSTIC WORKBENCH</span>
-          <h1>诊断工作台</h1>
-        </div>
-        <div className="header-meta">
-          <Badge> SINAMICS G120 </Badge>
-          <span>遥测与知识协同分析</span>
-        </div>
-      </header>
-      <div className="workspace">
-        <aside className="session-sidebar">
+      <div className={`workspace ${showSidebar ? "sessions-open" : ""}`}>
+        {showSidebar && <aside className="session-sidebar" aria-label="会话列表">
           <div className="session-sidebar-top">
             <button
               className="primary full"
               disabled={action.busy || running}
-              onClick={() =>
-                void action.run(async () => {
-                  const item = await sessionsApi.create();
-                  select(item.id);
-                  setRevision((v) => v + 1);
-                })
-              }
+              onClick={createSession}
             >
               <Plus size={17} />
               新建诊断会话
@@ -152,16 +147,13 @@ export default function WorkspacePage() {
               onChange={setPage}
             />
           )}
-          <div id="session-context" />
-          <div className="session-footer">
-            <SlidersHorizontal size={16} />
-            每个会话独立保存诊断上下文
-          </div>
-        </aside>
+        </aside>}
         {selected ? (
           <Conversation
             key={selected}
             id={selected}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((value) => !value)}
             sources={sources.data?.items || []}
             sourcesError={sources.error}
             onRunning={setRunning}
@@ -176,33 +168,20 @@ export default function WorkspacePage() {
             <div className="welcome-symbol">
               <Activity size={42} />
             </div>
-            <span className="eyebrow">从一个问题，找到故障的线索</span>
-            <h2>你的工业诊断工作空间</h2>
-            <p>新建或选择会话，将设备信号、工具分析与手册证据连接起来。</p>
-            <div className="welcome-capabilities">
-              <span>
-                <Waves />
-                遥测波形
-              </span>
-              <span>
-                <BookOpen />
-                手册溯源
-              </span>
-              <span>
-                <ListTree />
-                执行链路
-              </span>
-            </div>
+            <h1>诊断工作台</h1>
+            <p>选择或新建会话，开始设备信号与手册分析</p>
+            <button className="primary" disabled={action.busy} onClick={createSession}><Plus size={16} />新建诊断会话</button>
           </div>
         )}
       </div>
-    </>
   );
 }
 function Conversation({
   id,
   sources,
   sourcesError,
+  sidebarOpen,
+  onToggleSidebar,
   onRunning,
   onChanged,
   onDeleted,
@@ -210,6 +189,8 @@ function Conversation({
   id: string;
   sources: Source[];
   sourcesError: unknown;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   onRunning: (value: boolean) => void;
   onChanged: () => void;
   onDeleted: () => void;
@@ -231,6 +212,8 @@ function Conversation({
   return (
     <ActiveConversation
       initial={detail.data}
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={onToggleSidebar}
       sources={sources}
       sourcesError={sourcesError}
       onRunning={onRunning}
@@ -243,6 +226,8 @@ function ActiveConversation({
   initial,
   sources,
   sourcesError,
+  sidebarOpen,
+  onToggleSidebar,
   onRunning,
   onChanged,
   onDeleted,
@@ -250,6 +235,8 @@ function ActiveConversation({
   initial: SessionDetail;
   sources: Source[];
   sourcesError: unknown;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   onRunning: (value: boolean) => void;
   onChanged: () => void;
   onDeleted: () => void;
@@ -264,9 +251,8 @@ function ActiveConversation({
   const [livePrompt, setLivePrompt] = useState(""),
     [turns, setTurns] = useState<Record<number, string>>({}),
     [tools, setTools] = useState<ToolState[]>([]),
-    [tab, setTab] = useState("evidence"),
-    [collapsed, setCollapsed] = useState(false),
-    [contextOpen, setContextOpen] = useState(true);
+    [tab, setTab] = useState("analysis"),
+    [inspectorVisible, setInspectorVisible] = useState<boolean | null>(null);
   const [recordId, setRecordId] = useState(
       initial.diagnosis_records[0]?.id || "",
     ),
@@ -395,8 +381,8 @@ function ActiveConversation({
                 created_at: new Date().toISOString(),
               });
               setRecordId(d.record_id);
-              setTab("evidence");
-              setCollapsed(false);
+              setTab("analysis");
+              setInspectorVisible(true);
               break;
             }
             case "run_end":
@@ -442,86 +428,45 @@ function ActiveConversation({
         ? liveRecord
         : undefined;
   const restored = historyTools(session.messages);
+  const evidence = useMemo(() => extractLiveEvidence(session.messages, tools), [session.messages, tools]);
+  const hasEvidence = !!(session.diagnosis_records.length || liveRecord || evidence.healthSnapshot ||
+    evidence.eventSnapshots.length || evidence.manualHits.length || evidence.steps.length);
+  const rightVisible = inspectorVisible ?? !!(session.messages.length || hasEvidence || running);
+  const onCitation = (document_number: string, edition: string, pdf_page: number) => {
+    setCitation({ document_number, edition, pdf_page }); setTab("pdf"); setInspectorVisible(true);
+  };
   function submit(e: FormEvent) {
     e.preventDefault();
     if (prompt.trim()) void run(prompt.trim());
   }
   return (
-    <div
-      className={`conversation-area ${collapsed ? "evidence-collapsed" : ""}`}
-    >
+    <div className={`conversation-area ${rightVisible ? "inspector-open" : ""}`}>
+      <ResizablePane storageKey="tuagent-inspector-width" defaultRightWidth={420} minRightWidth={340} maxRightWidth={640}
+        rightVisible={rightVisible} right={<aside className="evidence-column" aria-label="实时分析检查器">
+          <div className="evidence-tabs" role="tablist" aria-label="证据与分析">
+            {([["analysis", "分析", FileCheck2], ["telemetry", "波形", Waves], ["pdf", "原文", BookOpen]] as const).map(([key, label, Icon]) =>
+              <button role="tab" id={`inspector-tab-${key}`} aria-controls="inspector-panel" aria-selected={tab === key}
+                key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
+                <Icon size={16} />{label}
+              </button>)}
+          </div>
+          <div className="evidence-body" role="tabpanel" id="inspector-panel" aria-labelledby={`inspector-tab-${tab}`}>
+            {rightVisible && tab === "analysis" && <LiveAnalysisPanel session={session} tools={tools} running={running}
+              diagnosis={record} liveRecord={liveRecord} recordId={recordId} onRecordChange={setRecordId}
+              diagnosisLoading={diagnosis.loading} diagnosisError={diagnosis.error}
+              onCitation={onCitation} onWaveform={() => setTab("telemetry")}
+              runId={running ? undefined : activeRun} revision={revision} />}
+            {rightVisible && tab === "telemetry" && <TelemetryChartPanel session={session} diagnosis={record} inferred={evidence.inferredTelemetry} />}
+            {rightVisible && tab === "pdf" && <CitationPreview target={citation} />}
+          </div>
+        </aside>} >
       <div className="chat-column">
         <div className="chat-header">
-          <div>
-            <h2>{session.title}</h2>
-            <small>
-              {session.default_source || "待指定设备源"} ·{" "}
-              {session.manual_scope === "all"
-                ? "全部可见手册"
-                : session.manual_scope === "global"
-                  ? "全局手册"
-                  : "私有手册"}
-            </small>
-          </div>
-          <div className="icon-actions">
-            <button
-              title="诊断上下文"
-              aria-label="诊断上下文"
-              onClick={() => setContextOpen(!contextOpen)}
-            >
-              <SlidersHorizontal size={17} />
+          <div className="chat-heading">
+            <button className="sidebar-toggle" aria-label={sidebarOpen ? "折叠会话侧栏" : "展开会话侧栏"} onClick={onToggleSidebar}>
+              {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
             </button>
-            <button
-              title="重命名会话"
-              aria-label="重命名会话"
-              disabled={running || action.busy}
-              onClick={() => setRenaming(!renaming)}
-            >
-              <Pencil size={16} />
-            </button>
-            <button
-              title="重置会话"
-              aria-label="重置会话"
-              disabled={running || action.busy}
-              onClick={() => {
-                if (confirm("清空当前会话消息？已归档报告和 Trace 会保留。"))
-                  void action.run(async () => {
-                    await sessionsApi.reset(session.id);
-                    setSession(await sessionsApi.get(session.id));
-                    setCanContinue(false);
-                    onChanged();
-                  });
-              }}
-            >
-              <RotateCcw size={16} />
-            </button>
-            <button
-              title="归档会话"
-              aria-label="归档会话"
-              disabled={running || action.busy}
-              onClick={() => {
-                if (confirm("归档此会话？报告和运行记录会保留。"))
-                  void action.run(async () => {
-                    await sessionsApi.delete(session.id);
-                    onDeleted();
-                  });
-              }}
-            >
-              <Trash2 size={16} />
-            </button>
-            <button
-              aria-label={collapsed ? "展开证据面板" : "折叠证据面板"}
-              onClick={() => setCollapsed(!collapsed)}
-            >
-              {collapsed ? (
-                <PanelRightOpen size={18} />
-              ) : (
-                <PanelRightClose size={18} />
-              )}
-            </button>
-          </div>
-        </div>
-        {renaming && (
+        {renaming ? (
           <form
             className="rename-form"
             onSubmit={(e) => {
@@ -547,32 +492,35 @@ function ActiveConversation({
               保存
             </button>
           </form>
-        )}
-        {contextOpen &&
-          document.getElementById("session-context") &&
-          createPortal(
-            <div className="context-drawer">
-              <ErrorNotice error={sourcesError} />
-              <SessionContext
-                session={session}
-                sources={sources}
-                disabled={running || action.busy}
-                onChange={(changes) =>
+        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={() => setRenaming(true)}>{session.title}</button></h2>}
+          </div>
+          <div className="icon-actions">
+            <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
+              { label: "重命名会话", icon: <Pencil size={15} />, onSelect: () => setRenaming(true) },
+              { label: "重置会话", icon: <RotateCcw size={15} />, onSelect: () => {
+                if (confirm("清空当前会话消息？已归档报告和 Trace 会保留。"))
                   void action.run(async () => {
-                    const changed = await sessionsApi.update(
-                      session.id,
-                      changes,
-                    );
-                    setSession((s) => ({ ...s, ...changed }));
+                    await sessionsApi.reset(session.id);
+                    setSession(await sessionsApi.get(session.id));
+                    setCanContinue(false); setLivePrompt(""); setTurns({}); setTools([]);
                     onChanged();
-                  })
-                }
-              />
-            </div>,
-            document.getElementById("session-context")!,
-          )}
+                  });
+              } },
+              { type: "separator" },
+              { label: "归档会话", icon: <Trash2 size={15} />, danger: true, onSelect: () => {
+                if (confirm("归档此会话？报告和运行记录会保留。"))
+                  void action.run(async () => { await sessionsApi.delete(session.id); onDeleted(); });
+              } },
+            ]} />
+            <button className="inspector-toggle" aria-label={rightVisible ? "折叠证据面板" : "展开证据面板"}
+              aria-expanded={rightVisible} onClick={() => setInspectorVisible(!rightVisible)}>
+              {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+              {!rightVisible && (running || hasEvidence) && <span className="inspector-dot" aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
         <ErrorNotice error={action.error} />
-        <div className="chat-messages">
+        <div className="chat-messages"><div className="chat-reading">
           {!session.messages.length && !livePrompt && (
             <div className="chat-empty">
               <span className="assistant-symbol">
@@ -597,12 +545,6 @@ function ActiveConversation({
             .filter((m) => m.role !== "tool_result" && m.role !== "system")
             .map((message) => (
               <article className={`message ${message.role}`} key={message.id}>
-                <div className="message-label">
-                  {message.role === "user" ? "你" : "TuAgent"}
-                  <small>
-                    {message.role === "user" ? "工程师" : "诊断助手"}
-                  </small>
-                </div>
                 {message.content && <Markdown>{message.content}</Markdown>}
                 {message.tool_calls_json?.length ? (
                   <ToolCallTimeline
@@ -619,7 +561,6 @@ function ActiveConversation({
             ))}
           {livePrompt && (
             <article className="message user">
-              <div className="message-label">你</div>
               <Markdown>{livePrompt}</Markdown>
             </article>
           )}
@@ -632,9 +573,6 @@ function ActiveConversation({
             .sort((a, b) => a - b)
             .map((turn) => (
               <article className="message assistant" key={turn}>
-                <div className="message-label">
-                  TuAgent <small>Turn {turn}</small>
-                </div>
                 {turns[turn] && <Markdown>{turns[turn]}</Markdown>}
                 <ToolCallTimeline
                   tools={tools.filter((t) => t.turn === turn)}
@@ -671,7 +609,14 @@ function ActiveConversation({
             </button>
           )}
           <div ref={bottom} />
-        </div>
+        </div></div>
+        <div className="composer-region">
+          <ErrorNotice error={sourcesError} />
+          <SessionContext session={session} sources={sources} disabled={running || action.busy} inferred={evidence.inferredTelemetry}
+            onChange={(changes) => void action.run(async () => {
+              const changed = await sessionsApi.update(session.id, changes);
+              setSession((value) => ({ ...value, ...changed })); onChanged();
+            })} />
         <form className="composer" onSubmit={submit}>
           <textarea
             aria-label="诊断问题"
@@ -717,92 +662,10 @@ function ActiveConversation({
             )}
           </div>
         </form>
-        <p className="chat-footnote">
-          诊断结论基于当前证据，现场操作请遵循设备安全规程。
-        </p>
+        </div>
       </div>
-      {!collapsed && (
-        <aside className="evidence-column">
-          <div className="evidence-title">
-            <FileCheck2 size={18} />
-            <strong>证据与分析</strong>
-            <Badge>可追溯</Badge>
-          </div>
-          <div className="evidence-tabs" role="tablist" aria-label="证据与分析">
-            {[
-              ["evidence", "证据", FileCheck2],
-              ["telemetry", "波形", Waves],
-              ["pdf", "原文", BookOpen],
-              ["trace", "链路", ListTree],
-            ].map(([key, label, Icon]) => {
-              const TabIcon = Icon as typeof Waves;
-              return (
-                <button
-                  role="tab"
-                  aria-selected={tab === key}
-                  key={String(key)}
-                  className={tab === key ? "active" : ""}
-                  onClick={() => setTab(String(key))}
-                >
-                  <TabIcon size={16} />
-                  {String(label)}
-                </button>
-              );
-            })}
-          </div>
-          <div className="evidence-body" role="tabpanel">
-            {tab === "evidence" && (
-              <>
-                <div className="record-selector">
-                  <select
-                    aria-label="选择诊断记录"
-                    value={recordId}
-                    onChange={(e) => setRecordId(e.target.value)}
-                  >
-                    <option value="">选择诊断记录</option>
-                    {session.diagnosis_records.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.title}
-                      </option>
-                    ))}
-                    {liveRecord &&
-                      !session.diagnosis_records.some(
-                        (r) => r.id === liveRecord.id,
-                      ) && (
-                        <option value={liveRecord.id}>
-                          {liveRecord.title}
-                        </option>
-                      )}
-                  </select>
-                </div>
-                <ErrorNotice error={diagnosis.error} />
-                {diagnosis.loading && !record ? (
-                  <Loading />
-                ) : (
-                  <DiagnosisEvidencePanel
-                    diagnosis={record}
-                    onCitation={(document_number, edition, pdf_page) => {
-                      setCitation({ document_number, edition, pdf_page });
-                      setTab("pdf");
-                    }}
-                  />
-                )}
-              </>
-            )}
-            {tab === "telemetry" && (
-              <TelemetryChartPanel session={session} diagnosis={record} />
-            )}{" "}
-            {tab === "pdf" && <CitationPreview target={citation} />}{" "}
-            {tab === "trace" && (
-              <TraceWaterfallPanel
-                sessionId={session.id}
-                runId={running ? undefined : activeRun}
-                revision={revision}
-              />
-            )}
-          </div>
-        </aside>
-      )}
+
+      </ResizablePane>
     </div>
   );
 }

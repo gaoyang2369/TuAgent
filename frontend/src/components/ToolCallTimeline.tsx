@@ -1,3 +1,5 @@
+import { useId, useState } from "react";
+import { toolDisplayName } from "../lib/liveEvidence";
 import { CheckCircle2, CircleAlert, LoaderCircle, Wrench } from "lucide-react";
 import type { Message, ToolCall } from "../api/types";
 export interface ToolState extends ToolCall {
@@ -45,9 +47,21 @@ function pretty(value: string) {
   }
 }
 export default function ToolCallTimeline({ tools }: { tools: ToolState[] }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   if (!tools.length) return null;
+  const active = tools.some((tool) => tool.state === "running" || tool.state === "pending");
+  const completed = tools.filter((tool) => tool.state === "success" || tool.state === "error").length;
+  const duration = tools.reduce((total, tool) => total + (tool.duration_ms ?? 0), 0);
+  const hasDuration = tools.some((tool) => tool.duration_ms !== undefined);
   return (
     <div className="tool-timeline">
+      <button type="button" className="step-group-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span className={`step-dot ${active ? "running" : tools.some((tool) => tool.state === "error") ? "error" : "success"}`} />
+        {active ? `正在检查 · ${completed}/${tools.length} 步` : `已完成 ${tools.length} 步检查`}
+        {hasDuration && <span className="tabular-nums"> · {(duration / 1000).toFixed(1)}s</span>} <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+      </button>
+      <div id={id} className={`step-group-body ${open ? "is-open" : ""}`} inert={!open}><div>
       {tools.map((tool) => (
         <details
           className={`tool-card ${tool.state}`}
@@ -63,7 +77,7 @@ export default function ToolCallTimeline({ tools }: { tools: ToolState[] }) {
             ) : (
               <Wrench size={16} />
             )}
-            <span className="tool-name">{tool.name}</span>
+            <span className="tool-name"><strong>{toolDisplayName(tool.name)}</strong><code>{tool.name}</code></span>
             <small>T{tool.turn}</small>
             <span>
               {
@@ -91,6 +105,7 @@ export default function ToolCallTimeline({ tools }: { tools: ToolState[] }) {
           </div>
         </details>
       ))}
+      </div></div>
     </div>
   );
 }

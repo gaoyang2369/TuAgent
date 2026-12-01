@@ -94,12 +94,12 @@ function pdfFixture() {
     .join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(text);
 }
-async function fixtures(page: Page, admin = false) {
+async function fixtures(page: Page, admin = false, initial: SessionDetail = session) {
   const errors: string[] = [],
     requests: { path: string; method: string; body: unknown }[] = [],
     ranges: string[] = [];
   const user = { ...tokens.user, role: admin ? "admin" : "engineer" };
-  let current = structuredClone(session),
+  let current = structuredClone(initial),
     polls = 0,
     uploaded = false;
   page.on("pageerror", (error) => errors.push(error.message));
@@ -458,7 +458,7 @@ async function fixtures(page: Page, admin = false) {
       return send({ ...user, id: "other", ...req.postDataJSON() });
     return route.fulfill({ status: 204 });
   });
-  return { errors, requests, ranges, pollCount: () => polls };
+  return { errors, requests, ranges, pollCount: () => polls, setSession: (value: SessionDetail) => { current = value; } };
 }
 test("real FastAPI health is reachable through the built frontend proxy", async ({
   request,
@@ -549,6 +549,7 @@ test("workspace: context, history, evidence, chart, PDF Range, trace, export and
     path: ".smoke/workspace-desktop.png",
     fullPage: true,
   });
+  await page.getByRole("button", { name: "时间窗口", exact: true }).click();
   await page.getByRole("button", { name: "6 小时", exact: true }).click();
   await expect
     .poll(() =>
@@ -565,9 +566,10 @@ test("workspace: context, history, evidence, chart, PDF Range, trace, export and
     page.getByRole("img", { name: "遥测时序波形与故障触发线" }),
   ).toBeVisible();
   await expect(page.getByText("80.0%")).toBeVisible();
-  await page.getByRole("tab", { name: "链路" }).click();
+  await page.getByRole("tab", { name: "分析", exact: true }).click();
+  await page.locator(".trace-disclosure > summary").click();
   await expect(page.getByText("1,540", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "证据" }).click();
+  await page.getByRole("tab", { name: "分析", exact: true }).click();
   await page.getByRole("button", { name: "[A5E03379753 · P317]" }).click();
   await expect(page.locator('canvas[aria-label^="PDF 第"]')).toHaveAttribute(
     "width",
@@ -588,6 +590,137 @@ test("workspace: context, history, evidence, chart, PDF Range, trace, export and
     page.getByText("流式诊断已完成，母线电压需现场复核。", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "继续生成" })).toBeVisible();
+  expect(state.errors).toEqual([]);
+});
+
+const healthSnapshot = {
+  table_name: "sim_normal",
+  requested_range: { start_beijing: "2026-12-01 08:00:00", end_beijing: "2026-12-01 09:00:00" },
+  status_breakdown: { RUNNING: { duration_ratio: 0.8 }, STOPPED: { duration_ratio: 0.1 }, FAULT: { duration_ratio: 0.1 } },
+  fault_summary: { new_trigger_count: 1 }, alarm_summary: { new_trigger_count: 0 },
+  signal_stats: { dc_voltage: { latest: 540, min: 510, max: 850, unit: "V" },
+    speed_actual: { latest: 1450, min: 0, max: 1500, unit: "rpm" },
+    current_actual: { latest: 12.5, min: 0, max: 18, unit: "A" }, motor_temp: { latest: 42, min: 30, max: 43, unit: "°C" } },
+};
+const healthCall = { id: "health", name: "summarize_device_health",
+  arguments: '{"table_name":"sim_normal","start_ms":1796083200000,"end_ms":1796086800000}' };
+const liveSession: SessionDetail = { ...session, default_source: null, default_window_mode: "none", diagnosis_records: [],
+  title: "设备运行健康检查", messages: [
+    message({ id: 1, role: "user", content: "分析 sim_normal 的设备健康与故障线索。" }),
+    message({ id: 2, tool_calls_json: [healthCall, { id: "events", name: "find_code_events", arguments: '{"table_name":"sim_normal","code_field":"fault_code"}' },
+      { id: "manual", name: "lookup_drive_code", arguments: '{"code":"F30002"}' }] }),
+    message({ id: 3, role: "tool_result", tool_call_id: "health", details_json: healthSnapshot }),
+    message({ id: 4, role: "tool_result", tool_call_id: "events", details_json: { code_field: "fault_code", new_trigger_count: 1, event_count: 2,
+      latest_trigger: { code: "F30002", time_beijing: "2026-12-01 08:50:00" } } }),
+    message({ id: 5, role: "tool_result", tool_call_id: "manual", details_json: { hits: [
+      { code: "F30002", document_number: "A5E03379753", edition: "04/2018", pdf_page: 1, excerpt: "The DC link voltage is too high." },
+    ] } }),
+    message({ id: 6, content: "### 运行健康摘要\n运行时间占比 **80%**，确认一次 **F30002** 新触发。建议结合波形与手册原文复核。\n\n| fault_code | alarm_code | dc_voltage |\n| --- | --- | --- |\n| F30002 | — | 850 V |\n\n采样依据：`sim_normal/g120_sim_v1/point/1234567890`。" }),
+  ],
+};
+
+test("Stage 3 inspector projects health, events and manual hits; waveform inference and responsive layout", async ({ page }) => {
+  const state = await fixtures(page, false, liveSession);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await page.goto("/workspace?session=session-1");
+    await expect(page.getByRole("region", { name: "设备健康快照" })).toContainText("80.0%");
+    await expect(page.getByRole("region", { name: "事件检索快照" })).toContainText("确认新触发 1 次");
+    await expect(page.getByRole("region", { name: "手册命中快照" })).toContainText("F30002");
+    await expect(page.locator(".trace-disclosure")).not.toHaveAttribute("open");
+    expect((await page.locator(".chat-header").boundingBox())!.height).toBe(48);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator("select")).toHaveCount(0);
+    if (width === 1280) {
+      expect((await page.locator(".chat-column").boundingBox())!.width).toBeGreaterThanOrEqual(620);
+      const handle = page.getByRole("separator", { name: "调整分析面板宽度" });
+      const box = (await handle.boundingBox())!;
+      await page.mouse.move(box.x, box.y + 120);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 60, box.y + 120);
+      await page.mouse.up();
+      await expect.poll(() => page.evaluate(() => Number(localStorage.getItem("tuagent-inspector-width")))).toBe(480);
+      await handle.dblclick();
+      await expect.poll(() => page.evaluate(() => Number(localStorage.getItem("tuagent-inspector-width")))).toBe(420);
+      await expect.poll(async () => Math.round((await page.locator(".ui-split-right").boundingBox())!.width)).toBe(420);
+      await page.getByRole("textbox", { name: "诊断问题" }).focus();
+      await page.screenshot({ path: ".smoke/stage3-workspace-desktop.png", fullPage: true });
+      await page.getByRole("button", { name: "折叠证据面板" }).click();
+      await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
+      await expect.poll(async () => (await page.locator(".chat-column").boundingBox())!.width).toBeGreaterThanOrEqual(820);
+      await page.getByRole("button", { name: "展开证据面板" }).click();
+      await page.getByRole("button", { name: "展开会话侧栏" }).click();
+      expect((await page.getByRole("complementary", { name: "会话列表" }).boundingBox())!.width).toBe(240);
+      await page.getByRole("button", { name: "折叠会话侧栏" }).click();
+      await page.getByRole("button", { name: "更多操作" }).click();
+      await page.getByRole("menuitem", { name: "重命名会话" }).click();
+      await page.getByRole("textbox", { name: "会话标题" }).fill("健康检查记录");
+      await page.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "健康检查记录", exact: true })).toBeVisible();
+    } else {
+      await page.locator(".chat-header").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: ".smoke/stage3-workspace-mobile.png", fullPage: true });
+      await page.locator(".evidence-tabs").evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: ".smoke/stage3-analysis-mobile.png", fullPage: true });
+    }
+    await page.getByRole("button", { name: "查看波形" }).click();
+    await expect(page.getByText("已从对话自动识别 · sim_normal")).toBeVisible();
+    await expect(page.getByRole("img", { name: "遥测时序波形与故障触发线" })).toBeVisible();
+    if (width === 1280) await page.screenshot({ path: ".smoke/stage3-waveform-desktop.png", fullPage: true });
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await page.getByRole("button", { name: /信号选择/ }).click();
+    await page.getByRole("checkbox", { name: /实际转矩/ }).check();
+    await page.getByRole("checkbox", { name: /实际功率/ }).check();
+    await expect(page.getByRole("checkbox", { name: /逆变器温度/ })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /已选 6\/6/ })).toBeVisible();
+    await page.getByRole("tab", { name: "分析", exact: true }).click();
+    await page.getByRole("button", { name: "[A5E03379753 · P1]" }).click();
+    await expect(page.getByRole("tab", { name: "原文" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('canvas[aria-label^="PDF 第"]')).toHaveAttribute("width", /[1-9]\d+/);
+    await page.getByRole("combobox", { name: "PDF 缩放" }).click();
+    await page.getByRole("option", { name: "75%", exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(state.requests.some((request) => request.path === "/telemetry/sources/sim_normal/series")).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+test("Stage 3 blank session opens on run and ordinary SSE results remain useful without an archive", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const empty = { ...liveSession, messages: [], diagnosis_records: [] };
+  const state = await fixtures(page, false, empty);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/sessions/session-1/runs", async (route) => {
+    await gate;
+    state.setSession(liveSession);
+    const events = [
+      ["run_start", { session_id: "session-1" }],
+      ["assistant_tool_calls", { turn: 1, tool_calls: [healthCall] }],
+      ["tool_start", { turn: 1, tool_call_id: "health", tool_name: healthCall.name }],
+      ["tool_end", { turn: 1, tool_call_id: "health", duration_ms: 42, is_error: false, summary: JSON.stringify(healthSnapshot) }],
+      ["run_end", { status: "completed", can_continue: false }],
+    ];
+    await route.fulfill({ contentType: "text/event-stream", body: events.map(([event, data]) =>
+      `event: ${event}\ndata: ${JSON.stringify({ run_id: "run-1", ...(data as object) })}\n\n`).join("") });
+  });
+  await page.goto("/workspace?session=session-1");
+  await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
+  await page.getByRole("textbox", { name: "诊断问题" }).fill("分析 sim_normal 的健康情况");
+  await page.getByRole("button", { name: "开始诊断" }).click();
+  await expect(page.getByRole("tab", { name: "分析", exact: true })).toBeVisible();
+  await expect(page.getByText("正在等待工具调用…")).toBeVisible();
+  await page.getByRole("button", { name: "折叠证据面板" }).click();
+  release();
+  await expect(page.getByRole("button", { name: "开始诊断" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
+  await page.getByRole("button", { name: "展开证据面板" }).click();
+  await expect(page.getByRole("region", { name: "设备健康快照" })).toContainText("新故障 1");
+  await expect(page.getByRole("region", { name: "实时执行步骤" })).toContainText("设备运行健康统计");
+  await expect(page.getByText("等待诊断证据", { exact: true })).toHaveCount(0);
+  await page.locator(".trace-disclosure > summary").click();
+  await expect(page.getByText("1,540", { exact: true })).toBeVisible();
   expect(state.errors).toEqual([]);
 });
 test("manual upload, polling, task history and PDF preview", async ({
@@ -704,6 +837,10 @@ test("Stage 2 dialog Select remains interactive in the top layer and submits sco
   await page.goto("/manuals");
   await page.getByRole("button", { name: "上传 PDF 手册" }).click();
   const dialog = page.getByRole("dialog");
+  const modalBox = (await dialog.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(Math.abs(modalBox.x + modalBox.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(modalBox.y + modalBox.height / 2 - viewport.height / 2)).toBeLessThan(2);
   const scope = dialog.getByRole("combobox", { name: "作用域", exact: true });
   await scope.click();
   await expect(dialog.getByRole("listbox")).toBeVisible();
@@ -733,6 +870,7 @@ test("Stage 2 compact shell, filters and role control fit desktop and mobile", a
       await page.goto(`/${route}`);
       await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
       await expect(page.locator(".loading")).toHaveCount(0);
+      await expect(page.locator("select")).toHaveCount(0);
       expect((await page.locator(".compact-header").boundingBox())!.height).toBe(56);
       const rail = (await page.locator(".app-sidebar").boundingBox())!;
       expect(width > 700 ? rail.width : rail.height).toBe(width > 700 ? 56 : 52);

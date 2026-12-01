@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { Select } from "./primitives";
 import { sessionTraces, tracesApi } from "../api/traces";
 import { Badge, Empty, ErrorNotice, Loading, dateTime, useAsync } from "./ui";
 export default function TraceWaterfallPanel({
@@ -35,18 +36,10 @@ export default function TraceWaterfallPanel({
   return (
     <div className="panel-content">
       <h3>运行链路</h3>
-      <select
-        aria-label="历史运行 Trace"
-        value={id || ""}
-        onChange={(e) => setSelected(e.target.value)}
-      >
-        <option value="">选择运行记录</option>
-        {list.data?.map((t) => (
-          <option key={t.run_id} value={t.run_id}>
-            {dateTime(t.started_at)} · {t.status}
-          </option>
-        ))}
-      </select>
+      <Select size="sm" aria-label="历史运行 Trace" value={id || ""} onChange={setSelected}
+        placeholder="选择运行记录" options={(list.data || []).map((trace) => ({
+          value: trace.run_id, label: `${dateTime(trace.started_at)} · ${trace.status}`,
+        }))} />
       <ErrorNotice error={list.error || result.error} />
       {result.loading && <Loading />}
       {trace ? (

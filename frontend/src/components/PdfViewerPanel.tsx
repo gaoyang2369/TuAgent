@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Select } from "./primitives";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -137,17 +138,8 @@ export default function PdfViewerPanel({
         >
           下一页
         </button>
-        <select
-          aria-label="PDF 缩放"
-          value={scale}
-          onChange={(e) => setScale(Number(e.target.value))}
-        >
-          {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
-            <option key={s} value={s}>
-              {s * 100}%
-            </option>
-          ))}
-        </select>
+        <Select size="sm" aria-label="PDF 缩放" value={String(scale)} onChange={(value) => setScale(Number(value))}
+          options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => ({ value: String(value), label: `${value * 100}%` }))} />
       </div>
       <ErrorNotice error={error} />
       {error ? (

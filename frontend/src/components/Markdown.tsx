@@ -1,11 +1,14 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
+import { EvidenceReference, isEvidenceReference, ProseTable } from "./primitives";
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[]; data?: { hProperties: Record<string, boolean> } };
 function remarkFaultCodes() {
   return (tree: MarkdownNode) => {
     const walk = (node: MarkdownNode) => {
-      if (!node.children || node.type === "strong") return;
+      if (node.type === "inlineCode" && node.value && isEvidenceReference(node.value)) node.data = { hProperties: { "data-evidence-reference": true } };
+      if (!node.children) return;
       node.children = node.children.flatMap((child) => {
+        if (node.type === "strong" && child.type === "text") return [child];
         if (child.type !== "text" || !child.value) {
           walk(child);
           return [child];
@@ -45,7 +48,9 @@ export default function Markdown({ children }: { children: string }) {
               {children}
             </a>
           ),
-          code: ({ children, ...props }) => <code {...props}>{children}</code>,
+          table: ({ children }) => <ProseTable>{children}</ProseTable>,
+          code: ({ children, node, ...props }) => node?.properties["data-evidence-reference"] && typeof children === "string"
+            ? <EvidenceReference value={children} /> : <code {...props}>{children}</code>,
         }}
       >
         {children}

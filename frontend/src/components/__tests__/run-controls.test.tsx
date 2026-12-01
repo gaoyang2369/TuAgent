@@ -9,9 +9,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WorkspacePage from "../../pages/WorkspacePage";
 import { sessionsApi } from "../../api/sessions";
+import { diagnosesApi } from "../../api/diagnoses";
 import { telemetryApi } from "../../api/telemetry";
 import { streamRun } from "../../api/sse";
 import type { SessionDetail } from "../../api/types";
+import type { RunEvent } from "../../api/sse";
+import { diagnosis, message } from "../../test/fixtures";
 vi.mock("../../api/sse", () => ({ streamRun: vi.fn() }));
 vi.mock("../TelemetryChartPanel", () => ({ default: () => null }));
 vi.mock("../CitationPreview", () => ({ default: () => null }));
@@ -58,6 +61,45 @@ async function send() {
   fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
 }
 describe("run controls", () => {
+  it("starts empty with the inspector closed, respects manual collapse, then opens for a new archive", async () => {
+    let emit!: (event: RunEvent) => void;
+    let settle!: () => void;
+    vi.spyOn(diagnosesApi, "get").mockResolvedValue(diagnosis);
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => {
+      emit = callback;
+      await new Promise<void>((resolve) => { settle = resolve; });
+    });
+    render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "展开证据面板" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "诊断问题" }), { target: { value: "健康情况" } });
+    fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
+    expect(await screen.findByRole("tab", { name: "分析" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "折叠证据面板" }));
+    act(() => emit({ event: "assistant_tool_calls", data: { run_id: "r", turn: 1, tool_calls: [
+      { id: "h", name: "summarize_device_health", arguments: '{"table_name":"sim_normal"}' },
+    ] } }));
+    expect(screen.getByRole("button", { name: "展开证据面板" })).toHaveAttribute("aria-expanded", "false");
+    act(() => emit({ event: "diagnosis_record", data: { run_id: "r", record_id: diagnosis.id, record: diagnosis.record_json } }));
+    expect(screen.getByRole("button", { name: "折叠证据面板" })).toHaveAttribute("aria-expanded", "true");
+    await act(async () => {
+      emit({ event: "run_end", data: { run_id: "r", status: "completed", can_continue: false,
+        error_code: null, duration_ms: 30, usage: null } });
+      settle();
+    });
+  });
+  it("opens history automatically and resets a manual view preference when switching sessions", async () => {
+    const history = { ...session, id: "history", title: "历史会话", messages: [message({ content: "已检查设备" })] };
+    vi.mocked(sessionsApi.list).mockResolvedValue({ items: [session, history], page: 1, page_size: 20, total: 2 });
+    vi.mocked(sessionsApi.get).mockImplementation(async (id) => id === "history" ? history : session);
+    render(<MemoryRouter initialEntries={["/workspace?session=history"]}><WorkspacePage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "折叠证据面板" }));
+    fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+    fireEvent.click(screen.getByRole("button", { name: /测试会话 0 条消息/ }));
+    expect(await screen.findByRole("button", { name: "展开证据面板" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+    fireEvent.click(screen.getByRole("button", { name: /历史会话 0 条消息/ }));
+    expect(await screen.findByRole("button", { name: "折叠证据面板" })).toBeInTheDocument();
+  });
   it("calls abort with the SSE run id, waits for settlement, and continues only when allowed", async () => {
     let settle!: () => void;
     vi.mocked(streamRun)

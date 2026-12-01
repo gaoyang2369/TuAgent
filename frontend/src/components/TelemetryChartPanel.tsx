@@ -5,6 +5,7 @@ import { telemetryApi } from "../api/telemetry";
 import type { Session, TimeWindow, DiagnosisDetail } from "../api/types";
 import { Badge, Empty, ErrorNotice, Loading, useAsync } from "./ui";
 import Chart from "./Chart";
+import { Popover } from "./primitives";
 export function recordWindow(value: string): TimeWindow | null {
   const times = value.match(
     /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:\+08:00|Z)?/g,
@@ -52,16 +53,19 @@ const numericSignals = new Set([
 export default function TelemetryChartPanel({
   session,
   diagnosis,
+  inferred,
 }: {
   session: Session;
   diagnosis?: DiagnosisDetail;
+  inferred?: { tableName: string; window: TimeWindow } | null;
 }) {
-  const table = diagnosis?.table_name || session.default_source;
+  const table = diagnosis?.table_name || session.default_source || inferred?.tableName;
+  const automatic = !diagnosis?.table_name && !session.default_source && !!inferred;
   const window = useMemo(
     () =>
       (diagnosis && recordWindow(diagnosis.requested_range_beijing)) ||
-      sessionWindow(session),
-    [diagnosis, session],
+      (session.default_source || diagnosis?.table_name ? sessionWindow(session) : inferred?.window ?? null),
+    [diagnosis, session, inferred],
   );
   if (!table || !window)
     return (
@@ -73,6 +77,7 @@ export default function TelemetryChartPanel({
     <TelemetryData
       key={table}
       table={table}
+      automatic={automatic}
       window={window}
       fallback={!!diagnosis && !recordWindow(diagnosis.requested_range_beijing)}
     />
@@ -82,10 +87,12 @@ function TelemetryData({
   table,
   window,
   fallback,
+  automatic,
 }: {
   table: string;
   window: TimeWindow;
   fallback: boolean;
+  automatic: boolean;
 }) {
   const metadata = useAsync(
     useCallback(() => telemetryApi.metadata(table), [table]),
@@ -129,7 +136,10 @@ function TelemetryData({
       xAxis: series.fields.map((_, i) => ({
         type: "time" as const,
         gridIndex: i,
+        splitNumber: 3,
         axisLabel: {
+          hideOverlap: true,
+          fontSize: 10,
           formatter: (value: number) =>
             new Date(value).toLocaleTimeString("zh-CN", {
               timeZone: "Asia/Shanghai",
@@ -186,11 +196,12 @@ function TelemetryData({
           刷新
         </button>
       </div>
-      <p className="muted mono">{table}</p>
+      {automatic ? <Badge>已从对话自动识别 · {table}</Badge> : <p className="muted mono">{table}</p>}
       {fallback && (
         <p className="notice">归档窗口无法解析，当前图表使用会话时间窗。</p>
       )}
       <ErrorNotice error={metadata.error} />
+      <Popover className="signal-popover" trigger={(props) => <button {...props} className="signal-trigger">信号选择 (已选 {fields.length}/6) ▾</button>}>
       <fieldset className="signal-picker">
         <legend>信号选择（1–6 项）</legend>
         {metadata.data?.fields
@@ -220,6 +231,7 @@ function TelemetryData({
             </label>
           ))}
       </fieldset>
+      </Popover>
       <ErrorNotice error={result.error} />
       {result.loading && <Loading />}
       {result.data && (
