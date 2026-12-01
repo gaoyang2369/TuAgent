@@ -6,8 +6,8 @@
 flowchart TB
     subgraph Client["前端工作台 (React + TypeScript + Vite)"]
         UI_Auth["登录 / 权限路由守卫"]
-        UI_Chat["三栏诊断工作台\n会话流 / Tool 卡片 / 中止按钮"]
-        UI_Evidence["右侧证据面板\nDiagnosisRecord 卡 / ECharts 波形 / PDF 页码 / Trace"]
+        UI_Chat["诊断工作台\n最终回答 / 正文 ECharts 交互报告 / 中止按钮"]
+        UI_Evidence["分析规划面板自动显隐\n按需 PDF 溯源 / 诊断归档"]
         UI_Manual["PDF 手册管理页\n拖拽上传 / 异步建库进度"]
     end
 
@@ -17,14 +17,14 @@ flowchart TB
         API_Auth["Auth & RBAC\nJWT Access/Refresh"]
         API_Chat["Session & Run API\nSSE Bridge + ActiveRunRegistry"]
         API_Tel["Telemetry直连 API\n波形降采样 / 健康概览"]
-        API_Diag["Diagnosis & Trace API\n工单归档 / Markdown导出"]
+        API_Diag["Diagnosis & Trace API\n工单归档 / Markdown导出 / Trace 服务端会话过滤"]
         API_Manual["Manual API\nPDF上传 / 鉴权预览 / 异步Job"]
         Worker["Async Manual Pipeline\n解析 -> SQLite索引 -> 向量化"]
     end
 
     subgraph Core["核心引擎 SDK (src/tuagent/) — 零 Web 耦合"]
         Agent["Agent + _RunLoop\nRunEvent 流 / abort() / continue_run()"]
-        Tools["9 只读与核验工具 + 4 Skills"]
+        Tools["10 工具：规划 / 只读取证 / 核验 + 4 Skills"]
         ManualSDK["tuagent.manual\nimporter / index / vectors"]
         TelSDK["tuagent.telemetry\n只读遥测查询"]
     end
@@ -54,6 +54,8 @@ flowchart TB
 
 ---
 
+工作台主对话展示最终回答与正文 ECharts 交互报告；规划面板随工具运行展开、结束后收起，用户可手动查看。PDF 原文由引用按需打开。Trace 保留在服务端，`session_id` 在 Service 层用户隔离查询上过滤，列表、计数与 Token 汇总共用范围；旧前端 Trace 瀑布图已移除。
+
 ## 2. SSE 流式运行与中止时序
 
 ```mermaid
@@ -71,7 +73,7 @@ sequenceDiagram
 
     par 后台执行 Agent.run
         AG->>API: on_event(RunEvent) -> asyncio.Queue.put_nowait()
-        API-->>FE: event: turn_start / tool_start / tool_end / text_delta
+        API-->>FE: event: turn_start / tool_start / tool_end / plan_update / text_delta
     and 用户点击“停止生成”（可选）
         FE->>API: POST /api/runs/{run_id}/abort
         API->>Reg: 校验 user_id 后调用 agent.abort()
@@ -130,23 +132,25 @@ backend/
 frontend/
 ├── package.json
 ├── vite.config.ts
-├── tailwind.config.ts
+├── playwright.config.ts
 ├── src/
-│   ├── main.tsx
-│   ├── app/                    # 路由、全局 Provider、AuthGuard
+│   ├── main.tsx                # 入口、路由与全局错误边界
 │   ├── api/                    # HTTP 客户端（自动带 JWT & 刷新）、SSE 流式解析器、类型定义
-│   ├── stores/                 # 状态管理（Zustand：authStore, workspaceStore）
+│   ├── store/                  # Zustand 身份状态
+│   ├── lib/                    # 规划投影、设备显示名、受控图表声明与剪贴板
 │   ├── components/
-│   │   ├── layout/             # 顶部栏、侧边导航、三栏容器
-│   │   ├── chat/               # 消息气泡、Markdown 渲染、ToolCallCard、输入框与中止按钮
-│   │   ├── evidence/           # DiagnosisRecordCard、TelemetryChart(ECharts)、PdfPreviewModal、TraceWaterfall
-│   │   └── manuals/            # PDF 上传弹窗、建库任务状态徽章
+│   │   ├── AppLayout.tsx       # 导航、权限路由守卫
+│   │   ├── ThinkingPlanPanel.tsx # 自动显隐分析规划与工具过程
+│   │   ├── Markdown.tsx        # 正文、引用与 chart 围栏
+│   │   ├── ReportChart.tsx     # 受控 ECharts 交互报告
+│   │   ├── CitationPreview.tsx # 按需手册引用 / PDF 预览
+│   │   └── primitives/        # 弹层、选择器、可调整面板与表格
 │   └── pages/
 │       ├── LoginPage.tsx
-│       ├── WorkspacePage.tsx   # 核心三栏诊断工作台
+│       ├── WorkspacePage.tsx   # 会话、正文报告与分析规划
 │       ├── ManualsPage.tsx     # PDF 知识库管理页
 │       ├── ReportsPage.tsx     # 历史诊断报告库页
-│       └── AdminPage.tsx       # 管理员概览（用户管理、全局 Trace/Token 统计）
+│       └── AdminPage.tsx       # 管理员概览（用户管理、全局用量统计）
 ```
 
 ---

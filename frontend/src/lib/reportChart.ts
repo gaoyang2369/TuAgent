@@ -47,7 +47,10 @@ export function parseReportChart(raw: string): ReportChartSpec | null {
     if (!v.items.every((item) => object(item) && keys(item, ["name", "value", "unit", "color"]) &&
       label(item.name) && number(item.value) && item.value >= 0 && optional(item.unit, label) && optional(item.color, color))) return null;
     const items = v.items as NonNullable<ReportChartSpec["items"]>;
-    if (new Set(items.map((item) => item.name)).size !== items.length || new Set(items.map((item) => item.unit ?? "")).size > 1) return null;
+    const units = new Set(items.map((item) => item.unit).filter((unit) => unit !== undefined));
+    if (new Set(items.map((item) => item.name)).size !== items.length || units.size > 1) return null;
+    const unit = [...units][0];
+    if (unit) items.forEach((item) => { item.unit ??= unit; });
   } else if (v.type === "bar" || v.type === "line") {
     if (!keys(v, ["type", "title", "subtitle", "xAxis", "yAxes", "series", "markLines"]) ||
       !array(v.xAxis, 512) || !v.xAxis.every(label) || !array(v.series, 8)) return null;
@@ -127,11 +130,12 @@ export function reportChartOption(spec: ReportChartSpec, sources: Source[] = [])
     yAxis: axes.map((axis, index) => {
       const values = inputs.filter((s) => (s.yAxisIndex ?? 0) === index).flatMap((s) => s.data).filter((v): v is number => v !== null);
       const marks = spec.markLines?.filter((m) => (m.yAxisIndex ?? 0) === index).map((m) => m.yAxis) ?? [];
-      const min = Math.min(...values, ...marks), max = Math.max(...values, ...marks);
+      const bounds = [...values, ...marks, ...(spec.type === "bar" || !values.length ? [0] : [])];
+      const min = Math.min(...bounds), max = Math.max(...bounds);
       const padding = Math.max(1, max - min) * 0.05;
       return { type: "value", name: text(axis.name ?? inputs.find((s) => (s.yAxisIndex ?? 0) === index)?.unit ?? ""),
         scale: spec.type === "line" && axis.min === undefined,
-        min: axis.min ?? (marks.length && Math.min(...marks) < Math.min(...values) ? min - padding : undefined),
+        min: axis.min ?? (marks.length && Math.min(...marks) < Math.min(...values, ...(spec.type === "bar" || !values.length ? [0] : [])) ? min - padding : undefined),
         max: axis.max ?? (marks.length ? Math.max(max, axis.min ?? max) + padding : undefined),
         splitLine: { show: index === 0, lineStyle: { color: "#e2e8f0", type: "dashed" } } };
     }),

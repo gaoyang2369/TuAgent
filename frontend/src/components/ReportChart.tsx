@@ -15,7 +15,7 @@ export default function ReportChart({ raw, streaming = false, fenceClosed = true
   </div>;
   if (!spec || !option) return <p className="report-chart-fallback" role="status">图表数据格式不完整或不受支持，请参阅正文数据。</p>;
   if (spec.type === "donut" && spec.items!.every((item) => item.value === 0)) return <figure className="report-chart">
-    <figcaption><strong>{displayDeviceText(spec.title, sources)}</strong></figcaption>
+    <figcaption><strong>{displayDeviceText(spec.title, sources)}</strong>{spec.subtitle && <small>{displayDeviceText(spec.subtitle, sources)}</small>}</figcaption>
     <p className="report-chart-empty" role="status">本时段暂无可绘制的状态时长或占比。</p>
   </figure>;
   return <figure className="report-chart">

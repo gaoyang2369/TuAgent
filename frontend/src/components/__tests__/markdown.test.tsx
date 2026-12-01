@@ -23,7 +23,7 @@ it("highlights fault codes without altering code blocks or enabling raw HTML", (
 
 it.each(["> ", "  "])("recognizes closed indented/quoted fences with info strings (%s)", (prefix) => {
   const raw = '{"type":"donut","title":"状态","items":[{"name":"运行","value":1}]}';
-  render(<Markdown isStreaming>{["```chart title=状态", raw, "```"].map((line) => prefix + line).join("\n")}</Markdown>);
+  render(<Markdown isStreaming>{["``` chart title=状态", raw, "```"].map((line) => prefix + line).join("\n")}</Markdown>);
   expect(screen.getByRole("img", { name: "状态" })).toBeInTheDocument();
 });
 it.each(["p", "P", "p.", "P."])("opens case-insensitive dotted page citations (%s)", (marker) => {

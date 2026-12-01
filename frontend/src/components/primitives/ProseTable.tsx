@@ -1,4 +1,5 @@
 import { displayDeviceText } from "../../lib/devices";
+import { copyText } from "../../lib/clipboard";
 import { useEffect, useRef, useState } from "react";
 import type { TableHTMLAttributes } from "react";
 import type { Source } from "../../api/types";
@@ -22,7 +23,7 @@ export function EvidenceReference({ value, sources = [] }: EvidenceReferenceProp
   return <span className="ui-reference-wrap"><button type="button" className="ui-reference"
     title={displayDeviceText(value, sources)} aria-label={`复制引用 ${displayDeviceText(value, sources)}`} onClick={async () => {
       clearTimeout(timer.current);
-      try { await navigator.clipboard.writeText(value); setStatus("已复制"); timer.current = setTimeout(() => setStatus(""), 1500); }
+      try { await copyText(value); setStatus("已复制"); timer.current = setTimeout(() => setStatus(""), 1500); }
       catch { setStatus("复制失败，请从完整预览中复制"); }
     }}>{displayDeviceText(parts[0], sources)}/{parts[2]}/…/{parts.at(-1)}</button><span className="reference-feedback" role="status">{status}</span></span>;
 }

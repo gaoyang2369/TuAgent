@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveManual, resolveManuals, manualsApi } from "../manuals";
-import { sessionTraces, tracesApi } from "../traces";
-import type { Manual, Trace } from "../types";
+import { resolveManuals, manualsApi } from "../manuals";
+import type { Manual } from "../types";
 afterEach(() => vi.restoreAllMocks());
 describe("cross-page resource resolution", () => {
   it("collects ready editions across pages and excludes nonready alternatives", async () => {
@@ -31,36 +30,29 @@ describe("cross-page resource resolution", () => {
         page_size: 100,
         total: 101,
       });
-    expect(await resolveManual("A5E03379753", "04/2018")).toEqual(matching);
+    expect(await resolveManuals("A5E03379753", "04/2018")).toEqual([matching]);
     expect(lookup).toHaveBeenLastCalledWith({
       q: "A5E03379753",
       page: 2,
       page_size: 100,
     });
   });
-  it("returns null for a local baseline without an online original", async () => {
+  it("returns no matches for a local baseline without an online original", async () => {
     vi.spyOn(manualsApi, "list").mockResolvedValue({
       items: [],
       total: 0,
       page: 1,
       page_size: 100,
     });
-    expect(await resolveManual("BASELINE", "2018")).toBeNull();
-  });
-  it("loads only the requested server-filtered session page without scanning global history", async () => {
-    const result = { items: [{ run_id: "old", session_id: "wanted" } as Trace], page: 2,
-      page_size: 100, total: 201, usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 } };
-    const lookup = vi.spyOn(tracesApi, "list").mockResolvedValue(result);
-    expect(await sessionTraces("wanted", 2)).toEqual(result);
-    expect(lookup).toHaveBeenCalledExactlyOnceWith(2, "wanted");
+    expect(await resolveManuals("BASELINE", "2018")).toEqual([]);
   });
 });
 
-it("resolves an editionless citation only when the visible original is unambiguous", async () => {
+it("returns all visible editions for the citation chooser", async () => {
   const manual = { id: "m1", document_number: "DOC", edition: "2026" } as Manual;
   const list = vi.spyOn(manualsApi, "list").mockResolvedValue({ items: [manual], page: 1, page_size: 100, total: 1 });
-  expect(await resolveManual("DOC", "")).toEqual(manual);
+  expect(await resolveManuals("DOC", "")).toEqual([manual]);
   list.mockResolvedValue({ items: [manual, { ...manual, id: "m2", edition: "2025" }], page: 1, page_size: 100, total: 2 });
-  await expect(resolveManual("DOC", "")).rejects.toThrow("多个可见版次");
-  expect(await resolveManual("DOC", "2026")).toEqual(manual);
+  expect((await resolveManuals("DOC", "")).map((item) => item.id)).toEqual(["m1", "m2"]);
+  expect(await resolveManuals("DOC", "2026")).toEqual([manual]);
 });

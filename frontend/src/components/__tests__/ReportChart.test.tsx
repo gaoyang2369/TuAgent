@@ -43,9 +43,41 @@ describe("controlled report schema", () => {
     expect((low.yAxis as { min: number }[])[0].min).toBeLessThan(500);
   });
   it("renders a friendly empty state for an all-zero donut", () => {
-    render(<ReportChart raw={JSON.stringify({ ...donut, items: [{ name: "运行", value: 0 }] })} />);
+    render(<ReportChart raw={JSON.stringify({ ...donut, subtitle: "最近一小时", items: [{ name: "运行", value: 0 }] })} />);
+    expect(screen.getByText("最近一小时")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("本时段暂无可绘制");
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+  it("inherits the donut group unit for omitted items and preserves exact tooltip values", () => {
+    const parsed = parseReportChart(JSON.stringify({ ...donut, items: [
+      { name: "运行", value: 12.5, unit: "h" }, { name: "停机", value: 0.25 },
+    ] }))!;
+    expect(parsed.items!.map((item) => item.unit)).toEqual(["h", "h"]);
+    const tooltip = reportChartOption(parsed).tooltip as { formatter: (p: { dataIndex: number }) => string };
+    expect(tooltip.formatter({ dataIndex: 1 })).toContain("0.25 h");
+  });
+  it.each([
+    { values: [10, 20], mark: 5, lower: undefined },
+    { values: [10, 20], mark: -5, lower: -5 },
+    { values: [-10, -2], mark: -5, lower: undefined },
+    { values: [-10, -2], mark: -20, lower: -20 },
+    { values: [null, null], mark: 5, lower: undefined },
+    { values: [null, null], mark: -5, lower: -5 },
+  ])("preserves the automatic bar zero baseline for $values / $mark", ({ values, mark, lower }) => {
+    const option = reportChartOption({ ...bar, series: [{ name: "事件", data: values }], markLines: [{ yAxis: mark }] });
+    const axis = (option.yAxis as { min?: number; max?: number }[])[0];
+    if (lower === undefined) expect(axis.min).toBeUndefined();
+    else expect(axis.min).toBeLessThan(lower);
+    expect(Number.isFinite(axis.max)).toBe(true);
+    expect(axis.max).toBeGreaterThanOrEqual(0);
+  });
+  it.each(["bar", "line"] as const)("handles all-null %s data without infinite bounds", (type) => {
+    for (const markLines of [undefined, [{ yAxis: 0 }], [{ yAxis: -5 }]]) {
+      const option = reportChartOption({ type, title: "空序列", xAxis: ["t"], series: [{ name: "空值", data: [null] }], markLines });
+      const axis = (option.yAxis as { min?: number; max?: number }[])[0];
+      for (const bound of [axis.min, axis.max]) expect(bound === undefined || Number.isFinite(bound)).toBe(true);
+      if (axis.min !== undefined && axis.max !== undefined) expect(axis.min).toBeLessThan(axis.max);
+    }
   });
   it.each([donut, bar, line])("parses and renders $type without altering data", (spec) => {
     expect(parseReportChart(JSON.stringify(spec))).toEqual(spec);

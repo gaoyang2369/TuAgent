@@ -1,12 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AppNavigation, AuthGuard } from "../AppLayout";
-import ToolCallTimeline, { historyTools } from "../ToolCallTimeline";
-import { message, tokens } from "../../test/fixtures";
+import { tokens } from "../../test/fixtures";
 import { useAuth } from "../../store/auth";
 beforeEach(() => useAuth.getState().setTokens(tokens));
-describe("permissions and history reconstruction", () => {
+describe("permissions", () => {
   it("hides the administrator navigation for engineers", () => {
     render(
       <MemoryRouter>
@@ -41,47 +40,5 @@ describe("permissions and history reconstruction", () => {
       </MemoryRouter>,
     );
     expect(screen.getByText("请登录")).toBeInTheDocument();
-  });
-  it("pairs parallel calls with their receipts within the same run, preserves failures and raw arguments", () => {
-    const tools = historyTools([
-      message({
-        tool_calls_json: [
-          {
-            id: "call-1",
-            name: "find_code_events",
-            arguments: '{"code":"F30002"}',
-          },
-          { id: "call-2", name: "search_manual", arguments: "{}" },
-        ],
-      }),
-      message({
-        id: 2,
-        role: "tool_result",
-        tool_call_id: "call-2",
-        content: "手册未匹配",
-        is_error: true,
-        error_code: "NOT_FOUND",
-      }),
-      message({
-        id: 3,
-        role: "tool_result",
-        tool_call_id: "call-1",
-        content: "确认一次新触发",
-      }),
-      message({
-        id: 4,
-        run_id: "other-run",
-        role: "tool_result",
-        tool_call_id: "call-1",
-        content: "不应匹配",
-        is_error: true,
-      }),
-    ]);
-    expect(tools.map((t) => t.state)).toEqual(["success", "error"]);
-    render(<ToolCallTimeline tools={tools} />);
-    fireEvent.click(screen.getByText("find_code_events"));
-    expect(screen.getByText("确认一次新触发")).toBeInTheDocument();
-    expect(screen.getByText("NOT_FOUND")).toBeInTheDocument();
-    expect(screen.queryByText("不应匹配")).not.toBeInTheDocument();
   });
 });

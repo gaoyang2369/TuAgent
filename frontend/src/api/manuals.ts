@@ -43,8 +43,3 @@ export async function resolveManuals(document_number: string, edition: string) {
     page++;
   }
 }
-export async function resolveManual(document_number: string, edition: string) {
-  const matches = await resolveManuals(document_number, edition);
-  if (matches.length > 1 && !edition) throw new Error("此文档有多个可见版次，请选择引用版次后预览。");
-  return matches[0] ?? null;
-}

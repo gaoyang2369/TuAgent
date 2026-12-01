@@ -16,9 +16,7 @@ import type { SessionDetail } from "../../api/types";
 import type { RunEvent } from "../../api/sse";
 import { diagnosis, message } from "../../test/fixtures";
 vi.mock("../../api/sse", () => ({ streamRun: vi.fn() }));
-vi.mock("../TelemetryChartPanel", () => ({ default: () => null }));
 vi.mock("../CitationPreview", () => ({ default: () => null }));
-vi.mock("../TraceWaterfallPanel", () => ({ default: () => null }));
 const session: SessionDetail = {
   id: "s",
   title: "测试会话",

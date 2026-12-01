@@ -6,19 +6,19 @@
 
 ![TuAgent 真实链路工作台](docs/assets/live-workbench.png)
 
-截图来自真实 FastAPI、MySQL 模拟遥测和模型服务，使用临时演示账号及明确标注的合成验收手册；不代表厂家认证诊断或真实生产设备测试。账号与测试文件在验收后已清理。
+截图为 Phase 5 历史界面，当前 v3.1 工作台已改为规划面板与正文交互报告。截图来自真实 FastAPI、MySQL 模拟遥测和模型服务，使用临时演示账号及明确标注的合成验收手册；不代表厂家认证诊断或真实生产设备测试。账号与测试文件在验收后已清理。
 
 ## 平台能力
 
 | 能力 | 实现与价值 |
 |---|---|
-| SDK / 平台解耦 | `src/tuagent/` 提供 Pi Agent 异步循环、9 个只读/核验工具、4 个渐进式 Skills 与 Harness；核心不反向依赖 Web |
+| SDK / 平台解耦 | `src/tuagent/` 提供 Pi Agent 异步循环、10 个工具（含内存规划、只读取证与证据核验）、4 个渐进式 Skills 与 Harness；核心不反向依赖 Web |
 | 双数据源隔离 | `dcma` 只读遥测与独立 MySQL 业务库分离；用户、会话、消息、诊断、Trace 与手册元数据落业务库 |
-| 可取消的流式诊断 | Bearer 鉴权的 fetch SSE、并发工具卡、会话互斥、abort/continue；结算并事务落库后发送终态 |
+| 可取消的流式诊断 | Bearer 鉴权的 fetch SSE、自动显隐分析规划面板、会话互斥、abort/continue；结算并事务落库后发送终态 |
 | JWT + RBAC | Access/Refresh 轮换、原子防重放、前端单飞刷新；Service 层归属校验与统一 404 防止 IDOR |
 | PDF 异步知识库 | 私有/全局隔离、上传限额与去重、进度轮询、可选向量化、阶段发布与鉴权 Range 预览 |
-| 结论—波形—原文溯源 | 结构化报告关联遥测行、故障点、文档版次/哈希与 PDF 页码；提交前核验工具回执 |
-| 工程可观测性 | 每轮及并行工具的 Trace 瀑布图、耗时和 Token；报告检索与 Markdown 导出，管理员七日统计 |
+| 正文交互报告与溯源 | Markdown 内嵌 ECharts 环图/柱图/单轴或双轴趋势图；引用按需打开 PDF，结构化归档提交前核验工具回执 |
+| 工程可观测性 | 服务端保存每轮及并行工具 Trace、耗时和 Token；按用户与 session_id 过滤、分页及同范围汇总；报告检索与 Markdown 导出，管理员七日统计 |
 
 ## 全栈架构
 
@@ -180,6 +180,7 @@ asyncio.run(main())
 ```powershell
 python -m unittest discover -s tests
 ruff check .
+backend/.venv/Scripts/python.exe deploy/validate_config.py
 backend/.venv/Scripts/python.exe -m pytest backend/tests -v
 backend/.venv/Scripts/ruff.exe check backend
 Set-Location frontend
@@ -187,9 +188,10 @@ npm run typecheck
 npm run lint
 npm run test
 npm run build
+npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 
-本次验收覆盖核心 125 项、后端 44 项、前端 23 项测试。真实链路已验证注册登录、模拟遥测、PDF 建库与 206 Range、模型 SSE、工具卡、Trace 及诊断归档，结束后清理临时账号/文件/进程。完整结果、限制和复现方法见 [Phase 5 终期验收](docs/evidence/phase-5-final-acceptance.md)。
+当前 v3.1 工作台将工具过程放入规划面板，开始分析自动展开、结束后收起，支持手动查看历史过程；主对话保留最终回答及交互图表。终期修复与回归结果见 [v3.1 收尾验收](docs/evidence/product-v3-1-final-cleanup-verification.md)。此前真实模型、PDF 和归档链路的历史验证见 [Phase 5 终期验收](docs/evidence/phase-5-final-acceptance.md)；本轮仅执行离线测试和模拟 E2E。
 
 复现本轮 Lint 基线时，全仓 Ruff 使用 0.15.21，后端 Ruff 使用 0.17.6；较新 Ruff 对既有 SDK 的风格检查存在差异，具体环境见验收报告。
 
@@ -206,7 +208,7 @@ npm run build
 | [任务计划](docs/plans/web-platform-plan.md) | Phase 0～5 实施与验收项 |
 | [验证证据](docs/evidence/) | 分阶段测试、真实联调、截图与环境限制 |
 | [当前进度与交接](docs/progress/current-status.md) | 完成项、运行前提和后续工作 |
-| [核心架构与使用手册](docs/architecture-and-usage.md) | Agent 循环、9 个工具、Skills、Harness 和建库命令 |
+| [核心架构与使用手册](docs/architecture-and-usage.md) | Agent 循环、工具、Skills、Harness 和建库命令 |
 | [源码学习指南](docs/agent-learning-guide.md) | 从最小 Agent 到工具取消、证据核验的学习路径 |
 | [F30002 报告](docs/diagnosis/F30002.md) · [结构化记录](docs/diagnosis/F30002.record.json) | 既有离线回归样本 |
 

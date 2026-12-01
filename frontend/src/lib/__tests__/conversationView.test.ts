@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationView, readPlan, runProcess, toolErrorText } from "../conversationView";
+import { conversationView, processLabel, readPlan, runProcess, toolErrorText } from "../conversationView";
 import { deviceDisplayName, displayDeviceText } from "../devices";
 import { message } from "../../test/fixtures";
 import type { Message, Source } from "../../api/types";
@@ -7,6 +7,12 @@ const plan = { status: "ok", goal: "检查设备健康", steps: [{ id: "1", titl
 const call = { id: "same", name: "update_plan", arguments: JSON.stringify({ ...plan, goal: "不可当作回执" }) };
 const ordered = (items: Partial<Message>[]) => items.map((item, index) => message({ ...item, id: index + 1, seq_no: index + 1 }));
 describe("conversation projection", () => {
+  it("uses a neutral step count when every completed-run step failed", () => {
+    const process = runProcess("r", "检查", [{ ...call, runId: "r", turn: 1, name: "query_telemetry", state: "error" }], [], "completed");
+    expect(processLabel(process)).toBe("共 1 步分析 · 查看过程");
+    process.steps[0].status = "done";
+    expect(processLabel(process)).toBe("已完成 1 步分析 · 查看过程");
+  });
   it("pairs shuffled receipts by sequence and ID without moving interruptions after later answers", () => {
     const items = ordered([
       { role: "user", content: "先检查" },
@@ -103,6 +109,9 @@ describe("device display isolation", () => {
     expect(deviceDisplayName("sim_f30002_overvoltage")).toBe("3# 变频电机");
     expect(deviceDisplayName("sim_unknown")).toBe("未识别设备");
     expect(deviceDisplayName("sim_normal", [{ table_name: "sim_normal", display_name: "一号设备" } as Source])).toBe("一号设备");
+    expect(deviceDisplayName("SIM_NORMAL")).toBe("1# 变频电机");
+    expect(deviceDisplayName("SIM_NORMAL", [{ table_name: "sim_normal", display_name: "一号设备" } as Source])).toBe("一号设备");
+    expect(deviceDisplayName("sim_normal", [{ table_name: "SIM_NORMAL", display_name: "一号设备" } as Source])).toBe("一号设备");
     expect(displayDeviceText("sim_normal / sim_f07900_blocked / sim_f07011_overtemp / sim_secret")).toBe("1# 变频电机 / 2# 变频电机 / 4# 变频电机 / 未识别设备");
   });
 });

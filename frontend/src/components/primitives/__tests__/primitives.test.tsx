@@ -221,6 +221,24 @@ describe("UI v2 primitives", () => {
     fireEvent.click(screen.getByRole("button"));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("复制失败"));
   });
+  it("copies the original evidence reference on local HTTP without the Clipboard API", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    const value = "sim_normal/g120_sim_v1/point/1/2";
+    const copy = vi.fn(() => {
+      expect((document.activeElement as HTMLTextAreaElement).value).toBe(value);
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: copy });
+    try {
+      render(<EvidenceReference value={value} />);
+      fireEvent.click(screen.getByRole("button"));
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("已复制"));
+      expect(copy).toHaveBeenCalledWith("copy");
+      expect(document.querySelector("textarea")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
   it("resizes by keyboard, clamps and persists width, resets and hides accessibly", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
     localStorage.setItem("pane", "500");

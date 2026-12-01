@@ -9,8 +9,9 @@ const names: Record<string, string> = {
 
 export function deviceDisplayName(tableName?: string | null, sources: Source[] = []): string {
   if (!tableName) return "";
-  const display = sources.find((source) => source.table_name === tableName)?.display_name;
-  return display && !/sim_/i.test(display) ? display : names[tableName] ?? "未识别设备";
+  const key = tableName.toLowerCase();
+  const display = sources.find((source) => source.table_name.toLowerCase() === key)?.display_name;
+  return display && !/sim_/i.test(display) ? display : names[key] ?? "未识别设备";
 }
 
 /** Presentation only: retain raw identifiers in API requests and stored evidence. */

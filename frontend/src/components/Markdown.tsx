@@ -17,7 +17,7 @@ function MarkdownPre({ children, node }: ComponentProps<"pre"> & ExtraProps) {
     const raw = code.children.map((child) => child.type === "text" ? child.value : "").join("");
     const block = source.slice(node?.position?.start.offset, node?.position?.end.offset);
     const lines = block.trimEnd().split("\n");
-    const opening = lines[0].match(/^[\s>]*(`{3,}|~{3,})chart(?:\s+.*)?\s*$/)?.[1];
+    const opening = lines[0].match(/^[\s>]*(`{3,}|~{3,})\s*chart(?:\s+.*)?\s*$/)?.[1];
     const closing = lines.at(-1)?.replace(/^[\s>]*/, "").trimEnd() ?? "";
     const fenceClosed = !!opening && lines.length > 1 && new RegExp(`^${opening[0]}{${opening.length},}$`).test(closing);
     return <ReportChart raw={raw} streaming={isStreaming} fenceClosed={fenceClosed} sources={sources} />;

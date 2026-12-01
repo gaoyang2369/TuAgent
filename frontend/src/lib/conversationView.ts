@@ -23,7 +23,7 @@ export function toolErrorText(code?: string | null): string {
 
 export function processLabel(process: RunProcess): string {
   const done = process.steps.filter((step) => step.status === "done" || step.status === "skipped").length;
-  return `${process.status === "completed" ? `已完成 ${done}` : `共 ${process.steps.length}`} 步分析 · 查看过程`;
+  return `${process.status === "completed" && done > 0 ? `已完成 ${done}` : `共 ${process.steps.length}`} 步分析 · 查看过程`;
 }
 
 /** Hold short tool narration while letting substantive answers stream. */
