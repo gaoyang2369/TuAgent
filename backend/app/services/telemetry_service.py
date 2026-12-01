@@ -1,12 +1,14 @@
 import asyncio
 import math
 import time
+from copy import deepcopy
+from threading import Lock
 from typing import get_args
+from weakref import WeakKeyDictionary
 
 from tuagent import ToolCall, ToolExecutor, ToolRegistry
 from tuagent.telemetry.contracts import (
     PERIOD_MS,
-    PROFILE,
     EventArgs,
     NumericField,
     TelemetryError,
@@ -18,13 +20,8 @@ from tuagent.telemetry.mysql import FIELDS, MAX_WINDOW_ROWS
 from tuagent.telemetry.query import query_window
 
 from app.core.errors import AppError
+from app.services import device_registry
 
-SOURCES = {
-    "sim_normal": "正常运行",
-    "sim_f07900_blocked": "电机堵转",
-    "sim_f30002_overvoltage": "直流母线过压",
-    "sim_f07011_overtemp": "电机过温",
-}
 NUMERIC = {*get_args(NumericField), "system_run_time"}
 SERIES_FIELDS = NUMERIC | {
     "status",
@@ -36,10 +33,41 @@ SERIES_FIELDS = NUMERIC | {
 
 
 def source_list():
-    return [
-        {"table_name": name, "description": desc, "profile_version": PROFILE}
-        for name, desc in SOURCES.items()
-    ]
+    return device_registry.source_list()
+
+
+class MetadataCache:
+    """Thread-safe TTL cache, isolated by source instance and dictionary identity.
+
+    Only successful read-only dictionary results are cached. Weak source keys
+    release entries when an application/source is retired; copies keep callers
+    from changing another request's metadata.
+    """
+
+    def __init__(self, ttl_seconds=600.0, clock=time.monotonic):
+        self.ttl_seconds = ttl_seconds
+        self.clock = clock
+        self.sources = WeakKeyDictionary()
+        self.lock = Lock()
+
+    def get(self, source, args):
+        with self.lock:
+            entries, source_lock = self.sources.setdefault(source, ({}, Lock()))
+        key = (args.table_name, args.profile_version)
+        with source_lock:
+            cached = entries.get(key)
+            if cached is not None and self.clock() < cached[0]:
+                return deepcopy(cached[1])
+            # Discard expired values even if the subsequent database read fails.
+            entries.pop(key, None)
+            with source.read() as db:
+                fields, identity = definitions(db, args, (*FIELDS, "actual_solution"))
+            value = {**identity, "fields": list(fields.values())}
+            entries[key] = (self.clock() + self.ttl_seconds, deepcopy(value))
+            return value
+
+
+_metadata_cache = MetadataCache()
 
 
 def error(status, message):
@@ -60,9 +88,7 @@ def definitions(db, args, fields):
 
 
 def metadata(source, args):
-    with source.read() as db:
-        fields, identity = definitions(db, args, (*FIELDS, "actual_solution"))
-    return {**identity, "fields": list(fields.values())}
+    return _metadata_cache.get(source, args)
 
 
 def window_for(args):

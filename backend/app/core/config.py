@@ -58,6 +58,7 @@ class Settings(DatabaseSettings):
     ollama_base_url: str = ""
     embedding_model: str = "qwen3-embedding:8b"
     sse_ping_seconds: PositiveInt = 15
+    agent_max_run_seconds: float = Field(default=180.0, gt=0, allow_inf_nan=False)
     jwt_secret_key: SecretStr = Field(min_length=32)
     jwt_access_minutes: PositiveInt = 30
     jwt_refresh_days: PositiveInt = 7

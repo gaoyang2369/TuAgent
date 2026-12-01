@@ -22,5 +22,6 @@ async def listing(
     user: CurrentUser,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    session_id: Annotated[str | None, Query(min_length=1, max_length=36)] = None,
 ):
-    return await traces(db, user, page, page_size)
+    return await traces(db, user, page, page_size, session_id=session_id)

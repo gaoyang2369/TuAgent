@@ -143,7 +143,10 @@ def apply_changes(session, data):
 
 async def create(db, user, data):
     session = Session(
-        user_id=user.id, default_window_mode="last_seconds", default_last_seconds=3600
+        user_id=user.id,
+        default_window_mode="none",
+        default_last_seconds=None,
+        manual_scope="all",
     )
     apply_changes(session, data)
     # Explicit NULL must override the DDL default (3600) for range/none.

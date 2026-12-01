@@ -1,10 +1,16 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from typing import get_args
+from unittest.mock import Mock
 
 import pytest
 from test_auth_and_isolation import account, assert_error, bearer
-from tuagent.telemetry.contracts import TelemetryError
+from tuagent.telemetry.contracts import SourceArgs, TableName, TelemetryError
 from tuagent.telemetry.mysql import FIELDS
+
+from app.services import telemetry_service
+from app.services.device_registry import device_aliases
 
 SOURCE = "telemetry/sources/sim_normal"
 
@@ -77,9 +83,23 @@ async def test_telemetry_window(client, source):
         return response.json()
 
     items = (await get("telemetry/sources"))["items"]
-    assert len(items) == 4 and all(
-        row["description"] and row["profile_version"] == "g120_sim_v1" for row in items
-    )
+    assert len(items) == 4
+    assert [row["table_name"] for row in items] == list(get_args(TableName))
+    for i, row in enumerate(items, 1):
+        assert row == {
+            "table_name": get_args(TableName)[i - 1],
+            "device_id": f"DEV-{i:02d}",
+            "display_name": f"{i}# 变频电机",
+            "description": f"{i}# 变频电机",
+            "model_series": "SINAMICS G120",
+            "profile_version": "g120_sim_v1",
+        }
+        assert device_aliases()[row["table_name"]] == row["display_name"]
+        for field in ("display_name", "description", "model_series"):
+            assert not any(
+                word in row[field]
+                for word in ("sim_", "F30002", "堵转", "过压", "过温", "正常")
+            )
     meta = await get(SOURCE + "/metadata")
     assert (
         next(f for f in meta["fields"] if f["field_name"] == "dc_voltage")[
@@ -144,3 +164,87 @@ async def test_invalid_telemetry_and_errors(client, source):
             503,
             "TELEMETRY_UNAVAILABLE",
         )
+
+
+def test_metadata_cache_expiry_copy_and_source_identity():
+    clock = Mock(return_value=0.0)
+    cache = telemetry_service.MetadataCache(clock=clock)
+    source, other = MemoryTelemetry(), MemoryTelemetry()
+    source.metadata = Mock(wraps=source.metadata)
+    other.metadata = Mock(wraps=other.metadata)
+    args = SourceArgs(table_name="sim_normal")
+    first = cache.get(source, args)
+    first["fields"][0]["value_conventions"]["mutated"] = True
+    clock.return_value = 599.9
+    assert "mutated" not in cache.get(source, args)["fields"][0]["value_conventions"]
+    assert source.metadata.call_count == 1
+    cache.get(other, args)
+    assert other.metadata.call_count == 1
+    cache.get(source, args.model_copy(update={"table_name": "sim_f07900_blocked"}))
+    assert source.metadata.call_count == 2
+    clock.return_value = 600.0
+    cache.get(source, args)
+    assert source.metadata.call_count == 3
+    with pytest.raises(TelemetryError):
+        cache.get(source, args.model_copy(update={"profile_version": "bad"}))
+    assert source.metadata.call_count == 3
+
+
+def test_metadata_cache_does_not_cache_errors_or_serve_expired_data():
+    clock = Mock(return_value=0.0)
+    cache = telemetry_service.MetadataCache(clock=clock)
+    source = MemoryTelemetry()
+    args = SourceArgs(table_name="sim_normal")
+    source.failure = TelemetryError("read_error", "fixture error")
+    with pytest.raises(TelemetryError):
+        cache.get(source, args)
+    source.failure = None
+    assert cache.get(source, args)["table_name"] == "sim_normal"
+    source.failure = TelemetryError("read_error", "fixture error")
+    clock.return_value = 600.0
+    for _ in range(2):
+        with pytest.raises(TelemetryError):
+            cache.get(source, args)
+    source.failure = None
+    assert cache.get(source, args)["fields"]
+
+
+def test_metadata_cache_coalesces_concurrent_reads():
+    cache = telemetry_service.MetadataCache()
+    source = MemoryTelemetry()
+    source.metadata = Mock(wraps=source.metadata)
+    args = SourceArgs(table_name="sim_normal")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: cache.get(source, args), range(16)))
+    assert source.metadata.call_count == 1
+    assert all(result == results[0] for result in results)
+    assert results[0] is not results[1]
+
+
+async def test_metadata_api_cache_preserves_auth_and_profile_validation(
+    client, source, monkeypatch
+):
+    clock = Mock(return_value=0.0)
+    monkeypatch.setattr(
+        telemetry_service,
+        "_metadata_cache",
+        telemetry_service.MetadataCache(clock=clock),
+    )
+    auth = bearer(await account(client))
+    source.metadata = Mock(wraps=source.metadata)
+    for _ in range(2):
+        assert (await client.get(SOURCE + "/metadata", headers=auth)).status_code == 200
+    assert source.metadata.call_count == 1
+    assert_error(await client.get(SOURCE + "/metadata"), 401, "UNAUTHORIZED")
+    assert_error(
+        await client.get(SOURCE + "/metadata?profile_version=bad", headers=auth),
+        400,
+        "VALIDATION_ERROR",
+    )
+    clock.return_value = 600.0
+    source.failure = TelemetryError("read_error", "expired read failed")
+    assert_error(
+        await client.get(SOURCE + "/metadata", headers=auth),
+        503,
+        "TELEMETRY_UNAVAILABLE",
+    )

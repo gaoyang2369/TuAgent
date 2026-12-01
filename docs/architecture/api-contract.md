@@ -99,7 +99,7 @@ Authorization: Bearer <access_token>
 
 会话列表使用统一分页结构，按更新时间倒序排列，`q` 对标题做字面子串匹配。会话详情中的 `messages` 按 `seq_no` 升序排列，`diagnosis_records` 返回诊断摘要。删除会话返回 204，之后访问该会话返回 404。归档和重置均保留诊断记录、Trace 与历史累计 Token。
 
-时间窗模式支持 `last_seconds`、`range`、`none`。新会话默认最近 3600 秒。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
+时间窗模式支持 `last_seconds`、`range`、`none`。v3 Stage B 起，新会话默认 `default_window_mode="none"`、`default_last_seconds=null`、`manual_scope="all"`；没有显式时间窗时由 Agent 按问题采用查询/排查最近 1 小时、运行报告最近 24 小时，目标设备缺失时简短询问。既有会话配置与 PATCH 字段保持兼容。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
 
 ---
 
@@ -132,6 +132,8 @@ Authorization: Bearer <access_token>
 
 Phase 2 使用单个 ASGI worker 管理活跃 Agent。每个运行的 UUID 同时用于 SSE、abort、消息关联及 Trace 查询；除心跳外，事件序号按发送顺序递增。消息、会话统计、终态 Trace 与诊断记录提交后，服务端才发送 `diagnosis_record` 和 `run_end`。断连会触发中止，随后可以通过会话详情和 Trace 查询结算结果。
 
+v3 Stage B 每次构建 Agent 注入设备显示名映射、精确到秒的当前 `Asia/Shanghai` 时间与默认窗/澄清规则。`AGENT_MAX_RUN_SECONDS` 默认 180.0 秒，必须为正且有限；超时按既有 `run_timeout` 错误与运行结算协议处理。
+
 运行时 `global` 读取 `storage/manuals/global/index`，目录没有已发布索引时使用 `DEFAULT_MANUAL_INDEX_DIR` 的基线。`private` 仅读取当前用户的索引。`all` 同时查询两者，交替合并并去重摘录。相同代码命中不同版次时，`lookup_drive_code` 返回 `ambiguous_version`，指定文档编号或版次后可获取唯一回执。
 
 ### 4.3 SSE 事件流协议（与 `tuagent.events.RunEvent` 映射）
@@ -151,11 +153,14 @@ data: <json_payload>
 | `assistant_tool_calls` | `RunEvent("message")` (AssistantMessage 含 calls) | `{"run_id":"...", "sequence":4, "turn":1, "tool_calls":[{"id":"call_1","name":"find_code_events","arguments":"{...}"}]}` | 在对话流中渲染待执行的 ToolCall 卡片列表 |
 | `tool_start` | `RunEvent("tool_start")` | `{"run_id":"...", "sequence":5, "turn":1, "tool_call_id":"call_1", "tool_name":"find_code_events"}` | 卡片切换为“执行中”加载态 |
 | `tool_end` | `RunEvent("tool_end")` | `{"run_id":"...", "sequence":6, "turn":1, "tool_call_id":"call_1", "tool_name":"find_code_events", "duration_ms":42.5, "is_error":false, "error_code":null, "summary":"..."}` | 卡片切换为成功/失败态，展示耗时与可折叠摘要 |
-| `turn_end` | `RunEvent("turn_end")` | `{"run_id":"...", "sequence":7, "turn":1, "usage":{"input_tokens":1200,"output_tokens":340,"total_tokens":1540}}` | 更新本轮 Token 统计 |
+| `plan_update` | `update_plan` 成功完成且完整 JSON 回执通过规划 schema 校验 | `{"run_id":"...", "sequence":7, "turn":1, "goal":"检查设备", "steps":[{"id":"1", "title":"读取运行状态", "status":"in_progress", "detail":null}]}` | 更新规划目标与步骤；按本次完整规划替换，不从工具参数推断成功 |
+| `turn_end` | `RunEvent("turn_end")` | `{"run_id":"...", "sequence":8, "turn":1, "usage":{"input_tokens":1200,"output_tokens":340,"total_tokens":1540}}` | 更新本轮 Token 统计 |
 | `diagnosis_record` | 服务端提取 `submit_diagnosis_record` 核验结果 | `{"run_id":"...", "record_id":"...", "record":{...DiagnosisRecord...}}` | 自动弹出/刷新右侧「诊断证据卡」与关联遥测波形 |
 | `run_end` | `RunEvent("run_end")` | `{"run_id":"...", "sequence":18, "status":"completed", "error_code":null, "duration_ms":6420.1, "usage":{...}, "can_continue":false}` | 结束流式状态；若 `status="cancelled"` 且 `can_continue=true` 显示“继续生成”按钮 |
 | `error` | 服务端运行异常 | `{"run_id":"...", "code":"PROVIDER_ERROR", "message":"模型调用超时"}` | 展示错误提示条并解锁输入框 |
 | `ping` | 服务端心跳（每 15s） | `{"ts":1732980000}` | 防止代理空闲断连，前端忽略 |
+
+`plan_update` 为增量事件类型，在对应 `tool_end` 后立即推送，不等待本轮最终回答；沿用同一递增 `sequence`。步骤状态为 `pending`、`in_progress`、`done`、`skipped`、`failed`。失败、取消、缺失或非法回执不推送规划事件；既有 `tool_start`、`tool_end` 等事件与字段保持不变。SDK observer 仅投影回执 content，因此后端解析与规划工具 details 等价的完整 JSON，而非 240 字摘要。
 
 ---
 
@@ -171,7 +176,9 @@ data: <json_payload>
 | `GET` | `/api/v1/telemetry/sources/{table_name}/events` | 获取窗口内 `fault_code` / `alarm_code` 触发事件点（用于 ECharts `markLine` 标红线） |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/health` | 获取设备健康摘要（复用 `summarize_device_health`） |
 
-设备列表返回 `{"items": [...]}`，每项含 `table_name`、中文 `description` 和 `profile_version`。元数据的 `fields` 数组沿用 SDK 字典字段，包括 `field_name`、`description`、`canonical_unit`、`scale_factor` 与 `offset_value`。
+设备列表返回 `{"items": [...]}`，每项含 `device_id`、`display_name`、`description`、`model_series`、`table_name`、`profile_version`。四台设备按上述表名顺序对应 `DEV-01`～`DEV-04`、`1# 变频电机`～`4# 变频电机`，`model_series="SINAMICS G120"`，`description` 等于设备显示名，不包含故障类型提示；`table_name` 保留用于接口兼容与内部选源。
+
+元数据的 `fields` 数组沿用 SDK 字典字段，包括 `field_name`、`description`、`canonical_unit`、`scale_factor` 与 `offset_value`。只读元数据按数据源实例及 `(table_name, profile_version)` 在内存缓存 600 秒，过期重新读取；失败不缓存，也不回退到过期值。返回副本以防调用方污染缓存，鉴权与字段版本校验保持有效；曲线、事件与健康数据不使用该缓存。
 
 曲线、事件及健康接口的时间窗均为左闭右开，默认最近 3600 秒，最长七天。`last_seconds` 与 `start_ms`、`end_ms` 互斥。曲线的 `fields` 为 1～12 个不同的数值或状态字段，`max_points` 为 10～2000，默认 500。数值按字典换算，缺测返回 `null`。北京时间使用带 `+08:00` 的 ISO 8601 字符串。降采样优先保留首尾、各数值字段极值和触发行，剩余名额均匀取点。独立的 `fault_markers` 保留 SDK 确认的触发点；`markers_truncated` 表示底层事件列表已达上限。
 
@@ -208,7 +215,7 @@ data: <json_payload>
 | `GET` | `/api/v1/diagnoses/{record_id}/export` | 导出诊断报告（`?format=markdown`，响应 `Content-Disposition: attachment`） |
 | `DELETE` | `/api/v1/diagnoses/{record_id}` | 删除当前用户的某条诊断归档 |
 
-诊断列表的 `q` 匹配标题和摘要，列表返回摘要字段，详情返回 `record_json` 和 `markdown_report`。Markdown 导出文件名为 `{record_id}.md`。Trace 列表在分页结构外另含 `usage`，其中 `input_tokens`、`output_tokens`、`total_tokens` 汇总当前用户所有运行。单次详情中的 `spans_json` 保留各轮及工具的单调时钟起止时间（秒）与 `duration_ms`，可相对本次运行的 `start` 绘图。
+诊断列表的 `q` 匹配标题和摘要，列表返回摘要字段，详情返回 `record_json` 和 `markdown_report`。Markdown 导出文件名为 `{record_id}.md`。Trace 列表支持可选 `session_id`（非空，最长 36 字符），在 Service 层的 `user_scoped_query` 上叠加 SQL 过滤；分页 `total` 与 `usage` 的 `input_tokens`、`output_tokens`、`total_tokens` 均按相同条件汇总，且汇总不受分页大小影响。不传时保持当前用户全部运行统计；不存在或属于他人的会话返回空列表、零计数与零用量，管理员也不能跨用户读取私有 Trace。单次详情中的 `spans_json` 保留各轮及工具的单调时钟起止时间（秒）与 `duration_ms`，可相对本次运行的 `start` 绘图。
 
 ---
 

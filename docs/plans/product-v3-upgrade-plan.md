@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage A** | 核心 SDK 规划工具、健康汇总三扫合一与趋势桶、校验修复及报告 Skill 模板重构 | `src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`src/tuagent/telemetry/health.py`、`tests/` | ✅ 已完成（2026-12-01） |
-| **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ⏳ 待执行 |
+| **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ✅ 已完成（2026-12-01） |
 | **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ⏳ 待执行 |
 | **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ⏳ 待执行 |
 | **Stage E** | 高价值交互细节打磨、全栈实机联调验收与文档留档 | `WorkspacePage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`AdminPage.tsx`、`main.tsx`、`docs/evidence/`、`docs/progress/current-status.md` | ⏳ 待执行 |
@@ -57,7 +57,7 @@ ruff check .
 - `src/tuagent/` 无任何 `backend` / `frontend` / Web 框架依赖。
 - 完成原子提交：`feat(core): 新增规划工具、优化健康汇总单次扫表趋势桶并重构运行报告规程`。
 
-验收结果（2026-12-01）：139 项核心测试全部通过（原有 125 + 新增 14），全仓 Ruff 通过；100 组混合窗口的 900 项旧实现对比全部一致。详见 [Stage A 验收记录](../evidence/product-v3-stage-a-verification.md)。仅完成核心 SDK，Stage B～E 保持待执行。
+验收结果（2026-12-01）：139 项核心测试全部通过（原有 125 + 新增 14），全仓 Ruff 通过；100 组混合窗口的 900 项旧实现对比全部一致。详见 [Stage A 验收记录](../evidence/product-v3-stage-a-verification.md)。Stage A 验收范围为核心 SDK，后续阶段状态见下方。
 
 ---
 
@@ -67,18 +67,18 @@ ruff check .
 在后端建立统一设备台账抽象（消除 `sim_*` 与故障剧透），注入北京时间与规划 SSE 事件，优化会话默认配置与 Trace 服务端过滤。
 
 ### B.2 任务拆解
-- [ ] **设备台账映射层**（新建 `backend/app/services/device_registry.py`，更新 `telemetry_service.py`）：
+- [x] **设备台账映射层**（新建 `backend/app/services/device_registry.py`，更新 `telemetry_service.py`）：
   - 定义 4 台标准设备：`sim_normal` → `1# 变频电机`（`DEV-01`）、`sim_f07900_blocked` → `2# 变频电机`（`DEV-02`）、`sim_f30002_overvoltage` → `3# 变频电机`（`DEV-03`）、`sim_f07011_overtemp` → `4# 变频电机`（`DEV-04`）；
   - `GET /api/v1/telemetry/sources` 返回含 `device_id`、`display_name`、`description`（同步改为设备名）、`model_series`、`table_name`、`profile_version` 的结构；
   - 为 `telemetry_service.metadata()` 增加只读 TTL 内存缓存。
-- [ ] **Agent 工厂与会话默认策略**（`backend/app/core/config.py`、`agent_factory.py`、`session_service.py`）：
+- [x] **Agent 工厂与会话默认策略**（`backend/app/core/config.py`、`agent_factory.py`、`session_service.py`）：
   - 新建会话默认 `default_window_mode="none"`、`default_last_seconds=None`、`manual_scope="all"`；
   - `AgentFactory` 注入 `device_aliases`、当前精确北京时间、默认时间窗策略（查询 1h / 报告 24h）、未指定设备主动澄清规则，并设置 `max_run_seconds`（默认 `180.0`，可在 `Settings` 配置）。
-- [ ] **SSE 规划事件透传**（`backend/app/services/run_events.py`）：
+- [x] **SSE 规划事件透传**（`backend/app/services/run_events.py`）：
   - 当 `update_plan` 工具执行成功返回时，推送 `event: plan_update`（含 `run_id`、`sequence`、`turn`、`goal`、`steps`）；保持既有 SSE 事件契约兼容。
-- [ ] **Trace 服务端过滤**（`backend/app/api/v1/traces.py`、`diagnosis_service.py`）：
+- [x] **Trace 服务端过滤**（`backend/app/api/v1/traces.py`、`diagnosis_service.py`）：
   - `GET /api/v1/traces` 支持可选 `session_id` 查询参数（保持 `user_scoped_query` 防越权隔离）。
-- [ ] **补充后端测试**（`backend/tests/`）：
+- [x] **补充后端测试**（`backend/tests/`）：
   - 验证设备台账接口不暴露故障剧透文案；
   - 验证新建会话默认 `none` / `all`；
   - 验证 `plan_update` SSE 事件推送；
@@ -92,6 +92,8 @@ cd backend
 ```
 - 全部后端测试与 `ruff check` 零错误通过；全仓 `ruff check .` 通过。
 - 完成原子提交：`feat(backend): 新增设备台账映射、SSE 规划事件及智能会话默认策略`。
+
+验收结果（2026-12-01）：后端 73 项测试全部通过（原有 44 + 新增 29），后端及全仓 Ruff 通过；核心 SDK、前端、根依赖和数据库模型/迁移未改动。详见 [Stage B 验收记录](../evidence/product-v3-stage-b-verification.md)。Stage C～E 待执行。
 
 ---
 

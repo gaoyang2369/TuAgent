@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A 已完成**。核心 SDK 已交付规划工具、健康汇总单次扫表与趋势桶、证据校验修复及六章节运行报告规程；下一步为 **v3 Stage B**（后端设备台账、SSE 规划事件与会话策略），本次未实施后续阶段。
+> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A、B 已完成**。核心 SDK 及后端设备台账、元数据缓存、智能会话策略、规划 SSE 和按会话过滤 Trace 已交付；下一步为 **v3 Stage C**（前端思考过程分流、规划面板与输入区瘦身），本次未实施前端阶段。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -18,9 +18,13 @@
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
-| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A；⏳ Stage B～E | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md) |
+| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A、B；⏳ Stage C～E | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md) |
 
 ## 2. 最近完成项
+
+- **v3 Stage B 后端完成**：统一 4 台设备显示名与 DEV 编号，设备描述不再提示故障；元数据按数据源实例及表名/版本缓存 600 秒，支持并发合并读取、过期重读及返回副本。新建会话默认 `none` / `null` / `all`，保留历史会话与 PATCH 行为。AgentFactory 注入设备别名、当前 `Asia/Shanghai` 时间与默认查询/报告窗口纪律，运行时长默认限制为 180 秒。
+- 成功的 `update_plan` 完整回执校验后紧随 `tool_end` 推送 `plan_update`，保留既有 SSE 事件和递增序号；Trace 的可选 `session_id` 在 Service 层用户隔离查询上过滤，列表、总数与 Token 汇总口径一致，管理员也不跨用户访问私有记录。后端增加 `tzdata` 依赖以保证 Windows 可解析命名时区；新增 `AGENT_MAX_RUN_SECONDS` 配置示例。
+- Stage B 验证：后端 `.venv\Scripts\pytest -v` **73 项全部通过**（原有 44 + 新增 29），后端 `.venv\Scripts\ruff check .` 与根目录 `ruff check .` 均通过。数据库模型/迁移、核心 SDK、前端及根依赖未改动；测试使用临时业务 SQLite 与离线遥测/模型替身，未访问真实业务库或模型服务。API 契约已同步，详见 [Stage B 验收](../evidence/product-v3-stage-b-verification.md)。
 
 - **v3 Stage A 核心 SDK 完成**：新增严格模型的串行 `update_plan` 工具；工厂新增可选设备别名、附加系统提示与规划工具开关，既有参数默认值及 `TableName` 保持兼容。健康汇总复用事件状态机，改为一次全窗流式扫描与至多两次共享前驱查询；新增 12～32 个自适应趋势/事件桶，保留原始统计精度，优先裁剪图表细节。补齐健康均值窗口引用、毫秒级 ISO 时间匹配与派生指标容差；六章节报告及其余 Skills/系统 Prompt 统一规划、显示名、默认窗和工具轮次纪律。
 - Stage A 验证：`python -m unittest discover -s tests -v` **139 项全部通过**（原有 125 + 新增 14），`ruff check .` 通过；100 组混合窗口与重构前实现的 **900 项对比全部一致**。默认新增工具使数量由 9 变为 10，仅相应更新该旧断言，其他原有校验断言保留。未修改 `backend/`、`frontend/`、根依赖或环境文件；未进行 Web/真实模型联调。详见 [Stage A 验收](../evidence/product-v3-stage-a-verification.md)。
@@ -61,11 +65,11 @@
 
 ## 4. 已知限制与下一步
 
-- **v3 下一步为 Stage B**：接入后端设备台账与当前北京时间注入、SSE `plan_update`、默认会话策略及 Trace 过滤；Stage C/D 再消费规划回执与 `chart` 声明。Stage A 仅完成 SDK 和规程，不能视为 Web 界面或真实模型遵循规程的端到端验收。
+- **v3 下一步为 Stage C**：前端消费 `plan_update` 与设备台账，实施思考过程分流、自动显隐规划面板及输入区瘦身；Stage D 再渲染 `chart` 声明。Stage A/B 已完成 SDK 与后端，尚未进行新版 Web 界面或真实模型遵循规程的端到端验收。
 - UI v2 四阶段全部收官。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」，零/未知触发数保持中性；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。命令面板仅加载最近会话第一页；其他原生模态框打开时不抢占 Ctrl+K 焦点。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。
 - 真实验收覆盖规则索引与合成小 PDF；真实厂家大 PDF、在线向量构建及多用户负载尚未执行本轮验收。
-- ECharts 分包约 591 kB（gzip 200 kB），有非阻塞构建提示。Trace 按当前契约逐页筛选会话，大规模历史查询可后续扩展后端筛选。
+- ECharts 分包约 591 kB（gzip 200 kB），有非阻塞构建提示。后端 Trace 已支持 `session_id` 过滤及同范围汇总；前端仍使用现有查询方式，按计划在 Stage E 接入服务端过滤。
 - 文档中的结果区分模拟数据、工具回执和现场事实；证据引用一致性不等于真实设备因果结论已被验证。

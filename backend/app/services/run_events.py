@@ -3,6 +3,8 @@ import json
 import time
 from dataclasses import asdict
 
+from pydantic import ValidationError
+from tuagent.diagnosis.plan import PlanArgs
 from tuagent.messages import AssistantMessage
 from tuagent.model import ModelToolResult
 
@@ -17,6 +19,22 @@ def token_usage(usage):
 
 def frame(kind, data):
     return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def completed_plan(result):
+    if result is None or result.is_error:
+        return None
+    # SDK observer messages deliberately omit details. update_plan's full JSON
+    # content mirrors details; never infer progress from the requested arguments.
+    try:
+        payload = json.loads(result.content)
+        if not isinstance(payload, dict) or payload.get("status") != "ok":
+            return None
+        return PlanArgs.model_validate(
+            {key: value for key, value in payload.items() if key != "status"}
+        ).model_dump(mode="json")
+    except (ValueError, TypeError, ValidationError):
+        return None
 
 
 class RunEvents:
@@ -80,6 +98,10 @@ class RunEvents:
                 error_code=event.error_code,
                 summary=result.content[:240] if result else "",
             )
+            if self.names[key] == "update_plan" and not event.error_code:
+                plan = completed_plan(result)
+                if plan is not None:
+                    self.send("plan_update", turn=event.turn, **plan)
         elif event.kind == "text_delta":
             self.received_delta = True
             self.send("text_delta", turn=event.turn, delta=event.delta)

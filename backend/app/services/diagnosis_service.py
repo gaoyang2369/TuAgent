@@ -73,8 +73,10 @@ async def delete_record(db, user, rid):
     await db.commit()
 
 
-async def traces(db, user, page, size):
+async def traces(db, user, page, size, session_id=None):
     query = user_scoped_query(RunTrace, user)
+    if session_id is not None:
+        query = query.where(RunTrace.session_id == session_id)
     sums = query.with_only_columns(
         *(
             func.coalesce(func.sum(column), 0).label(column.key)
