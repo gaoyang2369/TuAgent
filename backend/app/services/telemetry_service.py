@@ -1,6 +1,7 @@
 import asyncio
 import math
 import time
+from contextlib import nullcontext
 from copy import deepcopy
 from threading import Lock
 from typing import get_args
@@ -66,7 +67,7 @@ class MetadataCache:
         self.sources = WeakKeyDictionary()
         self.lock = Lock()
 
-    def get(self, source, args):
+    def get(self, source, args, db=None):
         with self.lock:
             entries, source_lock = self.sources.setdefault(source, ({}, Lock()))
         key = (args.table_name, args.profile_version)
@@ -76,8 +77,8 @@ class MetadataCache:
                 return deepcopy(cached[1])
             # Discard expired values even if the subsequent database read fails.
             entries.pop(key, None)
-            with source.read() as db:
-                fields, identity = definitions(db, args, (*FIELDS, "actual_solution"))
+            with source.read() if db is None else nullcontext(db) as reader:
+                fields, identity = definitions(reader, args, (*FIELDS, "actual_solution"))
             value = {**identity, "fields": list(fields.values())}
             entries[key] = (self.clock() + self.ttl_seconds, deepcopy(value))
             return value
@@ -288,9 +289,8 @@ def _read_overview(source, seconds, summaries):
     with source.read() as db:
         read_ms = time.time_ns() // 1_000_000
         for index, device in enumerate(device_registry.DEVICES):
-            fields, _ = definitions(
-                db, SourceArgs(table_name=device.table_name), SNAPSHOT_FIELDS
-            )
+            dictionary = _metadata_cache.get(source, SourceArgs(table_name=device.table_name), db)
+            fields = {field["field_name"]: field for field in dictionary["fields"]}
             rows = list(
                 db.samples(
                     device.table_name,

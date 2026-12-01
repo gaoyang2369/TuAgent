@@ -1654,6 +1654,11 @@
 .monitor-notice, .monitor-error, .monitor-breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 12px; margin-bottom: 14px; background: var(--status-warn-bg); color: var(--status-warn); }
 .monitor-notice > span, .monitor-error > :first-child { flex: 1; }.monitor-notice.fault { color: var(--status-fault); background: var(--status-fault-bg); }.monitor-notice button, .monitor-error button { background: transparent; border: 0; padding: 4px 6px; font-size: 11px; color: inherit; }.monitor-breadcrumb { color: var(--accent); background: var(--accent-soft); border-radius: 0; margin: 0; justify-content: space-between; font-size: 11px; }.monitor-breadcrumb button { border: 0; background: transparent; color: var(--accent); font-size: 11px; }
 .monitor-hint { color: var(--text-muted); font-size: 11px; padding: 0 16px; line-height: 1.6; }
+.monitor-custom { width: 320px; max-width: 100%; max-height: min(420px, 70vh); overflow-y: auto; }
+.monitor-custom fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
+.monitor-custom legend { grid-column: 1 / -1; }
+.monitor-custom label { flex-direction: row; font-weight: 400; font-size: 12px; cursor: pointer; padding: 3px 0; }
+.monitor-custom input { flex-shrink: 0; margin: 0; }
 .spinning { animation: monitor-spin 1s linear infinite; } @keyframes monitor-spin { to { transform: rotate(360deg); } }
 @media (max-width: 1280px) { .monitor-body { padding: 16px 20px 28px; }.monitor-toolbar { padding-inline: 20px; }.monitor-read-time { display: none; }.monitor-device-heading { flex-wrap: wrap; }.monitor-kpi { padding: 12px; }.monitor-kpi > strong { font-size: 19px; gap: 5px; } }
 @media (max-width: 1100px) { .monitor-workspace { grid-template-columns: minmax(0, 1fr); }.monitor-events { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; max-height: 400px; }.monitor-empty { grid-column: 1 / -1; }.monitor-toolbar { flex-wrap: wrap; }.monitor-latest { min-width: 0; } }

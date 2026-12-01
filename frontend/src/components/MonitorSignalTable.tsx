@@ -8,7 +8,7 @@ export default function MonitorSignalTable({ snapshot, health }: { snapshot?: Te
         {SIGNAL_NAMES.filter((name) => SIGNALS[name].group === groupIndex).map((name) => {
           const value = snapshot?.signals[name], stats = health?.signal_stats?.[name];
           const current = name === "control_word" || name === "status_word" ? decodeWord(name, value) : name === "system_run_time" ? formatDuration(signalValue(name, value), true) : formatNumber(signalValue(name, value), 2);
-          return <tr key={name}><th scope="row">{SIGNALS[name].label}<small>{name}</small></th><td title={name === "system_run_time" && value != null ? `${value} s` : undefined}>{current}</td><td>{formatNumber(stats?.mean, 2)}</td><td>{formatNumber(stats?.min?.value, 2)} / {formatNumber(stats?.max?.value, 2)}</td><td>{SIGNALS[name].unit || "—"}</td></tr>;
+          return <tr key={name}><th scope="row">{SIGNALS[name].label}<small>{name}</small></th><td title={name === "system_run_time" && value != null ? `${value} s` : undefined}>{current}</td><td>{formatNumber(stats?.mean, 2)}</td><td>{formatNumber(stats?.min?.value, 2)} / {formatNumber(stats?.max?.value, 2)}</td><td>{(name === "system_run_time" ? "" : SIGNALS[name].unit) || "—"}</td></tr>;
         })}</tbody>)}
     </table></div>
   </details>;

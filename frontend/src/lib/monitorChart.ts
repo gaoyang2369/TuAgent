@@ -20,12 +20,12 @@ function numericAxis(unit: string, gridIndex: number, position: "left" | "right"
     axisLabel: { fontFamily: mono, fontSize: 10 }, nameTextStyle: { fontFamily: mono },
     splitLine: { show: position === "left", lineStyle: { color: "#EEF1F6" } } };
 }
-function overlays(events: TelemetryEvent[], start: number, end: number): Pick<LineSeriesOption, "markLine" | "markArea"> {
+function overlays(events: TelemetryEvent[], start: number, end: number, labels: boolean): Pick<LineSeriesOption, "markLine" | "markArea"> {
   return {
     markLine: { silent: true, symbol: ["none", "none"], animation: false,
       data: events.filter((event) => isTrigger(event) && eventStart(event) >= start && eventStart(event) < end).map((event) => ({
         xAxis: eventStart(event), name: event.code,
-        label: { formatter: escape(event.code), position: "insideEndTop", fontSize: 10, fontFamily: mono, color: event.code_field === "fault_code" ? fault : alarm },
+        label: { show: labels, formatter: escape(event.code), position: "end", rotate: 0, distance: 6, padding: [2, 4], borderRadius: 3, backgroundColor: event.code_field === "fault_code" ? "#FCEDED" : "#FFF4E1", fontSize: 10, fontFamily: mono, color: event.code_field === "fault_code" ? fault : alarm },
         lineStyle: { color: event.code_field === "fault_code" ? fault : alarm, type: event.code_field === "fault_code" ? "solid" : "dashed", width: 1.2 },
       })) },
     markArea: { silent: true, animation: false, label: { show: false }, data: events.filter((event) => eventEnd(event) >= start && eventStart(event) < end).map((event) => [
@@ -36,6 +36,8 @@ function overlays(events: TelemetryEvent[], start: number, end: number): Pick<Li
 }
 export function shortMonitorChart(data: Series, events: TelemetryEvent[], panels: [SignalName[], SignalName[]]): EChartsOption {
   const { start_ms: start, end_ms: end } = data.requested_range;
+  const activePanels = panels.filter((fields) => fields.length);
+  const axes = Array.from({ length: activePanels.length + 1 }, (_, i) => i);
   const yAxes: YAXisComponentOption[] = [{ type: "value", gridIndex: 0, min: 0, max: 1, show: false }];
   const segments: { start: number; end: number; color: string }[] = [];
   const colors: Record<string, string> = { RUNNING: "#0F8A64", STOPPED: "#D3DAE5", FAULT: fault };
@@ -51,7 +53,7 @@ export function shortMonitorChart(data: Series, events: TelemetryEvent[], panels
   const series: LineSeriesOption[] = [{ id: "operating-state", name: "运行状态", type: "line", xAxisIndex: 0, yAxisIndex: 0, data: [],
     markArea: { silent: true, label: { show: false }, data: segments.map((segment) => [{ xAxis: segment.start, yAxis: 0, itemStyle: { color: segment.color } }, { xAxis: segment.end, yAxis: 1 }]) } }];
   const names: string[] = [];
-  panels.forEach((fields, panel) => {
+  activePanels.forEach((fields, panel) => {
     const units = [...new Set(fields.map((field) => SIGNALS[field].unit))];
     const offset = yAxes.length;
     units.forEach((unit, index) => yAxes.push(numericAxis(unit, panel + 1, index % 2 ? "right" : "left", index >= 2 ? 35 : 0)));
@@ -66,15 +68,15 @@ export function shortMonitorChart(data: Series, events: TelemetryEvent[], panels
         }),
         showSymbol: false, connectNulls: false, smooth: false, color: palette[(panel * 2 + index) % palette.length],
         lineStyle: { width: 1.7, type: field.endsWith("setpoint") ? "dashed" : "solid" },
-        ...(index === 0 ? overlays(events, start, end) : {}),
+        ...(index === 0 ? overlays(events, start, end, panel === 0) : {}),
       });
     });
   });
   const points = new Map(data.points.map((point) => [point.timestamp_ms, point]));
   return { ...common,
-    grid: [{ left: 60, right: 55, top: 48, height: 10 }, { left: 60, right: 55, top: 95, height: "28%" }, { left: 60, right: 55, top: "57%", height: "27%" }],
+    grid: [{ left: 60, right: 55, top: 48, height: 10 }, ...activePanels.map((_, i) => ({ left: 60, right: 55, top: i ? "57%" : 95, height: activePanels.length === 1 ? "64%" : i ? "27%" : "28%" }))],
     legend: { data: names, type: "scroll", top: 8, left: 12, right: 12, itemWidth: 16, textStyle: { fontSize: 11 } },
-    xAxis: [xAxis(0, start, end, false), xAxis(1, start, end), xAxis(2, start, end)], yAxis: yAxes,
+    xAxis: axes.map((i) => xAxis(i, start, end, i === activePanels.length)), yAxis: yAxes,
     tooltip: { trigger: "axis", confine: true, extraCssText: "max-width:280px;white-space:normal;font-variant-numeric:tabular-nums", formatter: (raw) => {
       const params = Array.isArray(raw) ? raw : [raw];
       const param = params.find((p) => Array.isArray(p.value));
@@ -85,7 +87,7 @@ export function shortMonitorChart(data: Series, events: TelemetryEvent[], panels
       const point = points.get(timestamp);
       return [header, beijingTime(timestamp, true), ...panels.flat().map((field) => `${SIGNALS[field].label} &nbsp; ${formatNumber(signalValue(field, point?.[field]), 2)} ${SIGNALS[field].unit}`)].filter(Boolean).join("<br/>");
     } },
-    dataZoom: [{ type: "inside", xAxisIndex: [0, 1, 2], filterMode: "none" }, { type: "slider", xAxisIndex: [0, 1, 2], bottom: 12, height: 18, borderColor: "#E5E9F0", filterMode: "none" }],
+    dataZoom: [{ type: "inside", xAxisIndex: axes, filterMode: "none" }, { type: "slider", xAxisIndex: axes, bottom: 12, height: 18, borderColor: "#E5E9F0", filterMode: "none" }],
     series,
   };
 }
@@ -125,7 +127,7 @@ export function longMonitorChart(health: Health): EChartsOption {
   return { ...common,
     grid: [{ left: 60, right: 55, top: 65, height: "23%" }, { left: 60, right: 55, top: "42%", height: "23%" }, { left: 60, right: 55, top: "77%", height: "14%" }],
     legend: { data: [...names, "故障", "报警"], top: 8, type: "scroll", left: 12, right: 12, itemWidth: 16 },
-    xAxis: [xAxis(0, start, end), xAxis(1, start, end), xAxis(2, start, end)], yAxis: yAxes,
+    xAxis: [xAxis(0, start, end, false), xAxis(1, start, end, false), xAxis(2, start, end)], yAxis: yAxes,
     tooltip: { trigger: "axis", confine: true, formatter: (raw) => {
       const params = Array.isArray(raw) ? raw : [raw], param = params.find((p) => Array.isArray(p.value));
       const timestamp = param && Array.isArray(param.value) ? Number(param.value[0]) : NaN;

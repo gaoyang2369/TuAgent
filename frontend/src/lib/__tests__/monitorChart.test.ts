@@ -62,3 +62,18 @@ it("breaks missing raw samples, merges contiguous state segments, and excludes c
   const axes = week.xAxis as { axisLabel: { formatter: (time: number) => string } }[];
   expect(axes[0].axisLabel.formatter(start)).not.toBe(axes[0].axisLabel.formatter(start + 86400_000));
 });
+it("shows time ticks only at the bottom, horizontal code badges only on the first plot, and supports one signal", () => {
+  const data = monitorSeries(), events = monitorEvents().events;
+  const option = shortMonitorChart(data, events, PRESETS.core.panels);
+  const axes = option.xAxis as { axisLabel: { show: boolean } }[];
+  expect(axes.map((axis) => axis.axisLabel.show)).toEqual([false, false, true]);
+  const marked = (option.series as LineSeriesOption[]).filter((s) => s.markLine);
+  expect(marked[0].markLine?.data?.[0]).toMatchObject({ label: { show: true, rotate: 0, position: "end", borderRadius: 3 } });
+  expect(marked[1].markLine?.data?.[0]).toMatchObject({ label: { show: false } });
+  const longAxes = longMonitorChart(monitorHealth()).xAxis as { axisLabel: { show: boolean } }[];
+  expect(longAxes.map((axis) => axis.axisLabel.show)).toEqual([false, false, true]);
+  const single = shortMonitorChart(data, events, [["dc_voltage"], []]);
+  expect(single.grid).toHaveLength(2); expect(single.xAxis).toHaveLength(2); expect(single.yAxis).toHaveLength(2);
+  expect(single.series).toHaveLength(2);
+  expect((single.xAxis as typeof axes).map((axis) => axis.axisLabel.show)).toEqual([false, true]);
+});

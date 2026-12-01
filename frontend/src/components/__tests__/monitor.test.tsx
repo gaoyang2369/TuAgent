@@ -21,7 +21,10 @@ async function mount(path = `/monitor?device=${MONITOR_DEVICES[2]}&window=1h`) {
   render(<MemoryRouter initialEntries={[path]}><TelemetryOverviewProvider><AppNavigation role="engineer" /><Routes><Route path="/monitor" element={<MonitorPage />} /><Route path="/workspace" element={<WorkspacePage />} /><Route path="/reports" element={<p>报告页</p>} /></Routes><RouteState /></TelemetryOverviewProvider></MemoryRouter>);
   await act(async () => {});
 }
-const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const tick = async (ms: number) => {
+  // Flush React between completion-driven timer cycles, as the browser does.
+  while (ms > 0) { const step = Math.min(ms, 1000); await act(async () => { await vi.advanceTimersByTimeAsync(step); }); ms -= step; }
+};
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(monitorNow);
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
@@ -71,6 +74,7 @@ it("pauses long windows, avoids seven-day event/series reads and drills only on 
   expect(screen.getByRole("button", { name: "1h" })).toHaveAttribute("aria-pressed", "true");
 });
 it("pauses manual zoom and event focus, then resets zoom and refreshes immediately", async () => {
+  vi.mocked(telemetryApi.series).mockResolvedValue({ ...monitorSeries(), downsampled: false });
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "缩放图表" }));
   await tick(12000); expect(telemetryApi.series).toHaveBeenCalledTimes(1);
@@ -155,4 +159,44 @@ it("ignores late overview results from the previous route after cancellation", a
   expect(signal.aborted).toBe(true);
   const empty = monitorOverview(); empty.items = [];
   await act(async () => resolve(empty)); expect(screen.getByLabelText("设备有活跃故障")).toBeInTheDocument();
+});
+it("lets slow overview and waveform reads finish before scheduling the next cycle", async () => {
+  let resolveOverview!: (value: TelemetryOverview) => void, resolveSeries!: (value: ReturnType<typeof monitorSeries>) => void;
+  vi.mocked(telemetryApi.overview).mockReturnValueOnce(new Promise((resolve) => { resolveOverview = resolve; }));
+  vi.mocked(telemetryApi.series).mockReturnValueOnce(new Promise((resolve) => { resolveSeries = resolve; }));
+  await mount();
+  const overviewSignal = vi.mocked(telemetryApi.overview).mock.calls[0][0]!;
+  const seriesSignal = vi.mocked(telemetryApi.series).mock.calls[0][3]!;
+  await tick(20000);
+  expect(overviewSignal.aborted).toBe(false); expect(seriesSignal.aborted).toBe(false);
+  expect(telemetryApi.overview).toHaveBeenCalledTimes(1); expect(telemetryApi.series).toHaveBeenCalledTimes(1);
+  await act(async () => { resolveOverview(monitorOverview()); resolveSeries(monitorSeries()); });
+  expect(screen.getByTestId("chart")).toBeInTheDocument();
+  await tick(4999); expect(telemetryApi.overview).toHaveBeenCalledTimes(1);
+  await tick(1); expect(telemetryApi.overview).toHaveBeenCalledTimes(2);
+  await tick(1000); expect(telemetryApi.series).toHaveBeenCalledTimes(2);
+});
+it("keeps the chart and summary while presets replace only series, including in-flight reads", async () => {
+  await mount(); const chart = screen.getByTestId("chart");
+  let resolve!: (value: ReturnType<typeof monitorSeries>) => void;
+  vi.mocked(telemetryApi.series).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  fireEvent.click(screen.getByRole("button", { name: "热态负载" })); await act(async () => {});
+  expect(screen.getByTestId("chart")).toBe(chart);
+  expect(telemetryApi.health).toHaveBeenCalledTimes(1); expect(telemetryApi.events).toHaveBeenCalledTimes(1);
+  const signal = vi.mocked(telemetryApi.series).mock.calls[1][3]!;
+  fireEvent.click(screen.getByRole("button", { name: "速度转矩" })); await act(async () => {});
+  expect(signal.aborted).toBe(true);
+  await act(async () => resolve(monitorSeries()));
+  expect(telemetryApi.health).toHaveBeenCalledTimes(1); expect(telemetryApi.events).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("chart")).toBe(chart);
+});
+it("drills downsampled event focus into its padded range with 2000-point capacity", async () => {
+  await mount();
+  const event = monitorEvents().events[0];
+  fireEvent.click(screen.getAllByRole("button", { name: "定位波形" })[0]); await act(async () => {});
+  expect(telemetryApi.series).toHaveBeenLastCalledWith(MONITOR_DEVICES[2], expect.any(Array), { start_ms: event.trigger!.timestamp_ms - 120000, end_ms: event.last_observed.timestamp_ms + 120000 }, expect.any(AbortSignal), 2000);
+  expect(screen.getByRole("button", { name: "返回 1h 总览" })).toBeInTheDocument();
+  await tick(12000); expect(telemetryApi.series).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "返回 1h 总览" })); await act(async () => {});
+  expect(vi.mocked(telemetryApi.series).mock.calls.at(-1)?.[4]).toBe(500);
 });

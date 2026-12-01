@@ -18,6 +18,22 @@ _TIMESTAMP_PATTERN = "^[0-9]{1,15}$"
 _WINDOW_FILTER = f"{_TIMESTAMP} >= %s AND {_TIMESTAMP} < %s AND `timestamp` REGEXP %s"
 
 
+def _window_filter(start_ms: int, end_ms: int) -> tuple[str, list]:
+    predicate = _WINDOW_FILTER
+    params = [start_ms, end_ms, _TIMESTAMP_PATTERN]
+    if 0 < start_ms < end_ms and len(str(start_ms)) == len(str(end_ms)):
+        # Include every zero-padded representation accepted by the original
+        # 1..15 digit filter. Each literal range can use the timestamp B-tree;
+        # numeric predicates still reject other lengths and malformed values.
+        ranges = []
+        for width in range(len(str(start_ms)), 16):
+            ranges.append("(`timestamp` >= %s AND `timestamp` < %s)")
+            params.extend((str(start_ms).zfill(width), str(end_ms).zfill(width)))
+        if ranges:
+            predicate += " AND (" + " OR ".join(ranges) + ")"
+    return predicate, params
+
+
 class TelemetryReader(Protocol):
     def metadata(self, table: str, profile: str) -> list[Row]: ...
 
@@ -166,11 +182,32 @@ class _MySQLReader:
             raise TelemetryError("invalid_source", "Table or telemetry field is outside the allowlist")
         if start_ms >= end_ms:
             return
+        if newest_first and limit == 1 and end_ms - start_ms > 60_000:
+            # A point lookup should not sort seven days of retained rows. Search
+            # disjoint windows backwards, widening only when a window is empty.
+            # Keep numeric ordering (including duplicate/padded timestamps) in
+            # each window; the first hit is the exact global newest row.
+            stop, span = end_ms, 60_000
+            while stop > start_ms:
+                begin = max(start_ms, stop - span)
+                rows = list(self._samples(table, fields, begin, stop, limit=1,
+                                          newest_first=True, after=after))
+                if rows:
+                    yield from rows
+                    return
+                stop, span = begin, span * 16
+            return
+        yield from self._samples(table, fields, start_ms, end_ms, limit=limit,
+                                 newest_first=newest_first, after=after)
+
+    def _samples(
+        self, table: str, fields: tuple[str, ...], start_ms: int, end_ms: int,
+        *, limit: int | None, newest_first: bool, after: tuple[int, int] | None,
+    ) -> Iterator[Row]:
         names = dict.fromkeys(("timestamp", "id", *fields))
         columns = ", ".join(f"`{name}`" for name in names)
         order = "DESC" if newest_first else "ASC"
-        predicate = _WINDOW_FILTER
-        params = [start_ms, end_ms, _TIMESTAMP_PATTERN]
+        predicate, params = _window_filter(start_ms, end_ms)
         if after is not None:
             predicate += f" AND ({_TIMESTAMP}, `id`) > (%s, %s)"
             params.extend(after)
@@ -188,10 +225,11 @@ class _MySQLReader:
     ) -> tuple[tuple[int, int], list[Row]]:
         if table not in TABLES:
             raise TelemetryError("invalid_source", "Table is outside the telemetry allowlist")
+        predicate, params = _window_filter(start_ms, end_ms)
         with self._connection.cursor() as cursor:
             cursor.execute(
                 f"SELECT /*+ MAX_EXECUTION_TIME(10000) */ COUNT(*), COALESCE(MAX(`id`), 0) "
-                f"FROM `{table}` WHERE {_WINDOW_FILTER}", (start_ms, end_ms, _TIMESTAMP_PATTERN),
+                f"FROM `{table}` WHERE {predicate}", params,
             )
             count, max_id = cursor.fetchone()
         rows = self.samples(table, fields, start_ms, end_ms, limit=limit, after=after)

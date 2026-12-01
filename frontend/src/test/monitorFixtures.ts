@@ -24,12 +24,14 @@ export function monitorEvents(table = MONITOR_DEVICES[2] as string, start = moni
   return { table_name: table, code_field: "all", requested_range: { start_ms: start, end_ms: end }, events_truncated: false,
     events: [event("F30002", false, at(0.6), end - 3000, "observed_trigger", "window_open"), event("A07910", true, at(0.28), at(0.45)), event("F07011", false, at(0.15), at(0.2)), event("F07900", false, start - 3000, at(0.08), "continued_from_before_window")] };
 }
-export function monitorSeries(table = MONITOR_DEVICES[2] as string, start = monitorNow - 3600_000, end = monitorNow, fields = ["dc_voltage", "speed_actual", "current_actual", "motor_temp", "status"]): Series {
+export function monitorSeries(table = MONITOR_DEVICES[2] as string, start = monitorNow - 3600_000, end = monitorNow, fields = ["dc_voltage", "speed_actual", "current_actual", "motor_temp", "status"], maxPoints = 120): Series {
   const baseline: Record<string, number> = { dc_voltage: 556, speed_actual: 980, speed_setpoint: 980, current_actual: 1.06, motor_temp: 41, inverter_temp: 38, inverter_radiator_temp: 39, air_intake_temp: 25, motor_load_rate: 58, inverter_load_rate: 46, torque_actual: 0.23, torque_setpoint: 0.25, field_current: 1, torque_current: 0.14, actual_power: 0.02, feedback_power: 0 };
-  return { table_name: table, profile_version: "g120_sim_v1", requested_range: { start_ms: start, end_ms: end }, downsampled: true, markers_truncated: false, fault_markers: [],
+  const total = Math.ceil((end - start) / 3000), count = Math.min(maxPoints, total);
+  return { table_name: table, profile_version: "g120_sim_v1", requested_range: { start_ms: start, end_ms: end }, downsampled: total > maxPoints, markers_truncated: false, fault_markers: [],
     fields: fields.map((name) => ({ name, unit: SIGNALS[name as keyof typeof SIGNALS]?.unit ?? "" })),
-    points: Array.from({ length: 120 }, (_, index) => {
-      const ms = Math.floor(start + index / 120 * (end - start));
+    points: Array.from({ length: count }, (_, i) => {
+      const index = i * 120 / count;
+      const ms = total <= maxPoints ? start + i * 3000 : Math.floor(start + i / count * (end - start));
       return { id: index, timestamp_ms: ms, time_beijing: new Date(ms).toISOString(), ...Object.fromEntries(fields.map((name) => [name, name === "status" ? index >= 72 ? "FAULT" : "RUNNING" : name === "air_intake_temp" && index >= 30 && index <= 40 ? null : (baseline[name] ?? 1) * (1 + Math.sin(index / 5) * 0.025 + (index === 72 ? 0.25 : 0))])) };
     }) };
 }

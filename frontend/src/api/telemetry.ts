@@ -12,11 +12,11 @@ export const telemetryApi = {
   sources: () => api<{ items: Source[] }>("/telemetry/sources"),
   metadata: (table: string) =>
     api<{ fields: Signal[] }>(path(table) + "/metadata"),
-  series: (table: string, fields: string[], window: TimeWindow, signal?: AbortSignal) =>
+  series: (table: string, fields: string[], window: TimeWindow, signal?: AbortSignal, maxPoints = 500) =>
     api<Series>(
       path(table) +
         "/series" +
-        query({ ...window, fields: fields.join(","), max_points: 500 }),
+        query({ ...window, fields: fields.join(","), max_points: maxPoints }),
       { signal },
     ),
   health: (table: string, window: TimeWindow, signal?: AbortSignal) =>

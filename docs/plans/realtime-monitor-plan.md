@@ -103,3 +103,15 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 - 将验证证据写入 `docs/evidence/realtime-monitor-verification.md`，勾选本计划全部完成项，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
 
 2026-12-01 验收：核心 145、后端 114、前端 187 项单测与 22 项模拟 E2E 全通过，所有指定验证命令退出 0；桌面、移动与长窗截图已核验，1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与相关文档，零新增依赖。详见 [Stage I 验证记录](../evidence/realtime-monitor-verification.md)。
+
+## P0/P1 实机精修（2026-12-01）
+
+- [x] SDK 同位数正整数窗口追加现有索引范围，保留精确过滤、前导零和重复时间戳排序；最新单点向后扩窗，overview 复用元数据缓存。
+- [x] 5/6/15 秒轮询改为请求结束后计时，保留隐藏/切换/卸载取消；预设仅重读 series 且不清屏。
+- [x] 自定义浮层横排双列可滚动，允许 1～6 项；单图/双图/三图仅底部时间轴，首图代码水平徽章。
+- [x] 已降采样短窗事件进入前后 120 秒高清下钻；时长单位与设备编号细节修正。
+- [x] 全仓 147 / 115 / 191 项单测、24 项模拟 E2E 和全部质量检查退出 0；刷新并检查五张截图。
+- [x] 真实 dcma 只读基准：热 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，现有时间索引命中 range。
+- [ ] 性能长尾复验：all_events 40 次中 5 次超过 100ms，最大 5368.70ms（连接/事务启动 5336.46ms），尚未实现逐次 <100ms。
+
+实现、样本、限制及截图见 [精修验收记录](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01)。未改依赖、数据库结构或写入 dcma。

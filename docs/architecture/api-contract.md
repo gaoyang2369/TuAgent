@@ -179,7 +179,7 @@ data: <json_payload>
 
 设备列表返回 `{"items": [...]}`，每项含 `device_id`、`display_name`、`description`、`model_series`、`table_name`、`profile_version`。四台设备按上述表名顺序对应 `DEV-01`～`DEV-04`、`1# 变频电机`～`4# 变频电机`，`model_series="SINAMICS G120"`，`description` 等于设备显示名，不包含故障类型提示；`table_name` 保留用于接口兼容与内部选源。
 
-元数据的 `fields` 数组沿用 SDK 字典字段，包括 `field_name`、`description`、`canonical_unit`、`scale_factor` 与 `offset_value`。只读元数据按数据源实例及 `(table_name, profile_version)` 在内存缓存 600 秒，过期重新读取；失败不缓存，也不回退到过期值。返回副本以防调用方污染缓存，鉴权与字段版本校验保持有效；曲线、事件与健康数据不使用该缓存。
+元数据的 `fields` 数组沿用 SDK 字典字段，包括 `field_name`、`description`、`canonical_unit`、`scale_factor` 与 `offset_value`。只读元数据按数据源实例及 `(table_name, profile_version)` 在内存缓存 600 秒，过期重新读取；失败不缓存，也不回退到过期值。返回副本以防调用方污染缓存，鉴权与字段版本校验保持有效；曲线、事件与健康数据不使用该缓存。`overview` 复用同一元数据缓存，冷读或过期时使用当前快照只读事务读取字典，不额外开启四个事务；快照本身仍每次读取。
 
 曲线、事件及健康接口的时间窗均为左闭右开，默认最近 3600 秒，最长七天。`last_seconds` 与 `start_ms`、`end_ms` 互斥。曲线的 `fields` 为 1～12 个不同的数值或状态字段，`max_points` 为 10～2000，默认 500。数值按字典换算，缺测返回 `null`。北京时间使用带 `+08:00` 的 ISO 8601 字符串。降采样优先保留首尾、各数值字段极值和触发行，剩余名额均匀取点。独立的 `fault_markers` 保留 SDK 确认的触发点；`markers_truncated` 表示底层事件列表已达上限。
 

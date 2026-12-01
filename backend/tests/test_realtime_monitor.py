@@ -96,6 +96,24 @@ def monitor(monkeypatch):
     return MonitorTelemetry()
 
 
+def test_overview_reuses_metadata_cache_in_the_snapshot_transaction(monitor, monkeypatch):
+    clock = Mock(return_value=0)
+    monkeypatch.setattr(service, "_metadata_cache", service.MetadataCache(clock=clock))
+    metadata = Mock(wraps=monitor.metadata)
+    monkeypatch.setattr(monitor, "metadata", metadata)
+    first = service.overview(monitor)
+    assert metadata.call_count == 4
+    assert monitor.reads == 1
+    second = service.overview(monitor)
+    assert first == second
+    assert metadata.call_count == 4
+    assert monitor.reads == 2
+    clock.return_value = 601
+    service.overview(monitor)
+    assert metadata.call_count == 8
+    assert monitor.reads == 3
+
+
 async def test_overview_auth_contract_and_four_device_snapshots(client, app, monitor):
     app.state.telemetry_source = monitor
     assert_error(await client.get("telemetry/overview"), 401, "UNAUTHORIZED")
