@@ -49,3 +49,12 @@
   - 借鉴 **Vercel AI Chatbot (Artifacts)**：对话与右侧文档/报告预览双栏联动。
   - 借鉴 **RAGFlow**：证据引用标签点击直达 PDF 原文页码。
   - 借鉴 **AG-UI 协议**：规范化后端 `RunEvent` → 前端 SSE 事件结构。
+
+## ADR-007：前端精密工业极简风重构、自研原语与实时证据投影
+- **背景**：Phase 4~5 上线后实机使用暴露出 4 个核心体验问题——页面宣传/提示文案过多（尤其是登录页与常驻 103px 顶栏）、1280px 桌面视口下四栏挤压导致对话区仅剩 446px 且表格断字、对话区操作按钮繁琐（且全站原生 `<select>` 存在双箭头）、右侧“证据与分析”面板仅在提交 `DiagnosisRecord` 后才渲染导致普通对话和流式推理过程全程空白。
+- **决策**：
+  1. **视觉风格**：确立 **高质感冷白精密风（Swiss Industrial Minimalism · Light）**，采用 OKLCH 中性灰白画布 + `1px` 发丝边框 + 精密钴蓝强调色，彩色仅用于主操作与设备状态语义；全站去营销化、去英文装饰眉标，最大化内容与数据可读性。
+  2. **无重型 UI 框架，自研精工原语**：不引入 Ant Design / MUI 等重型组件库，继续基于 `React 19 + Tailwind CSS v4 + ECharts 6 + Lucide`，使用现代原生 Web/CSS 能力（`@layer`、OKLCH、`grid-template-rows` 过渡、Pointer Events 分栏、自研 `Popover / Select / ActionMenu / ResizablePane / ProseTable`）打造轻量可控组件体系。
+  3. **空间与交互瘦身**：全局导航收窄为 `56px` 图标轨、移除常驻 `103px` 顶栏、将会话上下文表单浓缩为输入框上方单行 3 枚微胶囊、对话顶栏 5 个图标按钮合并为 `···` 溢出菜单 + 右侧面板开关。
+  4. **纯前端实时证据投影（不改后端契约）**：前端新增 `extractLiveEvidence` 纯函数解析层，实时消费 SSE 工具流与历史 `tool_result`（含 `details_json`），在对话进行中与普通问答后立即在右侧展示工具进度、设备健康快照卡（`summarize_device_health`）、事件检索卡（`find_code_events`）与手册命中卡，并自动向「波形」Tab 推断设备源与时间窗；当存在正式归档 `DiagnosisRecord` 时无缝置顶。
+- **详细方案与实施计划**：见 [frontend-redesign-spec.md](../architecture/frontend-redesign-spec.md) 与 [frontend-redesign-plan.md](../plans/frontend-redesign-plan.md)。

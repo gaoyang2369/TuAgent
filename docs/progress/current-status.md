@@ -2,7 +2,9 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 全部完成（可交付展示状态）。本次交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
+> **当前阶段**：Phase 0～5 主体全栈交付已完成；当前已启动 **前端样式、布局与实时分析体验优化专项（v2 UI Redesign）**，技术方案与 3 阶段实施计划已冻结，**待执行 Stage 1（设计令牌、自研原语与实时证据解析层）**。
+>
+> 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
 ## 1. 阶段总览
 
@@ -14,7 +16,8 @@
 | Phase 2 | SSE、运行控制与归档 | ✅ 已完成 | 会话、abort/continue、诊断与 Trace | [Phase 2](../evidence/phase-2-verification.md) |
 | Phase 3 | PDF 异步知识库与只读遥测 | ✅ 已完成 | 上传、索引、Range、series/events/health | [Phase 3](../evidence/phase-3-verification.md) |
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
-| Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 本次交付完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
+| Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
+| UI v2 | 前端精密极简风重构与实时分析盘活 | ⏳ 规划完成，待执行 Stage 1 | [技术方案](../architecture/frontend-redesign-spec.md)、[实施计划](../plans/frontend-redesign-plan.md)、[ADR-007](../product/product-decisions.md) | 待 Stage 1~3 分步验收 |
 
 ## 2. 最近完成项
 
