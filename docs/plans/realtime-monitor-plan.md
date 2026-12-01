@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage H** | 新增轻量全厂快照接口 `GET /api/v1/telemetry/overview` 与合并事件查询 `events?code_field=all`，保障 5s 轮询低延迟与单次扫表 | `backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`、`backend/tests/`、`docs/architecture/api-contract.md` | ⏳ 待实施 |
+| **Stage H** | 新增轻量全厂快照接口 `GET /api/v1/telemetry/overview` 与合并事件查询 `events?code_field=all`，保障 5s 轮询低延迟与单次扫表 | `backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`、`backend/tests/`、`docs/architecture/api-contract.md` | ✅ 已完成，见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) |
 | **Stage I** | 落地独立 `/monitor` 实时监控页、4 设备状态带、KPI 摘要、ECharts 双联同步波形 + 故障/报警 `markLine`/`markArea` 标注、长窗包络下钻、Live 自动暂停与 `/workspace` 双向联动 | `frontend/src/api/telemetry.ts`、`types.ts`、`lib/telemetrySignals.ts`、`lib/monitorChart.ts`、`components/Chart.tsx`、`AppLayout.tsx`、`SessionContext.tsx`、`Monitor*.tsx`、`pages/MonitorPage.tsx`、`WorkspacePage.tsx`、`main.tsx`、`styles.css`、`frontend/e2e/` | ⏳ 待实施 |
 
 ---
@@ -24,21 +24,21 @@
 2. 扩展 `GET /api/v1/telemetry/sources/{table_name}/events` 支持 `code_field=all`，在一次只读扫表内同时完成 `fault_code` 与 `alarm_code` 状态机扫描，完整输出触发/清除/持续时长与边界态。
 
 ### H.2 任务拆解
-- [ ] **实现全厂快照与短 TTL 摘要缓存**（`backend/app/services/telemetry_service.py`）：
+- [x] **实现全厂快照与短 TTL 摘要缓存**（`backend/app/services/telemetry_service.py`）：
   - 在单个只读上下文内对 4 台设备各读取 `limit=1, newest_first=True` 的最新 1 行快照（含 `status`、`fault_code`、`alarm_code`、全部 18 个数值信号、`control_word`、`status_word`、`system_run_time`）。
   - 对每个数值字段应用 `valid_value()`（确保 `air_intake_temp == -200` 转为 `null`）及 `scale_factor`/`offset_value` 换算；输出 `lag_seconds` 与 `online_status`（`online <= 15s` / `delayed <= 60s` / `offline > 60s` 或无样本），提取 `active_fault` / `active_alarm`。
   - 增加线程安全的短 TTL 缓存（默认 `15s`，按 `(source_instance, summary_window_seconds)` 隔离，失败不缓存，返回副本）用于缓存各设备近 `summary_window_seconds` 的 `fault_trigger_count`、`alarm_trigger_count`、`latest_fault`、`latest_alarm`；支持通过参数覆盖窗口（`300..86400`，默认 `3600`）。
-- [ ] **实现 `events?code_field=all` 单次扫表合并扫描**（`backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`）：
+- [x] **实现 `events?code_field=all` 单次扫表合并扫描**（`backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`）：
   - 保留 `code_field="fault_code"` 与 `"alarm_code"` 既有响应结构 100% 兼容。
   - 当 `code_field == "all"` 时，单次 `SampleWindow` 读取 `("fault_code", "alarm_code")` 并分别运行 `_EventScan`（复用 `find_events` 语义），返回 `fault_events`、`alarm_events` 及合并后按触发/首见时间倒序的 `events`（每项带 `code_field`）。
   - 注意：`target_code` 仅在单字段模式或按精确码筛选时生效，非法参数返回 `400 VALIDATION_ERROR`。
-- [ ] **注册路由与统一鉴权**（`backend/app/api/v1/telemetry.py`）：
+- [x] **注册路由与统一鉴权**（`backend/app/api/v1/telemetry.py`）：
   - 挂载 `GET /api/v1/telemetry/overview`（带 `CurrentUser` 鉴权，遥测连接异常统一返回 `503 TELEMETRY_UNAVAILABLE`）。
   - 保持不暴露“模拟/仿真”字样，设备标识统一来自 `device_registry.DEVICES`。
-- [ ] **补充后端自动化测试**（`backend/tests/`）：
+- [x] **补充后端自动化测试**（`backend/tests/`）：
   - 覆盖 `overview` 鉴权（未登录 401）、4 设备脱敏显示名、`-200` 哨兵置 `null`、`online`/`delayed`/`offline` 三态判定、活跃故障/报警识别、15s 摘要缓存命中与失败不缓存；
   - 覆盖 `events?code_field=all` 同时捕获 `F07011` 与 `A07910`、`continued_from_before_window` 与 `window_open` 边界态、倒序合并及单字段向后兼容；
-  - 确认核心 SDK 145 项测试与既有后端 78 项测试零回归。
+  - 确认核心 SDK 145 项测试与既有后端 81 项测试零回归（规划中的 78 项为终期收尾前数量）；本阶段新增 33 项，后端合计 114 项通过。
 
 ### H.3 验收标准
 ```powershell
@@ -50,6 +50,8 @@ cd backend
 ```
 - 全部测试与 Lint 退出 0；无新增 Python 依赖；无数据库表结构修改；无对 `dcma` 的写操作。
 - 将验证记录写入 `docs/evidence/realtime-monitor-stage-h-verification.md`，勾选本阶段任务，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
+
+2026-12-01 验收：核心 145 项、后端 114 项与两端 Ruff 全部退出 0。已用离线调用计数验证四台设备同一事务点查、15 秒缓存与单次双字段范围扫描；未执行真实 `dcma` 延迟基准，`<100ms` 目标留待真实环境实测。详见 [Stage H 验证记录](../evidence/realtime-monitor-stage-h-verification.md)。
 
 ---
 

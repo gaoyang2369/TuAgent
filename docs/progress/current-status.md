@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5、UI v2、v3（Stage A～E）与 v3.1（Stage F～G 及终期收尾）已完成（核心 145、后端 81、前端 160 项单测与 19 项模拟 E2E）；**v3.2 实时监控与告警可视化面板规划已冻结（Stage H～I 待实施）**。真实模型复验仍为后续工作。详见 [终期收尾验收](../evidence/product-v3-1-final-cleanup-verification.md) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
+> **当前阶段**：Phase 0～5、UI v2、v3（Stage A～E）与 v3.1（Stage F～G 及终期收尾）已完成；**v3.2 Stage H 后端轻量只读遥测聚合已完成，Stage I 前端待实施**。本轮核心 145、后端 114 项测试与两端 Ruff 全通过；前端保留上轮 160 项单测与 19 项模拟 E2E 验收，本轮未修改或重跑。真实模型复验仍为后续工作。详见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -20,9 +20,12 @@
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
 | v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A～E（本轮回归验收） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md)、[Stage C 验收](../evidence/product-v3-stage-c-verification.md)、[Stage D 验收](../evidence/product-v3-stage-d-verification.md)、[v3 完整验收](../evidence/product-v3-upgrade-verification.md) |
 | v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F～G 已完成 | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)、[v3.1 完整验收](../evidence/product-v3-1-refinement-verification.md) |
-| v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | 📋 规划已冻结（Stage H～I 待实施） | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | 待 Stage H～I 实施验收 |
+| v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H 后端已完成；Stage I 前端待实施 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) |
 
 ## 2. 最近完成项
+
+- **v3.2 Stage H 完成**：新增 JWT 鉴权的 `/telemetry/overview`，同一只读事务点查四台设备快照，输出完整 18 数值字段与控制字/状态字/运行时长，严格过滤无效值并换算；新增在线三态、活跃故障/报警及按数据源实例/窗口隔离的 15 秒摘要缓存。缓存合并并发读取、返回深副本，失败不缓存且不回退过期值。
+- `events?code_field=all` 使用一次前驱点查和一次双字段范围扫描，复用两个 SDK `_EventScan`，保留完整边界与重复时间戳冲突语义；合并列表倒序并带 `code_field`，单字段接口保持兼容。核心 **145**、后端 **114**（原有 81 + 新增 33）项与两端 Ruff 全通过。仅修改 `backend/` 与相关文档，无依赖、模型/迁移、核心 SDK 或前端变更；测试使用离线遥测与临时业务 SQLite，真实 `dcma` 延迟指标尚未实测。详见 [Stage H 验证记录](../evidence/realtime-monitor-stage-h-verification.md)。
 
 - **v3.2 实时监控与告警可视化面板规划冻结**：结合 `dcma` 只读库 31 字段元数据、实测事件链路与现行冷白精密界面，完成 [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[API 契约增量](../architecture/api-contract.md) 与 [Stage H～I 实施计划](../plans/realtime-monitor-plan.md)，明确独立 `/monitor` 路由、四维触发条件、双联同步波形与故障/报警 `markLine`/`markArea` 标注、短/长窗分层下钻、轻量 `/overview` + `events?code_field=all` 接口及与 `/workspace` 的双向联动闭环。
 
@@ -95,7 +98,7 @@
 
 ## 4. 已知限制与下一步
 
-- **下一步开发任务（v3.2 Stage H → Stage I）**：按 [realtime-monitor-spec.md](../architecture/realtime-monitor-spec.md) 与 [realtime-monitor-plan.md](../plans/realtime-monitor-plan.md) 先实施 Stage H（后端 `GET /api/v1/telemetry/overview` 与 `events?code_field=all`），再实施 Stage I（前端 `/monitor` 实时监控页、双联波形、事件标注与工作台双向联动）。
+- **下一步开发任务（v3.2 Stage I）**：Stage H 的 `GET /api/v1/telemetry/overview` 与 `events?code_field=all` 已可对接。按 [realtime-monitor-spec.md](../architecture/realtime-monitor-spec.md) 与 [realtime-monitor-plan.md](../plans/realtime-monitor-plan.md) 实施前端 `/monitor` 实时监控页、双联波形、事件标注与工作台双向联动；真实数据库环境另行验证快照接口 `<100ms` 延迟目标。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。
 - **v3 本轮回归验收完成，下一步为真实环境复验**：三种真实模型场景（未选设备澄清、近一周六章节图表报告、默认最近一小时排查）本轮未执行。图表只校验声明结构，数据来源真实性仍依赖核心工具证据与报告规程；本次浏览器验收使用离线契约数据，不能据此宣称真实模型始终遵守输出纪律。
 - UI v2 已收官；v3 工作台采用单一规划面板，旧快照/波形/工具时间线/Trace 瀑布图及专属测试已移除。未知统计值仍不得补零，不能把工具快照误作正式归档。历史会话默认收起，手动开关优先且新运行复位；归档事件不再强制展开。<=1000px 面板纵向排列。命令面板仍仅加载最近会话第一页，其他原生模态框打开时不抢占 Ctrl+K 焦点。

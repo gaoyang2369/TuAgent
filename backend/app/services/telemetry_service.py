@@ -9,12 +9,20 @@ from weakref import WeakKeyDictionary
 from tuagent import ToolCall, ToolExecutor, ToolRegistry
 from tuagent.telemetry.contracts import (
     PERIOD_MS,
+    RETENTION_MS,
     EventArgs,
     NumericField,
+    SourceArgs,
     TelemetryError,
 )
-from tuagent.telemetry.data import load_metadata, sample_time, time_range, valid_value
-from tuagent.telemetry.events import find_events
+from tuagent.telemetry.data import (
+    beijing,
+    load_metadata,
+    sample_time,
+    time_range,
+    valid_value,
+)
+from tuagent.telemetry.events import _EventScan, find_events
 from tuagent.telemetry.health import register_health_summary_tool
 from tuagent.telemetry.mysql import FIELDS, MAX_WINDOW_ROWS
 from tuagent.telemetry.query import query_window
@@ -30,6 +38,14 @@ SERIES_FIELDS = NUMERIC | {
     "status_word",
     "control_word",
 }
+CODES = ("fault_code", "alarm_code")
+SNAPSHOT_SIGNALS = (
+    *get_args(NumericField),
+    "control_word",
+    "status_word",
+    "system_run_time",
+)
+SNAPSHOT_FIELDS = ("status", *CODES, *SNAPSHOT_SIGNALS)
 
 
 def source_list():
@@ -70,6 +86,38 @@ class MetadataCache:
 _metadata_cache = MetadataCache()
 
 
+class OverviewSummaryCache:
+    """Cache only summaries; serialize refreshes before opening a read transaction."""
+
+    def __init__(self, ttl_seconds=15.0, clock=time.monotonic):
+        self.ttl_seconds = ttl_seconds
+        self.clock = clock
+        self.sources = WeakKeyDictionary()
+        self.lock = Lock()
+
+    def get(self, source, seconds):
+        with self.lock:
+            entries, source_lock = self.sources.setdefault(source, ({}, Lock()))
+        with source_lock:
+            now = self.clock()
+            for key in list(entries):
+                if now >= entries[key][0]:
+                    del entries[key]
+            cached = entries.get(seconds)
+            summaries = deepcopy(cached[1]) if cached is not None else None
+            result = _read_overview(source, seconds, summaries)
+            # Publish only after all four devices and transaction exit succeed.
+            if cached is None:
+                entries[seconds] = (
+                    self.clock() + self.ttl_seconds,
+                    deepcopy([item["recent_summary"] for item in result["items"]]),
+                )
+            return result
+
+
+_overview_summary_cache = OverviewSummaryCache()
+
+
 def error(status, message):
     if status in {"configuration_error", "read_error"}:
         return AppError(503, "TELEMETRY_UNAVAILABLE", "遥测库暂不可用")
@@ -98,12 +146,29 @@ def window_for(args):
 class SampleWindow:
     """Read the chart and adjacent predecessor once for both SDK event scans."""
 
-    def __init__(self, db, table, fields, window):
+    def __init__(self, db, table, fields, window, *, full_predecessor=False):
         self.db = db
         self.start = window.available_start
         self.prior = []
         self.rows = []
         start = max(window.cutoff_ms, self.start - PERIOD_MS)
+        if full_predecessor:
+            # Match find_events, including distant and duplicate predecessors,
+            # without its per-field fallback that would rescan the window.
+            start = self.start
+            if self.start < window.available_end:
+                prior = list(
+                    db.samples(
+                        table,
+                        fields,
+                        window.cutoff_ms,
+                        self.start,
+                        limit=1,
+                        newest_first=True,
+                    )
+                )
+                if prior:
+                    start = int(prior[0]["timestamp"])
         for row in db.samples(table, fields, start, window.available_end):
             if len(self.prior) + len(self.rows) >= MAX_WINDOW_ROWS:
                 raise TelemetryError("window_row_limit", "请缩短遥测窗口")
@@ -135,6 +200,162 @@ class SampleWindow:
             # Distinguish unknown_sampling_gap from unknown_missing_predecessor.
             reader = self.db
         return find_events(reader, args, window, definition)
+
+
+def scan_all(db, args, window, fields, *, health_summary=False):
+    samples = SampleWindow(db, args.table_name, CODES, window, full_predecessor=True)
+    scans = {
+        name: _EventScan(
+            args.model_copy(update={"code_field": name}),
+            window,
+            fields[name],
+            health_summary=health_summary,
+        )
+        for name in CODES
+    }
+    for rows in (samples.prior, samples.rows):
+        for row in rows:
+            for scan in scans.values():
+                scan.add(row)
+    return {name: scan.result() for name, scan in scans.items()}
+
+
+def all_events(source, args):
+    window = window_for(args)
+    with source.read() as db:
+        fields, identity = definitions(db, args, CODES)
+        reports = scan_all(db, args, window, fields)
+    merged = [
+        {**event, "code_field": name}
+        for name, report in reports.items()
+        for event in report["events"]
+    ]
+    merged.sort(
+        key=lambda event: (event["trigger"] or event["first_observed"])["timestamp_ms"],
+        reverse=True,
+    )
+    return {
+        **identity,
+        "code_field": "all",
+        "requested_range": time_range(window.start_ms, window.end_ms),
+        "fault_events": reports["fault_code"],
+        "alarm_events": reports["alarm_code"],
+        "events": merged,
+        "events_truncated": any(
+            report["events_truncated"] for report in reports.values()
+        ),
+    }
+
+
+def snapshot_value(name, value, definition):
+    if not valid_value(name, value, definition):
+        return None
+    if name in NUMERIC:
+        try:
+            value = float(value) * float(definition["scale_factor"]) + float(
+                definition["offset_value"]
+            )
+            if not math.isfinite(value):
+                return None
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return value
+
+
+def recent_summary(db, device, seconds, read_ms, fields):
+    args = EventArgs(table_name=device.table_name, last_seconds=seconds)
+    window = query_window(args, read_ms)
+    reports = scan_all(db, args, window, fields, health_summary=True)
+    summary = {}
+    for kind, name in zip(("fault", "alarm"), CODES):
+        report = reports[name]
+        latest = report["latest_confirmed_trigger"]
+        summary[f"{kind}_trigger_count"] = report["new_trigger_count"]
+        summary[f"latest_{kind}"] = (
+            {
+                "code": latest["code"],
+                "timestamp_ms": latest["trigger"]["timestamp_ms"],
+                "time_beijing": latest["trigger"]["time_beijing"],
+            }
+            if latest
+            else None
+        )
+    return summary
+
+
+def _read_overview(source, seconds, summaries):
+    items = []
+    with source.read() as db:
+        read_ms = time.time_ns() // 1_000_000
+        for index, device in enumerate(device_registry.DEVICES):
+            fields, _ = definitions(
+                db, SourceArgs(table_name=device.table_name), SNAPSHOT_FIELDS
+            )
+            rows = list(
+                db.samples(
+                    device.table_name,
+                    SNAPSHOT_FIELDS,
+                    max(0, read_ms - RETENTION_MS),
+                    read_ms + 60_000,
+                    limit=1,
+                    newest_first=True,
+                )
+            )
+            row = rows[0] if rows else {}
+            timestamp = int(row["timestamp"]) if row else None
+            lag = max(0, read_ms - timestamp) / 1000 if timestamp is not None else None
+            values = {
+                name: snapshot_value(name, row.get(name), fields[name])
+                for name in SNAPSHOT_FIELDS
+            }
+            items.append(
+                {
+                    "table_name": device.table_name,
+                    "device_id": device.device_id,
+                    "display_name": device.display_name,
+                    "model_series": device.model_series,
+                    "online_status": (
+                        "offline"
+                        if lag is None or lag > 60
+                        else "delayed"
+                        if lag > 15
+                        else "online"
+                    ),
+                    "lag_seconds": lag,
+                    "latest_timestamp_ms": timestamp,
+                    "latest_time_beijing": beijing(timestamp)
+                    if timestamp is not None
+                    else None,
+                    **{name: values[name] for name in ("status", *CODES)},
+                    "active_fault": values["fault_code"]
+                    if values["fault_code"] != "0"
+                    else None,
+                    "active_alarm": values["alarm_code"]
+                    if values["alarm_code"] != "0"
+                    else None,
+                    "signals": {name: values[name] for name in SNAPSHOT_SIGNALS},
+                    "recent_summary": (
+                        summaries[index]
+                        if summaries is not None
+                        else recent_summary(db, device, seconds, read_ms, fields)
+                    ),
+                }
+            )
+    return {
+        "read_at_ms": read_ms,
+        "read_at_beijing": beijing(read_ms),
+        "summary_window_seconds": seconds,
+        "items": items,
+    }
+
+
+def overview(source, summary_window_seconds=3600):
+    if (
+        type(summary_window_seconds) is not int
+        or not 300 <= summary_window_seconds <= 86400
+    ):
+        raise AppError(400, "VALIDATION_ERROR", "摘要窗口需为 300 至 86400 秒的整数")
+    return _overview_summary_cache.get(source, summary_window_seconds)
 
 
 def events(source, args):
