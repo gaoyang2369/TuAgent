@@ -1,5 +1,6 @@
 """Run a diagnosis and render or save its supporting evidence."""
 
+from .plan import PlanArgs, PlanStep, register_plan_tool
 from .record import (
     DiagnosisRecord,
     EventClaim,
@@ -35,6 +36,9 @@ __all__ = [
     "EventClaim",
     "ManualCauseClaim",
     "TelemetryClaim",
+    "PlanArgs",
+    "PlanStep",
+    "register_plan_tool",
     "build_diagnosis_agent",
     "register_diagnosis_record_tool",
     "render_diagnosis_markdown",

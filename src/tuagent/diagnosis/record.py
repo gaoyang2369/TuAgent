@@ -1,14 +1,17 @@
 """Structured diagnosis claims checked against model-visible business tool receipts."""
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 
 from ..telemetry.contracts import CodeField
+from ..telemetry.data import BEIJING, EPOCH
 from ..tools import ToolContext, ToolOutput, ToolRegistry
 from .types import Payload, Receipt
 
@@ -55,7 +58,8 @@ class TelemetryClaim(_RecordModel):
         description=(
             "query_telemetry 原始点必须省略 metric 或填 null。仅对 summarize_telemetry "
             "结果填写 min、max、mean、rate_per_second、total_ms 或 longest_continuous_ms，"
-            "对 summarize_device_health 结果填写 min、max 或 latest，均须与引用值对应。"
+            "对 summarize_device_health 结果填写 min、max、mean 或 latest；mean 使用信号的 ref "
+            "与请求窗口起始时间或区间，均须与引用值对应。"
         ),
     )
 
@@ -179,6 +183,20 @@ class _Evidence:
                 if key in page:
                     self.scan(page[key])
             for name, stats in page.get("signal_stats", {}).items():
+                bounds = page.get("requested_range", {})
+                start, end = bounds.get("start_beijing"), bounds.get("end_beijing")
+                if start and end:
+                    refs = [stats.get("ref") or page.get("ref")]
+                    if not refs[0]:
+                        # Older saved health receipts exposed only point refs.
+                        refs = [
+                            point["ref"] for metric in ("min", "max", "latest")
+                            if (point := stats.get(metric))
+                        ]
+                    for ref in set(refs):
+                        if ref:
+                            self.signal(ref, name, "mean", stats.get("mean"), stats["unit"],
+                                        (start, f"[{start}, {end})"))
                 for metric in ("min", "max", "latest"):
                     point = stats.get(metric)
                     if point:
@@ -192,15 +210,45 @@ class _Evidence:
                         )
 
 
-def _matches(key: str, claimed: Any, observed: Any) -> bool:
+def _time_key(value: Any) -> int | tuple[int, int] | None:
+    if not isinstance(value, str):
+        return None
+    if value.startswith("[") and value.endswith(")"):
+        parts = value[1:-1].split(",")
+        if len(parts) == 2:
+            start, end = (_time_key(part.strip()) for part in parts)
+            if isinstance(start, int) and isinstance(end, int):
+                return start, end
+        return None
+    if not re.match(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}", value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=BEIJING)
+        delta = parsed - EPOCH
+        return (delta.days * 86400 + delta.seconds) * 1000 + delta.microseconds // 1000
+    except (ValueError, OverflowError):
+        return None
+
+
+def _matches(key: str, claimed: Any, observed: Any, *, metric: str | None = None) -> bool:
     if (
         key == "value"
         and isinstance(claimed, (int, float))
         and isinstance(observed, (int, float))
     ):
-        return abs(claimed - observed) <= 1e-6
-    if key == "time_beijing" and isinstance(observed, tuple):
-        return claimed in observed
+        tolerance = max(1e-2, abs(observed) * 1e-3) if metric in (
+            "mean", "rate_per_second"
+        ) else 1e-4
+        return abs(claimed - observed) <= tolerance
+    if key in ("time_beijing", "trigger_beijing"):
+        if isinstance(observed, tuple):
+            return any(_matches(key, claimed, time) for time in observed)
+        if claimed == observed:
+            return True
+        normalized = _time_key(claimed)
+        return normalized is not None and normalized == _time_key(observed)
     return claimed == observed
 
 
@@ -210,7 +258,10 @@ def _check_fields(label: str, candidates: list[Payload], fields: Payload) -> lis
     for key, claimed in fields.items():
         if claimed is None:
             continue
-        candidates = [row for row in candidates if _matches(key, claimed, row[key])]
+        candidates = [
+            row for row in candidates
+            if _matches(key, claimed, row[key], metric=row.get("metric"))
+        ]
         if not candidates:
             return [f"{label}: {key}={claimed!r} 与回执不一致"]
     return []

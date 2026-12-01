@@ -24,6 +24,7 @@ from tuagent.diagnosis import (
     verify_diagnosis_record,
 )
 from tuagent.diagnosis.types import Receipt
+from tuagent.diagnosis.record import _matches
 from tuagent.manual.index import write_index
 from tuagent.manual.parser import parse_pages
 from tuagent.telemetry.contracts import PROFILE, WindowArgs
@@ -243,6 +244,81 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
         record.telemetry_claims[0].value = 999.0
         self.assertIn("value", verify_diagnosis_record(record, receipts)[0])
 
+    async def test_health_mean_window_ref_and_legacy_receipts(self) -> None:
+        receipts = await self.receipts(
+            call("summarize_device_health", **WINDOW, signals=["dc_voltage"])
+        )
+        data = receipts[0]["result"]
+        stats = data["signal_stats"]["dc_voltage"]
+        record = claim_record()
+        record.manual_causes.clear()
+        record.telemetry_claims = [record.telemetry_claims[1].model_copy(update={
+            "ref": stats["ref"], "value": 675.4,
+            "time_beijing": beijing(BASE).replace("T", " ").replace(".000+08:00", ""),
+        })]
+        self.assertEqual(verify_diagnosis_record(record, receipts), [])
+        record.telemetry_claims[0].time_beijing = record.requested_range_beijing.replace(".000", "")
+        self.assertEqual(verify_diagnosis_record(record, receipts), [])
+        good = record.model_dump()
+        for key, value in (
+            ("value", 676.0), ("ref", "invented/window/ref"), ("metric", "max"),
+            ("time_beijing", beijing(BASE + 1)), ("unit", "kV"), ("field", "motor_temp"),
+        ):
+            with self.subTest(key=key):
+                changed = DiagnosisRecord.model_validate(good)
+                setattr(changed.telemetry_claims[0], key, value)
+                self.assertTrue(verify_diagnosis_record(changed, receipts))
+        # Historical health output had no aggregate ref; only actually returned refs qualify.
+        del stats["ref"]
+        record.telemetry_claims[0].ref = stats["max"]["ref"]
+        self.assertEqual(verify_diagnosis_record(record, receipts), [])
+
+    async def test_iso_normalization_for_points_events_and_millisecond_mismatch(self) -> None:
+        receipts = await self.receipts(*reads())
+        record = claim_record()
+        for claim in record.telemetry_claims:
+            claim.time_beijing = claim.time_beijing.replace(".000", "").replace("T", " ")
+        record.events[0].trigger_beijing = beijing(T).replace(".000+08:00", "")
+        self.assertEqual(verify_diagnosis_record(record, receipts), [])
+        for changed_time in (beijing(T + 1), beijing(T).replace("+08:00", "+07:00"), "not ISO"):
+            with self.subTest(changed_time=changed_time):
+                record.telemetry_claims[0].time_beijing = changed_time
+                self.assertIn("time_beijing", verify_diagnosis_record(record, receipts)[0])
+
+    def test_rounding_tolerance_only_applies_to_derived_metrics(self) -> None:
+        for metric, observed, good, bad in (
+            ("mean", 123.4567, 123.46, 124.0),
+            ("rate_per_second", -0.0067, -0.01, -0.03),
+            ("mean", 0.0, 0.009, 0.011),
+            (None, 800, 800.00009, 800.001),
+            ("max", 800, 800.00009, 800.001),
+            ("latest", 800, 800.00009, 800.001),
+        ):
+            with self.subTest(metric=metric, observed=observed):
+                self.assertTrue(_matches("value", good, observed, metric=metric))
+                self.assertFalse(_matches("value", bad, observed, metric=metric))
+        self.assertFalse(_matches("time_beijing", "2026-12-01", "2026-12-01T00:00:00+08:00"))
+        self.assertFalse(_matches("time_beijing", "broken", ("also broken",)))
+        self.assertTrue(_matches("time_beijing", "2026-12-01 00:00:00.123", "2026-12-01T00:00:00.123+08:00"))
+        self.assertFalse(_matches("time_beijing", "2026-12-01 00:00:00.124", "2026-12-01T00:00:00.123+08:00"))
+
+    async def test_rate_rounding_keeps_metric_source_and_unit_checks(self) -> None:
+        receipts = await self.receipts(
+            call("summarize_telemetry", **WINDOW, fields=["dc_voltage"], bucket_seconds=6,
+                 metrics=["rate"])
+        )
+        record = claim_record()
+        record.manual_causes.clear()
+        record.events.clear()
+        record.telemetry_claims = [record.telemetry_claims[1].model_copy(update={
+            "metric": "rate_per_second", "value": 83.33, "unit": "V/s",
+        })]
+        self.assertEqual(verify_diagnosis_record(record, receipts), [])
+        for key, value in (("value", 84.0), ("metric", "mean"), ("unit", "V"), ("ref", "fake")):
+            changed = record.model_copy(deep=True)
+            setattr(changed.telemetry_claims[0], key, value)
+            self.assertTrue(verify_diagnosis_record(changed, receipts))
+
     async def test_model_corrects_submission_and_reuses_saved_evidence(self) -> None:
         record = claim_record()
         bad = record.model_dump()
@@ -273,7 +349,7 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
             publish,
         )
         agent = self.agent(model)
-        self.assertEqual(len(agent.tool_executor().declarations()), 9)
+        self.assertEqual(len(agent.tool_executor().declarations()), 10)
         self.assertFalse(agent.tool_executor().is_read_only("submit_diagnosis_record"))
         result = await agent.run("生成诊断报告")
         self.assertEqual(result.text, render_diagnosis_markdown(record))

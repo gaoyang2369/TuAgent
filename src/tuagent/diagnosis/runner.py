@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -36,7 +36,27 @@ from .report import (
 )
 from .types import Payload, Receipt
 from .record import register_diagnosis_record_tool
+from .plan import register_plan_tool
 from .voltage import voltage_read
+
+OUTPUT_DISCIPLINE = """通用输出纪律：
+任何包含工具调用的轮次禁止输出过程旁白、校验重试自语或失败后的自言自语，直接调用工具。
+仅在最终不再调用工具的轮次给出正式完整回答；工具错误需根据回执修正，不得伪造成功。
+面向用户的规划目标、标题、进展、正文、表格与图表一律使用设备显示名，严禁暴露 sim_* 表名，
+不得由表名猜测故障。底层表名仅用于内部选源、工具参数与结构化证据 ref。
+用户明确的设备和时间窗优先；未指定时间且无显式默认窗时，日常查询/故障排查默认最近 1 小时
+（last_seconds=3600），运行状态报告默认最近 24 小时（last_seconds=86400），回答注明统计时段。
+以注入的当前北京时间理解日期，无需为了查当前时间额外调用工具；相对窗口以工具回执固定起止。
+既无默认设备、用户也未明确设备时，主动简短询问目标设备，列出可选设备显示名或询问是否巡检全部。
+仅提到 G120_SIM 不等于选定设备，不得盲扫四张表。纯手册知识问题不必询问设备或读取遥测。
+"""
+
+_DEFAULT_DEVICE_ALIASES = {
+    "sim_normal": "1# 变频电机",
+    "sim_f07900_blocked": "2# 变频电机",
+    "sim_f30002_overvoltage": "3# 变频电机",
+    "sim_f07011_overtemp": "4# 变频电机",
+}
 
 FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
 根据用户实际所问选工具。手册原因、最短时间等知识问题直接 search_manual；
@@ -129,10 +149,20 @@ def build_diagnosis_agent(
     max_run_seconds: float | None = None,
     max_tool_calls: int | None = 36,
     max_consecutive_tool_errors: int | None = 3,
+    device_aliases: Mapping[str, str] | None = None,
+    extra_system_prompt: str | None = None,
+    enable_plan_tool: bool = True,
 ) -> Agent:
     """Assemble a multi-turn G120 agent using its committed, uncompressed receipts."""
     skills = load_builtin_diagnosis_skills()
     prompt = skills.catalog_prompt()
+    prompt += "\n\n" + OUTPUT_DISCIPLINE
+    if enable_plan_tool:
+        prompt += "\n多步分析、诊断、报告任务先调用 update_plan 制定 3–6 步中文规划，推进时更新完整进度。"
+    else:
+        prompt += "\n本次未启用 update_plan，直接使用可用工具执行任务。"
+    aliases = {**_DEFAULT_DEVICE_ALIASES, **(device_aliases or {})}
+    prompt += "\n内部选源映射（表名 -> 面向用户的设备显示名）：" + json.dumps(aliases, ensure_ascii=False)
     if window is not None:
         window.require_window()
         prompt += (
@@ -152,6 +182,10 @@ def build_diagnosis_agent(
         )
     register_manual_tools(registry, index_dir=index_dir, chinese_pilot=manual_pilot)
     register_skill_tools(registry, skills)
+    if enable_plan_tool:
+        register_plan_tool(registry)
+    if extra_system_prompt:
+        prompt += "\n\n" + extra_system_prompt
     # The serial submit handler sees prior results even within the current tool batch.
     register_diagnosis_record_tool(registry, lambda: tool_receipts(agent.history))
     agent = Agent(
@@ -207,7 +241,8 @@ def diagnosis_agent(
         provider,
         tools=registry,
         max_turns=18,
-        system_prompt=instructions + "\n\n" + scope,
+        system_prompt=instructions + "\n\n" + OUTPUT_DISCIPLINE + "\n内部选源映射："
+        + json.dumps(_DEFAULT_DEVICE_ALIASES, ensure_ascii=False) + "\n\n" + scope,
     )
 
 

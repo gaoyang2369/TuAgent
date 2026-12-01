@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 与 UI v2（Stage 1～4）已完成；**v3 产品体验与核心流程重构（ADR-008）技术规范与 5 阶段实施计划已冻结**，下一步进入 **v3 Stage A**（核心 SDK 规划工具、健康汇总单次扫表与趋势桶、校验修复及运行报告 Skill 重构）。
+> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A 已完成**。核心 SDK 已交付规划工具、健康汇总单次扫表与趋势桶、证据校验修复及六章节运行报告规程；下一步为 **v3 Stage B**（后端设备台账、SSE 规划事件与会话策略），本次未实施后续阶段。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -10,7 +10,7 @@
 
 | Phase | 目标 | 状态 | 关键产出 | 验收证据 |
 |---|---|---|---|---|
-| 前置 | 核心诊断 SDK 与 CLI | ✅ 已完成 | `src/tuagent/`、核心离线回归 | 125 项核心测试 |
+| 前置 | 核心诊断 SDK 与 CLI | ✅ 已完成 | `src/tuagent/`、核心离线回归 | 139 项核心测试（含 v3 Stage A 新增 14 项） |
 | Phase 0 | Monorepo 规范与架构契约 | ✅ 已完成 | `AGENTS.md`、六类文档、DDL/API | [Phase 0](../evidence/phase-0-verification.md) |
 | Phase 1 | 鉴权、业务库迁移与隔离 | ✅ 已完成 | FastAPI、ORM、JWT、RBAC | [Phase 1](../evidence/phase-1-verification.md) |
 | Phase 2 | SSE、运行控制与归档 | ✅ 已完成 | 会话、abort/continue、诊断与 Trace | [Phase 2](../evidence/phase-2-verification.md) |
@@ -18,9 +18,12 @@
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
-| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ⏳ 规划已冻结（待 Stage A） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | 待各阶段验收留档 |
+| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A；⏳ Stage B～E | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md) |
 
 ## 2. 最近完成项
+
+- **v3 Stage A 核心 SDK 完成**：新增严格模型的串行 `update_plan` 工具；工厂新增可选设备别名、附加系统提示与规划工具开关，既有参数默认值及 `TableName` 保持兼容。健康汇总复用事件状态机，改为一次全窗流式扫描与至多两次共享前驱查询；新增 12～32 个自适应趋势/事件桶，保留原始统计精度，优先裁剪图表细节。补齐健康均值窗口引用、毫秒级 ISO 时间匹配与派生指标容差；六章节报告及其余 Skills/系统 Prompt 统一规划、显示名、默认窗和工具轮次纪律。
+- Stage A 验证：`python -m unittest discover -s tests -v` **139 项全部通过**（原有 125 + 新增 14），`ruff check .` 通过；100 组混合窗口与重构前实现的 **900 项对比全部一致**。默认新增工具使数量由 9 变为 10，仅相应更新该旧断言，其他原有校验断言保留。未修改 `backend/`、`frontend/`、根依赖或环境文件；未进行 Web/真实模型联调。详见 [Stage A 验收](../evidence/product-v3-stage-a-verification.md)。
 
 - **v3 产品体验与核心流程重构规划冻结**：基于实机 7 项产品批注与全栈源码深挖，完成 [ADR-008](../product/product-decisions.md) 决策记录、[v3 技术规范](../architecture/product-v3-upgrade-spec.md) 与 [v3 实施计划](../plans/product-v3-upgrade-plan.md)（Stage A～E），涵盖思考过程与最终回答分流、右侧自动显隐规划面板、下线实时遥测/时间窗/手册范围胶囊、4 台设备抽象命名、6 章节运行报告模板 + ECharts 交互图表及 8 项性能与交互修复。
 
@@ -58,6 +61,7 @@
 
 ## 4. 已知限制与下一步
 
+- **v3 下一步为 Stage B**：接入后端设备台账与当前北京时间注入、SSE `plan_update`、默认会话策略及 Trace 过滤；Stage C/D 再消费规划回执与 `chart` 声明。Stage A 仅完成 SDK 和规程，不能视为 Web 界面或真实模型遵循规程的端到端验收。
 - UI v2 四阶段全部收官。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」，零/未知触发数保持中性；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。命令面板仅加载最近会话第一页；其他原生模态框打开时不抢占 Ctrl+K 焦点。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。

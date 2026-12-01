@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage A** | 核心 SDK 规划工具、健康汇总三扫合一与趋势桶、校验修复及报告 Skill 模板重构 | `src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`src/tuagent/telemetry/health.py`、`tests/` | ⏳ 待执行 |
+| **Stage A** | 核心 SDK 规划工具、健康汇总三扫合一与趋势桶、校验修复及报告 Skill 模板重构 | `src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`src/tuagent/telemetry/health.py`、`tests/` | ✅ 已完成（2026-12-01） |
 | **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ⏳ 待执行 |
 | **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ⏳ 待执行 |
 | **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ⏳ 待执行 |
@@ -26,24 +26,24 @@
 在不破坏既有 125 项核心测试和 `src/tuagent/` 零 Web 依赖红线的前提下，完成 Agent 规划能力、单次扫表健康趋势桶、校验修复及 6 章节运行报告 Skill 重构。
 
 ### A.2 任务拆解
-- [ ] **新增 `update_plan` 工具**（`src/tuagent/diagnosis/plan.py` + `src/tuagent/diagnosis/runner.py`）：
+- [x] **新增 `update_plan` 工具**（`src/tuagent/diagnosis/plan.py` + `src/tuagent/diagnosis/runner.py`）：
   - 定义 `PlanStep` / `PlanArgs` Pydantic 严格模型并注册为非只读工具 `update_plan`；
   - `build_diagnosis_agent` 新增可选参数 `device_aliases`、`extra_system_prompt`、`enable_plan_tool=True`（保持原有签名与默认行为完全向后兼容）。
-- [ ] **重构 `summarize_device_health` 三扫合一与趋势桶**（`src/tuagent/telemetry/health.py`）：
+- [x] **重构 `summarize_device_health` 三扫合一与趋势桶**（`src/tuagent/telemetry/health.py`）：
   - 将状态统计、信号统计、故障事件扫描、报警事件扫描合并为单次窗口流式遍历（仅保留窗口前至多 2 条前驱查询以判定跨窗延续）；
   - 产出自适应桶宽（12..32 桶）的 `trend_buckets` 与 `event_buckets`；
   - 调整 `_bounded_content` 截断优先级：优先保障 `status_breakdown`、`fault_summary`、`alarm_summary`、`signal_stats`，超限时再精简 `trend_buckets`。
-- [ ] **修复 `submit_diagnosis_record` 校验缺陷**（`src/tuagent/diagnosis/record.py`）：
+- [x] **修复 `submit_diagnosis_record` 校验缺陷**（`src/tuagent/diagnosis/record.py`）：
   - `_Evidence.collect` 补齐 `summarize_device_health` 的 `mean` 索引；
   - `_matches` 对 `time_beijing` 支持 ISO 格式归一化到毫秒级时间戳比对；
   - 对派生指标（`mean`、`rate_per_second`）放宽无害四舍五入容差，保留对编造数值、ref、页码、quote 的严格拦截。
-- [ ] **重构 Skills 与系统输出纪律**（`src/tuagent/diagnosis/skills/*/SKILL.md`、`runner.py`）：
+- [x] **重构 Skills 与系统输出纪律**（`src/tuagent/diagnosis/skills/*/SKILL.md`、`runner.py`）：
   - 重写 `operational-report/SKILL.md`：固化 6 章节模板（综合健康结论 / 运行状态与可用率 / 故障与报警态势 / 关键运行参数评估 / 运维排查与整改建议 / 数据说明与核验附注）及 ```` ```chart ```` ECharts 声明式规范（严禁编造数据点，必须来自工具回执）；
   - 统一 `fault-diagnosis`、`telemetry-analysis`、`diagnostic-report` 与通用系统 Prompt 规则：
     - 多步任务先调 `update_plan`；调用工具的中间轮次**禁止输出过程旁白与校验重试自语**；
     - 面向用户统一使用设备显示名，严禁暴露 `sim_*` 表名；
     - 默认时间窗：日常查询默认最近 1 小时，运行报告默认最近 24 小时；未指定设备且无默认设备时主动简短询问，不再盲扫 4 张表。
-- [ ] **补充核心单元测试**（`tests/`）：
+- [x] **补充核心单元测试**（`tests/`）：
   - 覆盖 `update_plan` schema 与注册；
   - 覆盖 `summarize_device_health` 单次扫表一致性（与旧口径完全一致）及 `trend_buckets` / `event_buckets` 输出；
   - 覆盖 `record.py` 的 `mean` 校验、时间格式归一化、合理浮点容差与严格拦截负例。
@@ -56,6 +56,8 @@ ruff check .
 - 全部核心单元测试（含既有 125 项及新增用例）100% 通过，`ruff check .` 零错误。
 - `src/tuagent/` 无任何 `backend` / `frontend` / Web 框架依赖。
 - 完成原子提交：`feat(core): 新增规划工具、优化健康汇总单次扫表趋势桶并重构运行报告规程`。
+
+验收结果（2026-12-01）：139 项核心测试全部通过（原有 125 + 新增 14），全仓 Ruff 通过；100 组混合窗口的 900 项旧实现对比全部一致。详见 [Stage A 验收记录](../evidence/product-v3-stage-a-verification.md)。仅完成核心 SDK，Stage B～E 保持待执行。
 
 ---
 

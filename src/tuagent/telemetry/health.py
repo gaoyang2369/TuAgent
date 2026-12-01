@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections.abc import Callable
+from functools import partial
 from itertools import groupby
 from pathlib import Path
 from typing import Self
@@ -12,7 +13,6 @@ from pydantic import Field, model_validator
 from ..tools import ToolContext, ToolOutput, ToolRegistry
 from .analytics import _SignalStats
 from .contracts import (
-    CodeField,
     EventArgs,
     NumericField,
     PERIOD_MS,
@@ -28,7 +28,7 @@ from .data import (
     time_range,
     valid_value,
 )
-from .events import find_events
+from .events import _EventScan
 from .mysql import (
     MAX_WINDOW_ROWS,
     MySQLTelemetrySource,
@@ -53,6 +53,56 @@ _DEFAULT_SIGNALS: tuple[NumericField, ...] = (
 _STATES = ("RUNNING", "STOPPED", "FAULT")
 
 
+class _HealthBuckets:
+    """Bounded canonical aggregates; empty buckets stay null, never interpolated."""
+
+    def __init__(self, window: Window, signals: tuple[NumericField, ...]) -> None:
+        span = window.end_ms - window.start_ms
+        nominal = next(
+            width for limit, width in (
+                (7200, 300), (43200, 1800), (129600, 3600),
+                (345600, 10800), (604800, 21600),
+            ) if span <= limit * 1000
+        ) * 1000
+        # Preserve the preferred widths when they produce 12..32 buckets.
+        self.width = max((span + 31) // 32, min(nominal, max(1, span // 12)))
+        self.start = window.start_ms
+        count = (span + self.width - 1) // self.width
+        if span < 12:
+            # Tiny point windows still expose the same 12-bin chart contract.
+            self.width, count = span / 12, 12
+        self.stats = [{name: _SignalStats() for name in signals} for _ in range(count)]
+        self.events = [
+            {**time_range(start, min(start + self.width, window.end_ms)),
+             "fault_triggers": 0, "alarm_triggers": 0}
+            for start in (self.start + i * self.width for i in range(count))
+        ]
+
+    def add(self, name: str, value: float, row: Row) -> None:
+        index = int((int(row["timestamp"]) - self.start) // self.width)
+        self.stats[index][name].add(value, row)
+
+    def trigger(self, key: str, ms: int) -> None:
+        self.events[int((ms - self.start) // self.width)][key] += 1
+
+    def trend(self, metadata: dict[str, Row]) -> Row:
+        signals = {}
+        for name in self.stats[0]:
+            summaries = [bucket[name] for bucket in self.stats]
+            signals[name] = {
+                "unit": metadata[name]["canonical_unit"],
+                "mean": [round(s.total / s.count, 2) if s.count else None for s in summaries],
+                "min": [round(s.minimum[0], 2) if s.minimum else None for s in summaries],
+                "max": [round(s.maximum[0], 2) if s.maximum else None for s in summaries],
+            }
+        return {
+            "bucket_seconds": self.width / 1000,
+            "labels": [b["start_beijing"][5:16].replace("T", " ") for b in self.events],
+            "start_ms": [b["start_ms"] for b in self.events],
+            "signals": signals,
+        }
+
+
 class HealthSummaryArgs(WindowArgs):
     signals: list[NumericField] | None = Field(
         default=None, min_length=1, max_length=12
@@ -71,9 +121,21 @@ def _operating_stats(
     metadata: dict[str, Row],
     signals: tuple[NumericField, ...],
 ) -> Row:
-    fields = ("status", *signals)
-    coverage = Coverage(fields)
+    fields = ("status", "fault_code", "alarm_code", *signals)
+    coverage = Coverage(("status", *signals))
     stats = {name: _SignalStats() for name in signals}
+    buckets = _HealthBuckets(window, signals)
+    scans = {
+        key: _EventScan(
+            EventArgs(**args.model_dump(exclude={"signals"}), code_field=name),
+            window, metadata[name], health_summary=True,
+            on_trigger=partial(buckets.trigger, trigger_key),
+        )
+        for key, name, trigger_key in (
+            ("fault_summary", "fault_code", "fault_triggers"),
+            ("alarm_summary", "alarm_code", "alarm_triggers"),
+        )
+    }
     conversion = {}
     for name in signals:
         definition = metadata[name]
@@ -83,6 +145,19 @@ def _operating_stats(
             float(definition["scale_factor"]),
             float(definition["offset_value"]),
         )
+    if window.available_start < window.available_end:
+        # One lookup locates the predecessor, one reconciles every duplicate at
+        # that timestamp for both code fields. Neither reads the window body.
+        code_fields = ("fault_code", "alarm_code")
+        prior = next(iter(db.samples(
+            args.table_name, code_fields, window.cutoff_ms, window.available_start,
+            limit=1, newest_first=True,
+        )), None)
+        if prior is not None:
+            prior_ms = int(prior["timestamp"])
+            for row in db.samples(args.table_name, code_fields, prior_ms, prior_ms + 1):
+                for scan in scans.values():
+                    scan.add(row)
     counts = dict.fromkeys(_STATES, 0)
     durations = dict.fromkeys(_STATES, 0)
     previous_ms: int | None = None
@@ -98,6 +173,8 @@ def _operating_stats(
                 raise TelemetryError(
                     "window_row_limit", "Too many rows; shorten the window"
                 )
+            for scan in scans.values():
+                scan.add(row)
             state = row["status"]
             valid_state = state in counts and valid_value(
                 "status", state, metadata["status"]
@@ -111,7 +188,9 @@ def _operating_stats(
                 validity[name] = valid
                 if valid:
                     scale, offset = conversion[name]
-                    stats[name].add(float(row[name]) * scale + offset, row)
+                    value = float(row[name]) * scale + offset
+                    stats[name].add(value, row)
+                    buckets.add(name, value, row)
             coverage.add(ms, validity)
         state = states.pop() if len(states) == 1 else None
         if (
@@ -140,6 +219,9 @@ def _operating_stats(
         summary = signal.result(
             metadata[name]["canonical_unit"], coverage, {"min", "max", "mean"}
         )
+        summary["ref"] = (
+            f"{args.table_name}/{args.profile_version}/window/{window.start_ms}/{window.end_ms}"
+        )
         summary["latest"] = (
             {"value": signal.last[0], **sample_time(signal.last[1])}
             if signal.last
@@ -156,6 +238,9 @@ def _operating_stats(
         "coverage": coverage.result(window),
         "status_breakdown": breakdown,
         "signal_stats": signal_stats,
+        **{key: scan.result() for key, scan in scans.items()},
+        "trend_buckets": buckets.trend(metadata),
+        "event_buckets": buckets.events,
     }
 
 
@@ -168,6 +253,19 @@ def _bounded_content(result: Row) -> str:
         "content_truncated": True,
         "follow_up": "Request fewer signals or shorter windows for omitted entries.",
     }
+    # Chart detail is expendable before any primary statistical evidence.
+    trend = result.get("trend_buckets", {})
+    view["trend_buckets"] = {**trend, "signals": dict(trend.get("signals", {}))}
+    while view["trend_buckets"]["signals"]:
+        view["trend_buckets"]["signals"].popitem()
+        content = _dump(view)
+        if len(content.encode("utf-8")) <= MODEL_CONTENT_BYTES:
+            return content
+    view.pop("trend_buckets", None)
+    view.pop("event_buckets", None)
+    content = _dump(view)
+    if len(content.encode("utf-8")) <= MODEL_CONTENT_BYTES:
+        return content
     # Keep aggregate counts and the leading codes even for a high-cardinality source.
     for key in ("fault_summary", "alarm_summary"):
         summary = result[key]
@@ -225,17 +323,6 @@ def register_health_summary_tool(
                     read_at_beijing=beijing(window.read_ms),
                     requested_range=time_range(window.start_ms, window.end_ms),
                 )
-                field: CodeField
-                for key, field in (
-                    ("fault_summary", "fault_code"),
-                    ("alarm_summary", "alarm_code"),
-                ):
-                    event_args = EventArgs(
-                        **args.model_dump(exclude={"signals"}), code_field=field
-                    )
-                    result[key] = find_events(
-                        db, event_args, window, metadata[field], health_summary=True
-                    )
         except TelemetryError as exc:
             error = {
                 "status": exc.status,
