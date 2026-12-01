@@ -70,10 +70,13 @@ describe("SSE transport", () => {
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
     expect(cancelled).toBe(true);
   });
-  it("surfaces malformed frames and rejects non-SSE responses", async () => {
-    expect(() =>
-      createSseParser(() => {})("event: run_end\ndata: invalid\n\n"),
-    ).toThrow();
+  it("ignores malformed frames without losing later plan updates and rejects non-SSE responses", async () => {
+    const received: RunEvent[] = [];
+    const parse = createSseParser((event) => received.push(event));
+    parse('event: text_delta\ndata: invalid\n\nevent: run_end\ndata: null\n\n');
+    parse('event: plan_update\ndata: {"run_id":"r","turn":1,"goal":"检查设备","steps":[]}\n\n');
+    parse('event: run_end\ndata: {"run_id":"r","status":"completed"}\n\n');
+    expect(received.map((event) => event.event)).toEqual(["plan_update", "run_end"]);
     await expect(consumeSse(new Response("{}"), () => {})).rejects.toThrow(
       "SSE",
     );

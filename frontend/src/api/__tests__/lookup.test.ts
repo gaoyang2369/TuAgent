@@ -64,3 +64,12 @@ describe("cross-page resource resolution", () => {
     expect(lookup).toHaveBeenLastCalledWith(2);
   });
 });
+
+it("resolves an editionless citation only when the visible original is unambiguous", async () => {
+  const manual = { id: "m1", document_number: "DOC", edition: "2026" } as Manual;
+  const list = vi.spyOn(manualsApi, "list").mockResolvedValue({ items: [manual], page: 1, page_size: 100, total: 1 });
+  expect(await resolveManual("DOC", "")).toEqual(manual);
+  list.mockResolvedValue({ items: [manual, { ...manual, id: "m2", edition: "2025" }], page: 1, page_size: 100, total: 2 });
+  await expect(resolveManual("DOC", "")).rejects.toThrow("多个可见版次");
+  expect(await resolveManual("DOC", "2026")).toEqual(manual);
+});

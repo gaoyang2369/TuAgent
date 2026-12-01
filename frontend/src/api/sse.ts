@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { DiagnosisRecord, ToolCall, Usage } from "./types";
+import type { AnalysisPlan, DiagnosisRecord, ToolCall, Usage } from "./types";
 interface Base {
   run_id: string;
   sequence?: number;
@@ -9,6 +9,7 @@ interface Payloads {
   turn_start: Base & { turn: number };
   text_delta: Base & { turn: number; delta: string };
   assistant_tool_calls: Base & { turn: number; tool_calls: ToolCall[] };
+  plan_update: Base & AnalysisPlan & { turn: number };
   tool_start: Base & { turn: number; tool_call_id: string; tool_name: string };
   tool_end: Base & {
     turn: number;
@@ -38,6 +39,7 @@ const events = new Set([
   "turn_start",
   "text_delta",
   "assistant_tool_calls",
+  "plan_update",
   "tool_start",
   "tool_end",
   "turn_end",
@@ -51,10 +53,16 @@ export function createSseParser(onEvent: (event: RunEvent) => void) {
     data: string[] = [];
   const line = (value: string) => {
     if (!value) {
-      if (data.length && events.has(name))
-        onEvent({ event: name, data: JSON.parse(data.join("\n")) } as RunEvent);
+      const eventName = name;
+      const payload = data.join("\n");
       name = "";
       data = [];
+      if (payload && events.has(eventName)) {
+        let parsed: unknown;
+        try { parsed = JSON.parse(payload); } catch { return; }
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+          onEvent({ event: eventName, data: parsed } as RunEvent);
+      }
       return;
     }
     if (value.startsWith(":")) return;

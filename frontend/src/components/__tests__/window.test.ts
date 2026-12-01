@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { recordWindow, sessionWindow } from "../TelemetryChartPanel";
-import { toBeijingInput } from "../SessionContext";
 import type { Session } from "../../api/types";
 describe("Beijing time and telemetry context", () => {
   it("resolves archived half-open windows without depending on browser timezone", () => {
@@ -12,9 +11,6 @@ describe("Beijing time and telemetry context", () => {
     });
     expect(recordWindow("2026-12-01 08:00:00 至 2026-12-01 09:00:00")).toEqual(
       recordWindow("[2026-12-01T08:00:00+08:00, 2026-12-01T09:00:00+08:00)"),
-    );
-    expect(toBeijingInput(Date.parse("2026-12-01T00:00:00Z"))).toBe(
-      "2026-12-01T08:00",
     );
   });
   it("rejects missing, inverted and over-retention ranges", () => {

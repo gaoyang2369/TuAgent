@@ -1,11 +1,12 @@
 import { useCallback } from "react";
-import { resolveManual } from "../api/manuals";
+import { manualsApi, resolveManual } from "../api/manuals";
 import { Empty, ErrorNotice, Loading, useAsync } from "./ui";
 import PdfViewerPanel from "./PdfViewerPanel";
 export interface CitationTarget {
   document_number: string;
   edition: string;
   pdf_page: number;
+  manual_id?: string;
 }
 export default function CitationPreview({
   target,
@@ -16,7 +17,7 @@ export default function CitationPreview({
     useCallback(
       () =>
         target
-          ? resolveManual(target.document_number, target.edition)
+          ? target.manual_id ? manualsApi.get(target.manual_id) : resolveManual(target.document_number, target.edition)
           : Promise.resolve(null),
       [target],
     ),
@@ -30,9 +31,9 @@ export default function CitationPreview({
   return (
     <div>
       <div className="source-caption">
-        <strong>{target.document_number}</strong>
+        <strong>{target.document_number || result.data?.document_number || "手册原文"}</strong>
         <span>
-          版次 {target.edition} · 第 {target.pdf_page} 页
+          版次 {target.edition || result.data?.edition || "待核验"} · 第 {target.pdf_page} 页
         </span>
       </div>
       <ErrorNotice error={result.error} />

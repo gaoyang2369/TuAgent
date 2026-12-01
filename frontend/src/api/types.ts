@@ -193,8 +193,21 @@ export interface TraceDetail extends Trace {
 }
 export interface Source {
   table_name: string;
+  device_id: string;
+  display_name: string;
+  model_series: string;
   description: string;
   profile_version: string;
+}
+export interface PlanStep {
+  id: string;
+  title: string;
+  status: "pending" | "in_progress" | "done" | "skipped" | "failed";
+  detail?: string | null;
+}
+export interface AnalysisPlan {
+  goal: string;
+  steps: PlanStep[];
 }
 export interface Signal {
   field_name: string;

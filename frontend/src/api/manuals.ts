@@ -25,18 +25,22 @@ export const manualsApi = {
 };
 export async function resolveManual(document_number: string, edition: string) {
   let page = 1;
+  const matches: Manual[] = [];
   while (true) {
     const result = await manualsApi.list({
       q: document_number,
       page,
       page_size: 100,
     });
-    const match = result.items.find(
+    matches.push(...result.items.filter(
       (item) =>
-        item.document_number === document_number && item.edition === edition,
-    );
-    if (match) return match;
-    if (page * result.page_size >= result.total) return null;
+        item.document_number === document_number && (!edition || item.edition === edition),
+    ));
+    if (edition && matches.length) return matches[0];
+    if (page * result.page_size >= result.total) {
+      if (matches.length > 1 && !edition) throw new Error("此文档有多个可见版次，请在知识库确认引用版次后预览。");
+      return matches[0] ?? null;
+    }
     page++;
   }
 }

@@ -98,48 +98,43 @@ describe("live analysis inspector", () => {
   });
 });
 describe("context pill bar", () => {
-  it("shows inference without saving it, then changes explicit source and scope", () => {
+  const sources = [{ table_name: "sim_f30002_overvoltage", description: "旧故障剧透", profile_version: "v1",
+    device_id: "DEV-03", display_name: "3# 变频电机", model_series: "SINAMICS G120" }];
+  it("shows only the target device and saves the internal identifier without exposing it", () => {
     const onChange = vi.fn();
-    render(<SessionContext session={session} sources={[{ table_name: "sim_fault", description: "故障设备", profile_version: "v1" }]}
-      disabled={false} onChange={onChange} inferred={{ tableName: "sim_normal", window: { last_seconds: 3600 } }} />);
-    expect(screen.getByText("自动 · sim_normal")).toBeInTheDocument();
+    render(<SessionContext session={session} sources={sources} disabled={false} onChange={onChange} />);
+    expect(screen.getByText("自动识别设备")).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "设备数据源" }));
-    fireEvent.click(screen.getByRole("button", { name: /故障设备/ }));
-    expect(onChange).toHaveBeenLastCalledWith({ default_source: "sim_fault" });
-    fireEvent.click(screen.getByRole("button", { name: "手册检索范围" }));
-    fireEvent.click(screen.getByRole("button", { name: "我的私有手册" }));
-    expect(onChange).toHaveBeenLastCalledWith({ manual_scope: "private" });
+    fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+    expect(document.body).not.toHaveTextContent("sim_");
+    expect(document.body).not.toHaveTextContent("旧故障剧透");
+    fireEvent.click(screen.getByRole("button", { name: /3# 变频电机/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ default_source: "sim_f30002_overvoltage" });
+    expect(screen.queryByRole("button", { name: "时间窗口" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "手册检索范围" })).not.toBeInTheDocument();
   });
-  it("reveals presets on demand and sends the exact relative window", () => {
+  it("clears an explicit device without changing legacy window or manual scope", () => {
     const onChange = vi.fn();
-    render(<SessionContext session={session} sources={[]} disabled={false} onChange={onChange} />);
-    expect(screen.queryByRole("button", { name: "6 小时" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "时间窗口" }));
-    fireEvent.click(screen.getByRole("button", { name: "6 小时" }));
-    expect(onChange).toHaveBeenCalledWith({ default_window_mode: "last_seconds", default_last_seconds: 21600 });
+    render(<SessionContext session={{ ...session, default_source: sources[0].table_name }} sources={sources} disabled={false} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+    fireEvent.click(screen.getByRole("button", { name: "由问题自动识别" }));
+    expect(onChange).toHaveBeenCalledWith({ default_source: null });
   });
-  it("validates fixed Beijing ranges and prevents changes while running", () => {
+  it("closes the device chooser and prevents changes while running", () => {
     const onChange = vi.fn();
-    const fixed = { ...session, default_window_mode: "range" as const,
-      default_start_ms: Date.parse("2026-12-01T00:00:00Z"), default_end_ms: Date.parse("2026-12-01T01:00:00Z") };
-    const view = render(<SessionContext session={fixed} sources={[]} disabled={false} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "时间窗口" }));
-    fireEvent.change(screen.getByLabelText("结束（北京时间）"), { target: { value: "2026-12-01T07:00" } });
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(onChange).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("结束（北京时间）"), { target: { value: "2026-12-01T10:00" } });
-    expect(onChange).toHaveBeenCalledWith({ default_window_mode: "range", default_start_ms: fixed.default_start_ms, default_end_ms: Date.parse("2026-12-01T02:00:00Z") });
-    view.rerender(<SessionContext session={fixed} sources={[]} disabled onChange={onChange} />);
-    expect(screen.getByRole("button", { name: "时间窗口" })).toBeDisabled();
-    expect(screen.queryByLabelText("结束（北京时间）")).not.toBeInTheDocument();
+    const view = render(<SessionContext session={session} sources={sources} disabled={false} onChange={onChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+    view.rerender(<SessionContext session={session} sources={sources} disabled onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "目标设备" })).toBeDisabled();
+    expect(screen.queryByText("DEV-03 · SINAMICS G120")).not.toBeInTheDocument();
   });
 });
 it("renders reference badges only in inline code and keeps table headers intact", () => {
   const ref = "sim_normal/g120_sim_v1/point/123";
   const { container } = render(<Markdown>{`\`${ref}\`\n\n\`\`\`\n${ref}\n\`\`\`\n\n| fault_code | alarm_code |\n| --- | --- |\n| F30002 | A01000 |`}</Markdown>);
-  expect(screen.getAllByRole("button", { name: `复制引用 ${ref}` })).toHaveLength(1);
-  expect(container.querySelector("pre code")).toHaveTextContent(ref);
+  expect(screen.getAllByRole("button", { name: `复制引用 ${ref.replace("sim_normal", "1# 变频电机")}` })).toHaveLength(1);
+  expect(container.querySelector("pre code")).toHaveTextContent(ref.replace("sim_normal", "1# 变频电机"));
   expect(container.querySelector("pre button")).toBeNull();
   expect(screen.getByRole("region", { name: "数据表格" })).toContainElement(screen.getByRole("table"));
 });

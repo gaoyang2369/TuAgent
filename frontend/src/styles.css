@@ -1710,3 +1710,38 @@
   .workspace:has(.workspace-welcome) { flex-direction: column; }
   .workspace:has(.workspace-welcome) .session-sidebar { position: static; width: 100%; flex: 0 0 180px; }
 }
+
+/* v3: final answers and the independent, on-demand analysis plan. */
+.chat-reading { max-width: 860px; }
+.process-link { font-size: 11px; padding: 4px 8px; margin-bottom: 12px; color: var(--text-secondary); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--bg-canvas); }
+.interrupted-run { font-size: 12px; color: var(--text-secondary); margin: 12px 0; }
+.interrupted-run .process-link { margin: 0 0 0 8px; }
+.thinking-panel { height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--bg-canvas); }
+.thinking-header { height: 48px; flex: 0 0 48px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); }
+.thinking-header h2 { font-size: 13px; margin: 0; }
+.thinking-header .badge { margin-left: auto; font-size: 10px; }
+.thinking-header button { padding: 5px; border: 0; background: transparent; }
+.thinking-body { overflow: auto; padding: 20px; font-size: 13px; overflow-wrap: anywhere; }
+.thinking-goal { margin: 0 0 24px; font-weight: 600; line-height: 1.8; }
+.plan-steps { padding: 0; margin: 0; list-style: none; }
+.plan-step { position: relative; display: flex; gap: 12px; padding-bottom: 24px; }
+.plan-step:not(:last-child)::before { content: ""; position: absolute; left: 11px; top: 26px; bottom: 3px; width: 1px; background: var(--border-subtle); }
+.plan-marker { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; height: 24px; border: 1px solid var(--border-subtle); border-radius: 50%; color: var(--text-muted); background: var(--bg-surface); font: 11px var(--font-mono); }
+.plan-step > div { min-width: 0; flex: 1; }
+.plan-step strong { font-size: 13px; line-height: 24px; }
+.plan-step small { display: block; font-size: 10px; color: var(--text-muted); }
+.plan-step p { margin: 7px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.7; }
+.plan-step.done .plan-marker { color: var(--status-ok); background: var(--status-ok-bg); border-color: transparent; }
+.plan-step.failed .plan-marker { color: var(--status-fault); background: var(--status-fault-bg); border-color: transparent; }
+.plan-step.in_progress .plan-marker { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.plan-current { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 12px; }
+.plan-current svg { flex-shrink: 0; }
+.plan-duration { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.plan-records { border-top: 1px solid var(--border-subtle); padding-top: 14px; margin-top: 24px; color: var(--text-secondary); font-size: 11px; }
+.plan-records summary { cursor: pointer; }
+.plan-records ul { list-style: none; padding: 0; }
+.plan-records li { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+.plan-records small { display: block; color: var(--text-muted); margin-top: 3px; }
+.process-note { white-space: pre-wrap; line-height: 1.7; }
+@media (max-width: 1100px) { .thinking-panel { max-height: 65vh; min-height: 240px; } }
+@media (prefers-reduced-motion: reduce) { .thinking-panel .spin { animation: none; } }

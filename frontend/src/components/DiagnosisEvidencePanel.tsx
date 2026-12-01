@@ -1,3 +1,4 @@
+import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useState } from "react";
 import { Download, FileText, BookOpenCheck } from "lucide-react";
 import type { DiagnosisDetail } from "../api/types";
@@ -8,6 +9,7 @@ export type CitationHandler = (
   document_number: string,
   edition: string,
   pdf_page: number,
+  manual_id?: string,
 ) => void;
 export const subjectLabels = {
   fault: "故障诊断",
@@ -63,21 +65,21 @@ export default function DiagnosisEvidencePanel({
       <ErrorNotice error={action.error} />
       {raw ? (
         <pre className="raw-report">
-          {diagnosis.markdown_report || "暂无 Markdown 报告"}
+          {displayDeviceText(diagnosis.markdown_report || "暂无 Markdown 报告")}
         </pre>
       ) : (
         <>
-          <h2>{record.title}</h2>
+          <h2>{displayDeviceText(record.title)}</h2>
           <div className="conclusion">
-            <Markdown>{record.summary}</Markdown>
+            <Markdown onCitation={onCitation}>{record.summary}</Markdown>
           </div>
           <dl className="metadata-grid">
             <dt>设备源</dt>
-            <dd>{record.table_name}</dd>
+            <dd>{deviceDisplayName(record.table_name)}</dd>
             <dt>时间窗口</dt>
             <dd>{record.requested_range_beijing}</dd>
             <dt>覆盖情况</dt>
-            <dd>{record.coverage_summary}</dd>
+            <dd>{displayDeviceText(record.coverage_summary)}</dd>
             <dt>字段版本</dt>
             <dd>{record.profile_version}</dd>
           </dl>
@@ -95,7 +97,7 @@ export default function DiagnosisEvidencePanel({
                   </Badge>
                   <div>
                     <strong>{event.trigger_beijing || "触发时间待核实"}</strong>
-                    <p>{event.note}</p>
+                    <p>{displayDeviceText(event.note)}</p>
                     {event.new_trigger_count !== null && (
                       <small>确认新触发 {event.new_trigger_count} 次</small>
                     )}
@@ -128,7 +130,7 @@ export default function DiagnosisEvidencePanel({
                         {claim.value} {claim.unit}
                         <small>{claim.metric}</small>
                       </td>
-                      <td>{claim.note}</td>
+                      <td>{displayDeviceText(claim.note)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -163,8 +165,8 @@ export default function DiagnosisEvidencePanel({
                     }
                   </Badge>
                 </div>
-                <blockquote lang="en">{claim.quote}</blockquote>
-                <p>{claim.assessment}</p>
+                <blockquote lang="en">{displayDeviceText(claim.quote)}</blockquote>
+                <p>{displayDeviceText(claim.assessment)}</p>
                 <button
                   className="citation-link"
                   onClick={() =>
@@ -189,7 +191,7 @@ export default function DiagnosisEvidencePanel({
             {record.pending_checks.length ? (
               <ul>
                 {record.pending_checks.map((check, i) => (
-                  <li key={i}>{check}</li>
+                  <li key={i}>{displayDeviceText(check)}</li>
                 ))}
               </ul>
             ) : (
@@ -200,7 +202,7 @@ export default function DiagnosisEvidencePanel({
             <h3>结论局限性</h3>
             <ul>
               {record.limitations.map((item, i) => (
-                <li key={i}>{item}</li>
+                <li key={i}>{displayDeviceText(item)}</li>
               ))}
             </ul>
           </section>

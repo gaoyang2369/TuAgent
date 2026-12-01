@@ -1,3 +1,4 @@
+import { displayDeviceText } from "../lib/devices";
 import { useCallback, useState } from "react";
 import {
   Activity,
@@ -70,7 +71,7 @@ export default function AppLayout() {
       const session = await sessionsApi.create();
       await navigate(`/workspace?session=${encodeURIComponent(session.id)}`);
     } },
-    ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: session.title || "未命名会话",
+    ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: displayDeviceText(session.title || "未命名会话"),
       group: "最近会话", icon: <MessageSquare />, onSelect: () => { void navigate(`/workspace?session=${encodeURIComponent(session.id)}`); } })),
   ];
   return (

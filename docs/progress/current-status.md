@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A、B 已完成**。核心 SDK 及后端设备台账、元数据缓存、智能会话策略、规划 SSE 和按会话过滤 Trace 已交付；下一步为 **v3 Stage C**（前端思考过程分流、规划面板与输入区瘦身），本次未实施前端阶段。
+> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A、B、C 已完成**。前端已交付最终回答/过程分流、自动显隐规划面板、按需手册预览及设备胶囊瘦身；下一步为 **v3 Stage D**（正文 ECharts 图表与回答操作），Stage E 负责交互收口与全栈实机联调。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -18,9 +18,13 @@
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
-| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A、B；⏳ Stage C～E | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md) |
+| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A、B、C；⏳ Stage D～E | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md)、[Stage C 验收](../evidence/product-v3-stage-c-verification.md) |
 
 ## 2. 最近完成项
+
+- **v3 Stage C 前端完成**：主对话仅显示用户与每次运行最终回答，工具轮次文本实时迁入规划面板；历史按运行还原完整规划，成功 `update_plan` 回执优先，旧记录降级为中文工具步骤。面板默认收起、开始分析自动展开、结束后 1000ms 收起；当前运行手动开关优先，结算回读可恢复遗漏的 SSE 规划。
+- 工作台下线旧分析/波形/原文 Tab、实时遥测、常驻诊断证据与 Trace；输入仅保留目标设备。设备显示名覆盖报告、历史正文、会话标题、快捷命令及溯源短签，API/复制引用保留原始标识。手册引用与站内 PDF 链接按需弹窗，缺省版次存在歧义时提示核验。
+- Stage C 验证：`typecheck` / `lint` / `test` / `build` 全通过，**118 项 Vitest、11 项模拟 Chromium E2E**（排除 real FastAPI）；1280/390px 工作台截图已检查，旧二级页面响应式回归保留。零新增依赖，SDK/后端/环境文件未改；不含正文 ECharts 与真实模型联调。详见 [Stage C 验收](../evidence/product-v3-stage-c-verification.md)。
 
 - **v3 Stage B 后端完成**：统一 4 台设备显示名与 DEV 编号，设备描述不再提示故障；元数据按数据源实例及表名/版本缓存 600 秒，支持并发合并读取、过期重读及返回副本。新建会话默认 `none` / `null` / `all`，保留历史会话与 PATCH 行为。AgentFactory 注入设备别名、当前 `Asia/Shanghai` 时间与默认查询/报告窗口纪律，运行时长默认限制为 180 秒。
 - 成功的 `update_plan` 完整回执校验后紧随 `tool_end` 推送 `plan_update`，保留既有 SSE 事件和递增序号；Trace 的可选 `session_id` 在 Service 层用户隔离查询上过滤，列表、总数与 Token 汇总口径一致，管理员也不跨用户访问私有记录。后端增加 `tzdata` 依赖以保证 Windows 可解析命名时区；新增 `AGENT_MAX_RUN_SECONDS` 配置示例。
@@ -65,8 +69,8 @@
 
 ## 4. 已知限制与下一步
 
-- **v3 下一步为 Stage C**：前端消费 `plan_update` 与设备台账，实施思考过程分流、自动显隐规划面板及输入区瘦身；Stage D 再渲染 `chart` 声明。Stage A/B 已完成 SDK 与后端，尚未进行新版 Web 界面或真实模型遵循规程的端到端验收。
-- UI v2 四阶段全部收官。后续维护须继续使用 `inferredTelemetry.tableName/window`，缺失统计值 `null` 显示「—」，零/未知触发数保持中性；不要把工具快照误作已正式归档。1280px 下默认收起会话列表以保证阅读宽度，<=1000px 检查器纵向排列；手动收起检查器的偏好限当前会话，新归档到达时展开。命令面板仅加载最近会话第一页；其他原生模态框打开时不抢占 Ctrl+K 焦点。
+- **v3 下一步为 Stage D**：实现受控 `chart` 声明渲染、流式占位与回答复制/导出；Stage C 已提供 Markdown 手册引用及按需预览，后续复用。Stage E 再执行真实模型与全栈验收，并接入 Trace 服务端过滤。
+- UI v2 已收官；v3 工作台采用单一规划面板，旧快照/波形组件保留但不挂载。未知统计值仍不得补零，不能把工具快照误作正式归档。历史会话默认收起，手动开关优先且新运行复位；归档事件不再强制展开。<=1000px 面板纵向排列。命令面板仍仅加载最近会话第一页，其他原生模态框打开时不抢占 Ctrl+K 焦点。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。

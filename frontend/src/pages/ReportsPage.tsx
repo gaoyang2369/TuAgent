@@ -1,3 +1,4 @@
+import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Download, Trash2 } from "lucide-react";
@@ -78,7 +79,7 @@ export default function ReportsPage() {
               setPage(1);
             }}
             options={[{ value: "", label: "全部设备源" },
-              ...(sources.data?.items.map((s) => ({ value: s.table_name, label: s.description })) ?? [])]}
+              ...(sources.data?.items.map((s) => ({ value: s.table_name, label: deviceDisplayName(s.table_name, sources.data?.items) })) ?? [])]}
           />
           <input
             aria-label="主故障码"
@@ -126,16 +127,16 @@ export default function ReportsPage() {
                   </Badge>
                   <small>{dateTime(report.created_at)}</small>
                 </div>
-                <h2>{report.title}</h2>
-                <p>{report.summary}</p>
+                <h2>{displayDeviceText(report.title)}</h2>
+                <p>{displayDeviceText(report.summary)}</p>
                 <small className="report-source">
-                  {report.table_name}
+                  {deviceDisplayName(report.table_name, sources.data?.items)}
                   {report.primary_code && <code className="code-badge">{report.primary_code}</code>}
                 </small>
               </button>
               <div className="row-actions">
                 <button
-                  aria-label={`导出 ${report.title}`}
+                  aria-label={`导出 ${displayDeviceText(report.title)}`}
                   title="导出 Markdown"
                   disabled={action.busy}
                   onClick={() =>
@@ -145,7 +146,7 @@ export default function ReportsPage() {
                   <Download size={17} />
                 </button>
                 <button
-                  aria-label={`删除 ${report.title}`}
+                  aria-label={`删除 ${displayDeviceText(report.title)}`}
                   title="删除报告"
                   disabled={action.busy}
                   onClick={() => {
@@ -198,8 +199,8 @@ export default function ReportsPage() {
                     </Link>
                     <DiagnosisEvidencePanel
                       diagnosis={detail.data}
-                      onCitation={(document_number, edition, pdf_page) =>
-                        setCitation({ document_number, edition, pdf_page })
+                      onCitation={(document_number, edition, pdf_page, manual_id) =>
+                        setCitation({ document_number, edition, pdf_page, manual_id })
                       }
                     />
                   </>

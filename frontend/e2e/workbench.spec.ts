@@ -95,7 +95,7 @@ const session: SessionDetail = {
     message({
       id: 4,
       content:
-        "### 诊断结论\n检测到 **F30002** 过压事件。母线电压最高达到 **850 V**，已归档遥测证据及手册引用。\n\n| 信号 | 观测值 |\n| --- | --- |\n| 母线电压 | 850 V |\n| 电机温度 | 42 °C |\n\n建议核实制动电阻与减速时间配置。",
+        "### 诊断结论\n检测到 **F30002** 过压事件。母线电压最高达到 **850 V**，已归档遥测证据及手册引用。\n\n| 信号 | 观测值 |\n| --- | --- |\n| 母线电压 | 850 V |\n| 电机温度 | 42 °C |\n\n建议核实制动电阻与减速时间配置。[A5E03379753 · P1]",
     }),
   ],
 };
@@ -262,7 +262,7 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
         ],
         [
           "text_delta",
-          { turn: 1, delta: "流式诊断已完成，母线电压需现场复核。" },
+          { turn: 2, delta: "流式诊断已完成，母线电压需现场复核。" },
         ],
         [
           "diagnosis_record",
@@ -285,7 +285,8 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
         items: [
           {
             table_name: "sim_f30002_overvoltage",
-            description: "直流母线过压",
+            description: "3# 变频电机",
+            display_name: "3# 变频电机", device_id: "DEV-03", model_series: "SINAMICS G120",
             profile_version: "g120_sim_v1",
           },
         ],
@@ -588,60 +589,34 @@ test("register, logout and email login use the authentication contract", async (
     body: { username: "engineer@example.test" },
   });
 });
-test("workspace: context, history, evidence, chart, PDF Range, trace, export and SSE", async ({
-  page,
-}) => {
+test("Stage C workspace device selection, final-only history, on-demand PDF Range and SSE", async ({ page }) => {
   const state = await fixtures(page);
   await page.goto("/workspace?session=session-1");
-  await expect(
-    page.getByRole("heading", { name: "直流母线过压诊断" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "诊断结论" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "分析规划" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "管理后台" })).toHaveCount(0);
-  await page.screenshot({
-    path: ".smoke/workspace-desktop.png",
-    fullPage: true,
-  });
-  await page.getByRole("button", { name: "时间窗口", exact: true }).click();
-  await page.getByRole("button", { name: "6 小时", exact: true }).click();
-  await expect
-    .poll(() =>
-      state.requests.some(
-        (r) => r.method === "PATCH" && String(r.body).includes("21600"),
-      ),
-    )
-    .toBe(true);
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "导出", exact: true }).click();
-  expect((await download).suggestedFilename()).toBe("record-1.md");
-  await page.getByRole("tab", { name: "波形" }).click();
-  await expect(
-    page.getByRole("img", { name: "遥测时序波形与故障触发线" }),
-  ).toBeVisible();
-  await expect(page.getByText("80.0%")).toBeVisible();
-  await page.getByRole("tab", { name: "分析", exact: true }).click();
-  await page.locator(".trace-disclosure > summary").click();
-  await expect(page.getByText("1,540", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "分析", exact: true }).click();
-  await page.getByRole("button", { name: "[A5E03379753 · P317]" }).click();
-  await expect(page.locator('canvas[aria-label^="PDF 第"]')).toHaveAttribute(
-    "width",
-    /[1-9]\d+/,
-  );
-  await expect
-    .poll(() => state.ranges.some((r) => r !== "bytes=0-0"))
-    .toBe(true);
-  await page.getByRole("button", { name: "上一页", exact: true }).click();
-  await expect(page.getByRole("spinbutton", { name: "PDF 页码" })).toHaveValue(
-    "1",
-  );
-  await page
-    .getByRole("textbox", { name: "诊断问题" })
-    .fill("请继续分析母线电压");
+  await expect(page.locator(".context-pill-bar button")).toHaveCount(1);
+  await page.getByRole("button", { name: "目标设备" }).click();
+  await expect(page.getByRole("button", { name: /3# 变频电机 DEV-03/ })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("sim_f30002_overvoltage");
+  await page.getByRole("button", { name: "由问题自动识别" }).click();
+  await expect.poll(() => state.requests.some((r) => r.method === "PATCH" && String(r.body).includes('"default_source":null'))).toBe(true);
+  await expect(page.getByRole("button", { name: "时间窗口" })).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(page.locator(".chat-messages .tool-timeline")).toHaveCount(0);
+  expect(state.requests.some((r) => /\/(metadata|series|health|trace)$/.test(r.path) || r.path === "/traces" || r.path === "/diagnoses/record-1")).toBe(false);
+  expect(state.requests.some((r) => r.path === "/manuals")).toBe(false);
+  await page.getByRole("button", { name: "[A5E03379753 · P1]" }).click();
+  const modal = page.getByRole("dialog", { name: "手册原文溯源" });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('canvas[aria-label^="PDF 第"]')).toHaveAttribute("width", /[1-9]\d+/);
+  await expect.poll(() => state.ranges.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "关闭弹窗" }).click();
+  await expect(modal).toHaveCount(0);
+  await page.getByRole("textbox", { name: "诊断问题" }).fill("检查 3# 变频电机最近 1 小时运行状态");
   await page.getByRole("button", { name: "开始诊断" }).click();
-  await expect(
-    page.getByText("流式诊断已完成，母线电压需现场复核。", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "继续生成" })).toBeVisible();
+  await expect(page.getByText("流式诊断已完成，母线电压需现场复核。")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "分析规划" })).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
 
@@ -667,24 +642,30 @@ const liveSession: SessionDetail = { ...session, default_source: null, default_w
     message({ id: 5, role: "tool_result", tool_call_id: "manual", details_json: { hits: [
       { code: "F30002", document_number: "A5E03379753", edition: "04/2018", pdf_page: 1, excerpt: "The DC link voltage is too high." },
     ] } }),
-    message({ id: 6, content: "### 运行健康摘要\n运行时间占比 **80%**，确认一次 **F30002** 新触发。建议结合波形与手册原文复核。\n\n| fault_code | alarm_code | dc_voltage |\n| --- | --- | --- |\n| F30002 | — | 850 V |\n\n采样依据：`sim_normal/g120_sim_v1/point/1234567890`。" }),
+    message({ id: 6, content: "### 运行健康摘要\n运行时间占比 **80%**，确认一次 **F30002** 新触发。建议结合手册原文复核。[A5E03379753 · P1]\n\n| fault_code | alarm_code | dc_voltage |\n| --- | --- | --- |\n| F30002 | — | 850 V |\n\n采样依据：`sim_normal/g120_sim_v1/point/1234567890`。" }),
   ],
 };
 
-test("Stage 3 inspector projects health, events and manual hits; waveform inference and responsive layout", async ({ page }) => {
+test("Stage C history planning, tool fallback and responsive layout", async ({ page }) => {
   const state = await fixtures(page, false, liveSession);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
     await page.goto("/workspace?session=session-1");
-    await expect(page.getByRole("region", { name: "设备健康快照" })).toContainText("80.0%");
-    await expect(page.getByRole("region", { name: "事件检索快照" })).toContainText("确认新触发 1 次");
-    await expect(page.getByRole("region", { name: "手册命中快照" })).toContainText("F30002");
-    await expect(page.locator(".trace-disclosure")).not.toHaveAttribute("open");
+    await expect(page.getByRole("heading", { name: "运行健康摘要" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "分析规划" })).toHaveCount(0);
+    await expect(page.locator(".chat-messages .message.assistant")).toHaveCount(1);
+    await expect(page.locator(".chat-messages")).not.toContainText("sim_normal");
+    await page.getByRole("button", { name: "查看分析过程" }).click();
+    const panel = page.getByRole("complementary", { name: "分析规划" });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("list", { name: "规划步骤" })).toContainText("设备运行健康统计");
+    await expect(panel.locator("details")).not.toHaveAttribute("open");
+    await panel.locator("summary").click();
+    await expect(panel.locator("details")).toHaveAttribute("open");
+    await expect(page.getByRole("tab")).toHaveCount(0);
     expect((await page.locator(".chat-header").boundingBox())!.height).toBe(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(page.locator("select")).toHaveCount(0);
     if (width === 1280) {
-      expect((await page.locator(".chat-column").boundingBox())!.width).toBeGreaterThanOrEqual(620);
       const handle = page.getByRole("separator", { name: "调整分析面板宽度" });
       const box = (await handle.boundingBox())!;
       await page.mouse.move(box.x, box.y + 120);
@@ -694,85 +675,87 @@ test("Stage 3 inspector projects health, events and manual hits; waveform infere
       await expect.poll(() => page.evaluate(() => Number(localStorage.getItem("tuagent-inspector-width")))).toBe(480);
       await handle.dblclick();
       await expect.poll(() => page.evaluate(() => Number(localStorage.getItem("tuagent-inspector-width")))).toBe(420);
-      await expect.poll(async () => Math.round((await page.locator(".ui-split-right").boundingBox())!.width)).toBe(420);
-      await page.getByRole("textbox", { name: "诊断问题" }).focus();
-      await page.screenshot({ path: ".smoke/stage3-workspace-desktop.png", fullPage: true });
-      await page.getByRole("button", { name: "折叠证据面板" }).click();
-      await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
-      await expect.poll(async () => (await page.locator(".chat-column").boundingBox())!.width).toBeGreaterThanOrEqual(820);
-      await page.getByRole("button", { name: "展开证据面板" }).click();
-      await page.getByRole("button", { name: "展开会话侧栏" }).click();
-      expect((await page.getByRole("complementary", { name: "会话列表" }).boundingBox())!.width).toBe(240);
-      await page.getByRole("button", { name: "折叠会话侧栏" }).click();
-      await page.getByRole("button", { name: "更多操作" }).click();
-      await page.getByRole("menuitem", { name: "重命名会话" }).click();
-      await page.getByRole("textbox", { name: "会话标题" }).fill("健康检查记录");
-      await page.getByRole("button", { name: "保存", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "健康检查记录", exact: true })).toBeVisible();
-    } else {
-      await page.locator(".chat-header").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: ".smoke/stage3-workspace-mobile.png", fullPage: true });
-      await page.locator(".evidence-tabs").evaluate((element) => element.scrollIntoView({ block: "start" }));
-      await page.screenshot({ path: ".smoke/stage3-analysis-mobile.png", fullPage: true });
     }
-    await page.getByRole("button", { name: "查看波形" }).click();
-    await expect(page.getByText("已从对话自动识别 · sim_normal")).toBeVisible();
-    await expect(page.getByRole("img", { name: "遥测时序波形与故障触发线" })).toBeVisible();
-    if (width === 1280) await page.screenshot({ path: ".smoke/stage3-waveform-desktop.png", fullPage: true });
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
-    await page.getByRole("button", { name: /信号选择/ }).click();
-    await page.getByRole("checkbox", { name: /实际转矩/ }).check();
-    await page.getByRole("checkbox", { name: /实际功率/ }).check();
-    await expect(page.getByRole("checkbox", { name: /逆变器温度/ })).toBeDisabled();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /已选 6\/6/ })).toBeVisible();
-    await page.getByRole("tab", { name: "分析", exact: true }).click();
+    await page.screenshot({ path: `.smoke/stage-c-plan-${width}.png`, fullPage: true });
+    await panel.getByRole("button", { name: "关闭分析规划" }).click();
+    await expect(panel).toHaveCount(0);
     await page.getByRole("button", { name: "[A5E03379753 · P1]" }).click();
-    await expect(page.getByRole("tab", { name: "原文" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("dialog", { name: "手册原文溯源" })).toBeVisible();
     await expect(page.locator('canvas[aria-label^="PDF 第"]')).toHaveAttribute("width", /[1-9]\d+/);
-    await page.getByRole("combobox", { name: "PDF 缩放" }).click();
-    await page.getByRole("option", { name: "75%", exact: true }).click();
+    await page.getByRole("button", { name: "关闭弹窗" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  expect(state.requests.some((request) => request.path === "/telemetry/sources/sim_normal/series")).toBe(true);
+  expect(state.requests.some((r) => /\/(series|metadata|health|trace)$/.test(r.path) || r.path === "/traces")).toBe(false);
   expect(state.errors).toEqual([]);
 });
 
-test("Stage 3 blank session opens on run and ordinary SSE results remain useful without an archive", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const empty = { ...liveSession, messages: [], diagnosis_records: [] };
-  const state = await fixtures(page, false, empty);
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/sessions/session-1/runs", async (route) => {
-    await gate;
-    state.setSession(liveSession);
-    const events = [
-      ["run_start", { session_id: "session-1" }],
-      ["assistant_tool_calls", { turn: 1, tool_calls: [healthCall] }],
-      ["tool_start", { turn: 1, tool_call_id: "health", tool_name: healthCall.name }],
-      ["tool_end", { turn: 1, tool_call_id: "health", duration_ms: 42, is_error: false, summary: JSON.stringify(healthSnapshot) }],
-      ["run_end", { status: "completed", can_continue: false }],
-    ];
-    await route.fulfill({ contentType: "text/event-stream", body: events.map(([event, data]) =>
-      `event: ${event}\ndata: ${JSON.stringify({ run_id: "run-1", ...(data as object) })}\n\n`).join("") });
+test("Stage C streaming moves narration, updates plans, auto-closes and restores persisted planning", async ({ page }) => {
+  const plan = { status: "ok", goal: "检查 3# 变频电机", steps: [{ id: "h", title: "汇总运行状态", status: "in_progress", detail: "正在统计所选时段" }] };
+  const done = { ...plan, steps: [{ ...plan.steps[0], status: "done", detail: "统计已完成" }] };
+  const finalSession = { ...liveSession, messages: [
+    message({ id: 1, role: "user", content: plan.goal }),
+    message({ id: 2, content: "我先查询", tool_calls_json: [{ id: "p", name: "update_plan", arguments: "{}" }] }),
+    message({ id: 3, role: "tool_result", tool_call_id: "p", details_json: done }),
+    message({ id: 4, content: "最终回答：设备运行平稳。" }),
+  ] };
+  const state = await fixtures(page, false, { ...liveSession, messages: [] });
+  await page.addInitScript(() => {
+    const fetchOriginal = window.fetch;
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith("/sessions/session-1/runs")) {
+        return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+          (window as unknown as { emit: (event: string, data: object, close: boolean) => void }).emit = (event, data, close) => {
+            controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify({ run_id: "run-1", ...data })}\n\n`));
+            if (close) controller.close();
+          };
+        } }), { headers: { "Content-Type": "text/event-stream" } });
+      }
+      return fetchOriginal(input, init);
+    };
   });
+  const emit = (event: string, data: object, close = false) => page.evaluate(({ event, data, close }) =>
+    (window as unknown as { emit: (event: string, data: object, close: boolean) => void }).emit(event, data, close), { event, data, close });
   await page.goto("/workspace?session=session-1");
-  await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
-  await page.getByRole("textbox", { name: "诊断问题" }).fill("分析 sim_normal 的健康情况");
+  await page.getByRole("textbox", { name: "诊断问题" }).fill(plan.goal);
   await page.getByRole("button", { name: "开始诊断" }).click();
-  await expect(page.getByRole("tab", { name: "分析", exact: true })).toBeVisible();
-  await expect(page.getByText("正在等待工具调用…")).toBeVisible();
-  await page.getByRole("button", { name: "折叠证据面板" }).click();
-  release();
+  const panel = page.getByRole("complementary", { name: "分析规划" });
+  await expect(panel).toBeVisible();
+  await emit("run_start", { session_id: "session-1" });
+  await emit("text_delta", { turn: 1, delta: "我先查询" });
+  await expect(page.locator(".chat-messages")).toContainText("我先查询");
+  await emit("assistant_tool_calls", { turn: 1, tool_calls: [{ id: "p", name: "update_plan", arguments: "{}" }] });
+  await expect(page.locator(".chat-messages")).not.toContainText("我先查询");
+  await emit("plan_update", { turn: 1, ...plan });
+  await expect(panel).toContainText("正在统计所选时段");
+  await page.getByRole("button", { name: "折叠分析规划" }).click();
+  await emit("plan_update", { turn: 1, ...done });
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "展开分析规划" }).click();
+  await expect(panel).toContainText("统计已完成");
+  await emit("text_delta", { turn: 2, delta: "最终回答：设备运行平稳。" });
+  state.setSession(finalSession);
+  await emit("run_end", { status: "completed", can_continue: false, duration_ms: 1500 }, true);
   await expect(page.getByRole("button", { name: "开始诊断" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "展开证据面板" })).toBeVisible();
-  await page.getByRole("button", { name: "展开证据面板" }).click();
-  await expect(page.getByRole("region", { name: "设备健康快照" })).toContainText("新故障 1");
-  await expect(page.getByRole("region", { name: "实时执行步骤" })).toContainText("设备运行健康统计");
-  await expect(page.getByText("等待诊断证据", { exact: true })).toHaveCount(0);
-  await page.locator(".trace-disclosure > summary").click();
-  await expect(page.getByText("1,540", { exact: true })).toBeVisible();
+  await page.clock.install();
+  await page.clock.fastForward(1500);
+  await expect(panel).toBeVisible(); // manual open pins this run
+  await page.reload();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "查看分析过程" }).click();
+  await expect(panel).toContainText("统计已完成");
+  await expect(page.locator(".chat-messages")).not.toContainText("我先查询");
+  // A fresh run resets the prior manual preference and closes after exactly one second.
+  await page.getByRole("textbox", { name: "诊断问题" }).fill("再检查一次");
+  await page.getByRole("button", { name: "开始诊断" }).click();
+  await emit("run_start", { session_id: "session-1" });
+  await emit("plan_update", { turn: 1, ...done });
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  await emit("run_end", { status: "completed", can_continue: false, duration_ms: 1500 }, true);
+  await expect(page.getByRole("button", { name: "开始诊断" })).toBeVisible();
+  await page.clock.fastForward(999);
+  await expect(panel).toBeVisible();
+  await page.clock.fastForward(1);
+  await expect(panel).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
 test("manual upload, polling, task history and PDF preview", async ({
@@ -847,7 +830,7 @@ test("mobile login and workspace fit the viewport", async ({ page }) => {
   const state = await fixtures(page);
   await page.goto("/workspace?session=session-1");
   await expect(
-    page.getByRole("heading", { name: "直流母线过压诊断" }),
+    page.getByRole("heading", { name: "诊断结论" }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -935,7 +918,7 @@ test("Stage 2 compact shell, filters and role control fit desktop and mobile", a
     await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.goto("/workspace?session=session-1");
-    await expect(page.getByRole("heading", { name: "直流母线过压诊断" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "诊断结论" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.goto("/manuals");
@@ -946,7 +929,7 @@ test("Stage 2 compact shell, filters and role control fit desktop and mobile", a
   await page.getByRole("option", { name: "已就绪", exact: true }).click();
   await page.goto("/reports");
   await page.getByRole("combobox", { name: "报告设备源" }).click();
-  await page.getByRole("option", { name: "直流母线过压", exact: true }).click();
+  await page.getByRole("option", { name: "3# 变频电机", exact: true }).click();
   await page.getByRole("combobox", { name: "诊断类型" }).click();
   await page.getByRole("option").last().click();
   await page.goto("/admin");

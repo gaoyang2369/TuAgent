@@ -14,7 +14,7 @@
 |---|---|---|---|
 | **Stage A** | 核心 SDK 规划工具、健康汇总三扫合一与趋势桶、校验修复及报告 Skill 模板重构 | `src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`src/tuagent/telemetry/health.py`、`tests/` | ✅ 已完成（2026-12-01） |
 | **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ✅ 已完成（2026-12-01） |
-| **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ⏳ 待执行 |
+| **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ✅ 已完成（2026-12-01） |
 | **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ⏳ 待执行 |
 | **Stage E** | 高价值交互细节打磨、全栈实机联调验收与文档留档 | `WorkspacePage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`AdminPage.tsx`、`main.tsx`、`docs/evidence/`、`docs/progress/current-status.md` | ⏳ 待执行 |
 
@@ -93,7 +93,7 @@ cd backend
 - 全部后端测试与 `ruff check` 零错误通过；全仓 `ruff check .` 通过。
 - 完成原子提交：`feat(backend): 新增设备台账映射、SSE 规划事件及智能会话默认策略`。
 
-验收结果（2026-12-01）：后端 73 项测试全部通过（原有 44 + 新增 29），后端及全仓 Ruff 通过；核心 SDK、前端、根依赖和数据库模型/迁移未改动。详见 [Stage B 验收记录](../evidence/product-v3-stage-b-verification.md)。Stage C～E 待执行。
+验收结果（2026-12-01）：后端 73 项测试全部通过（原有 44 + 新增 29），后端及全仓 Ruff 通过；核心 SDK、前端、根依赖和数据库模型/迁移未改动。详见 [Stage B 验收记录](../evidence/product-v3-stage-b-verification.md)。Stage B 验收范围为后端，后续阶段状态见下方。
 
 ---
 
@@ -103,23 +103,23 @@ cd backend
 彻底把思考/工具过程从主对话流剥离到右侧「分析规划」面板，实现自动展开与答完自动收起，砍掉实时遥测 Tab、时间窗选择器与手册范围选择器，全站统一展示设备名称。
 
 ### C.2 任务拆解
-- [ ] **纯逻辑与设备名映射**（新建 `frontend/src/lib/devices.ts`、`frontend/src/lib/conversationView.ts`）：
+- [x] **纯逻辑与设备名映射**（新建 `frontend/src/lib/devices.ts`、`frontend/src/lib/conversationView.ts`）：
   - `devices.ts`：`deviceDisplayName(tableName, sources)` 等工具函数，全站替代直接渲染 `table_name`；
   - `conversationView.ts`：按 `run_id` 将历史 `session.messages` 拆分为“主对话最终回答”与“该轮规划与步骤投影（`RunProcess`）”，并支持从 `update_plan` 工具回执优先提取规划，缺省时由工具调用列表降级投影。
-- [ ] **SSE 协议扩展**（`frontend/src/api/sse.ts`、`frontend/src/api/types.ts`）：
+- [x] **SSE 协议扩展**（`frontend/src/api/sse.ts`、`frontend/src/api/types.ts`）：
   - 增加 `plan_update` 事件类型与 `Source` 新字段（`device_id`、`display_name`、`model_series`）；
   - `createSseParser` 的 `JSON.parse` 增加防御性容错。
-- [ ] **新建 `ThinkingPlanPanel.tsx`**：
+- [x] **新建 `ThinkingPlanPanel.tsx`**：
   - 展示任务目标 `goal`、垂直步骤进度清单（待执行 / 进行中动效 / 已完成 / 失败）、阶段摘要 `detail` 与当前正在执行的中文工具动作；底部提供低调折叠区供按需查看精简工具记录。
-- [ ] **重构 `WorkspacePage.tsx`**：
+- [x] **重构 `WorkspacePage.tsx`**：
   - 主对话流严格只渲染用户消息 + 每轮最终助手回答（流式阶段若某轮收到 `assistant_tool_calls`，立即将该轮缓冲文本迁出主对话流进入右侧过程）；每条最终回答顶部提供紧凑「查看分析过程」按钮；
   - 右侧面板改为单一职责 `ThinkingPlanPanel`：移除 `分析 / 波形 / 原文` Tab、移除 `TelemetryChartPanel`、移除 `DiagnosisEvidencePanel` 常驻展示、移除默认挂载的 `TraceWaterfallPanel`；
   - 实现自动显隐状态机：空白/历史会话默认收起 → 开始思考/工具调用自动展开 → `run_end` 后停留 `1000ms` 自动收起（尊重手动开关）；
   - 手册页码引用点击改为打开按需 `<Modal>` 预览 `CitationPreview`。
-- [ ] **精简 `SessionContext.tsx` & 统一全站设备名**：
+- [x] **精简 `SessionContext.tsx` & 统一全站设备名**：
   - 移除时间窗口与手册检索范围胶囊，仅保留 1 枚「目标设备」胶囊；
   - 更新 `ReportsPage.tsx`、`DiagnosisEvidencePanel.tsx` 及空白会话快捷提问建议，消除 `sim_*` 原始表名展示。
-- [ ] **更新前端单测与 E2E**（`frontend/src/**/__tests__/`、`frontend/e2e/`）：
+- [x] **更新前端单测与 E2E**（`frontend/src/**/__tests__/`、`frontend/e2e/`）：
   - 新增 `conversationView.test.ts`、`ThinkingPlanPanel.test.tsx`；更新原受移除控件影响的断言。
 
 ### C.3 验收标准
@@ -132,6 +132,8 @@ npm run build
 ```
 - 四项命令全部退出 0，无类型、Lint、测试与构建错误。
 - 完成原子提交：`feat(frontend): 重构工作台思考过程分流、自动显隐规划面板并精简上下文栏`。
+
+验收结果（2026-12-01）：前端四项必验命令全部通过，118 项 Vitest（原 94 + 新增 24）、11 项模拟 Chromium E2E（排除 real FastAPI）通过；没有新增 npm 依赖。详见 [Stage C 验收记录](../evidence/product-v3-stage-c-verification.md)。Stage D/E 待执行。
 
 ---
 
@@ -149,7 +151,7 @@ npm run build
   - 处理流式未闭合状态（骨架占位 `正在生成交互图表…`）与异常 JSON 安全降级。
 - [ ] **集成进 `frontend/src/components/Markdown.tsx`**：
   - 拦截 `language-chart` 代码块渲染 `<ReportChart>`；
-  - 识别手册页码引用（如 `[A5E33839529 · P905]`）并回调触发按需 PDF 溯源弹窗；
+  - 复用 Stage C 已交付的手册页码引用（如 `[A5E33839529 · P905]`）与按需 PDF 溯源弹窗；
   - 在工作台最终回答底部提供「复制回答」（可见“已复制”反馈）与「导出 Markdown」操作按钮。
 - [ ] **补充图表组件单测**：覆盖 3 类图表配置解析、非法输入降级、流式未闭合骨架态。
 

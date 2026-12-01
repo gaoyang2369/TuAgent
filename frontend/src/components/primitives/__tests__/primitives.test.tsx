@@ -208,8 +208,8 @@ describe("UI v2 primitives", () => {
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "数据表格" })).toHaveAttribute("tabindex", "0");
     expect(screen.getByRole("columnheader")).toHaveTextContent("fault_code");
-    const badge = screen.getByRole("button", { name: `复制引用 ${value}` });
-    expect(badge).toHaveAttribute("title", value);
+    const badge = screen.getByRole("button", { name: `复制引用 ${value.replace("sim_normal", "1# 变频电机")}` });
+    expect(badge).toHaveAttribute("title", value.replace("sim_normal", "1# 变频电机"));
     fireEvent.click(badge);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("已复制"));
     expect(copy).toHaveBeenCalledWith(value);

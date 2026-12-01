@@ -127,3 +127,7 @@
 - [x] Stage 2（2026-12-01）：极简登录、56px 图标轨/52px 移动导航、二级页瘦身与 Select 接入；五项验证通过，60 项单测、8 项 E2E（排除 real FastAPI）。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。
 - [x] Stage 3（2026-12-01）：48px 会话顶栏、可折叠列表/可拖拽检查器、上下文微胶囊、对话与表格降噪、实时快照/推断波形/折叠 Trace；五项验证通过，76 项单测、10 项 E2E（排除 real FastAPI）。详见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。
 - [x] Stage 4（2026-12-01）：健康卡片语义与时间/数组摘要精修、波形窗口兜底、原生 dialog 快捷命令面板；五项验证通过，93 项单测、11 项 E2E（排除 real FastAPI），UI v2 全部收官。详见 [Stage 4 验收记录](../evidence/frontend-redesign-stage-4.md)。
+
+## v3 后续专项
+
+- [x] Stage C（2026-12-01）：工作台最终回答/过程分流、自动显隐规划面板、单设备胶囊及按需引用预览；四项前端检查通过，118 项 Vitest、11 项模拟 E2E 通过。阶段依赖与剩余工作以 [v3 实施计划](product-v3-upgrade-plan.md) 为准，详见 [Stage C 验收](../evidence/product-v3-stage-c-verification.md)。

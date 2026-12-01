@@ -21,41 +21,35 @@ import {
   RotateCcw,
   Trash2,
   Sparkles,
-  BookOpen,
-  Waves,
-  FileCheck2,
 } from "lucide-react";
 import { sessionsApi } from "../api/sessions";
-import { diagnosesApi } from "../api/diagnoses";
 import { telemetryApi } from "../api/telemetry";
 import { streamRun } from "../api/sse";
-import type { DiagnosisDetail, SessionDetail, Source } from "../api/types";
+import type { AnalysisPlan, SessionDetail, Source } from "../api/types";
 import {
   Empty,
   ErrorNotice,
   Loading,
   Pagination,
+  Modal,
   useAction,
   useAsync,
 } from "../components/ui";
 import Markdown from "../components/Markdown";
-import ToolCallTimeline, {
-  historyTools,
-  type ToolState,
-} from "../components/ToolCallTimeline";
+import type { ToolState } from "../components/ToolCallTimeline";
+import ThinkingPlanPanel from "../components/ThinkingPlanPanel";
+import { conversationView, readPlan, runProcess, type RunProcess } from "../lib/conversationView";
+import { displayDeviceText } from "../lib/devices";
 import SessionContext from "../components/SessionContext";
-import LiveAnalysisPanel from "../components/LiveAnalysisPanel";
 import { ActionMenu, ResizablePane } from "../components/primitives";
-import { extractLiveEvidence } from "../lib/liveEvidence";
-import TelemetryChartPanel from "../components/TelemetryChartPanel";
 import CitationPreview, {
   type CitationTarget,
 } from "../components/CitationPreview";
 const suggestions = [
-  "分析最近 1 小时的跳闸原因",
-  "查询 F30002 的手册原因与适用范围",
-  "生成设备运行健康报告",
-  "对比故障前后的电流与转速变化",
+  "检查 3# 变频电机最近 1 小时运行状态",
+  "生成 3# 变频电机近一周运行状态报告",
+  "查询 F30002 故障原因与排查步骤",
+  "巡检 1#～4# 变频电机今日健康概况",
 ];
 export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
@@ -128,7 +122,7 @@ export default function WorkspacePage() {
               >
                 <Activity size={17} />
                 <div>
-                  <strong>{item.title}</strong>
+                  <strong>{displayDeviceText(item.title, sources.data?.items)}</strong>
                   <small>
                     {item.message_count} 条消息 ·{" "}
                     {item.total_tokens.toLocaleString()} Token
@@ -251,34 +245,44 @@ function ActiveConversation({
   const [livePrompt, setLivePrompt] = useState(""),
     [turns, setTurns] = useState<Record<number, string>>({}),
     [tools, setTools] = useState<ToolState[]>([]),
-    [tab, setTab] = useState("analysis"),
-    [inspectorVisible, setInspectorVisible] = useState<boolean | null>(null);
-  const [recordId, setRecordId] = useState(
-      initial.diagnosis_records[0]?.id || "",
-    ),
-    [revision, setRevision] = useState(0),
+    [toolTurns, setToolTurns] = useState<number[]>([]),
+    [plan, setPlan] = useState<AnalysisPlan>(),
+    [live, setLive] = useState(false),
+    [liveGoal, setLiveGoal] = useState(""),
+    [runStatus, setRunStatus] = useState<RunProcess["status"]>("running"),
+    [durationMs, setDurationMs] = useState<number>(),
+    [inspectorVisible, setInspectorVisible] = useState(false),
+    [selectedProcess, setSelectedProcess] = useState<string | null>(null),
     [citation, setCitation] = useState<CitationTarget | null>(null),
     [renaming, setRenaming] = useState(false),
-    [title, setTitle] = useState(initial.title);
+    [title, setTitle] = useState(displayDeviceText(initial.title));
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(true),
     bottom = useRef<HTMLDivElement>(null),
     action = useAction(),
     [runError, setRunError] = useState<unknown>();
-  const diagnosis = useAsync(
-    useCallback(
-      () =>
-        recordId ? diagnosesApi.get(recordId) : Promise.resolve(undefined),
-      [recordId],
-    ),
-  );
-  const [liveRecord, setLiveRecord] = useState<DiagnosisDetail>();
+  const manualPanel = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function clearCloseTimer() { clearTimeout(closeTimer.current); }
+  function manualVisibility(open: boolean) {
+    manualPanel.current = true;
+    clearCloseTimer();
+    setInspectorVisible(open);
+  }
+  function openProcess(id: string) {
+    setSelectedProcess(id);
+    manualVisibility(true);
+  }
+  function autoOpen() {
+    if (!manualPanel.current) setInspectorVisible(true);
+  }
   const onRunningRef = useRef(onRunning);
   onRunningRef.current = onRunning;
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      clearCloseTimer();
       controller.current?.abort();
       onRunningRef.current(false);
     };
@@ -299,6 +303,16 @@ function ActiveConversation({
     if (controller.current) return;
     const abort = new AbortController();
     controller.current = abort;
+    clearCloseTimer();
+    manualPanel.current = false;
+    setSelectedProcess(null);
+    setInspectorVisible(true);
+    setLive(true);
+    setLiveGoal(text || "继续分析设备问题");
+    setRunStatus("running");
+    setDurationMs(undefined);
+    setPlan(undefined);
+    setToolTurns([]);
     setRunning(true);
     onRunning(true);
     setRunError(undefined);
@@ -319,6 +333,14 @@ function ActiveConversation({
             case "run_start":
               setActiveRun(data.run_id);
               break;
+            case "turn_start":
+              autoOpen();
+              break;
+            case "plan_update": {
+              const next = readPlan(event.data);
+              if (next) { setPlan(next); autoOpen(); }
+              break;
+            }
             case "text_delta": {
               const d = event.data;
               setTurns((t) => ({
@@ -329,6 +351,8 @@ function ActiveConversation({
             }
             case "assistant_tool_calls": {
               const d = event.data;
+              setToolTurns((value) => [...new Set([...value, d.turn])]);
+              autoOpen();
               setTools((t) => [
                 ...t,
                 ...d.tool_calls.map((call) => ({
@@ -344,7 +368,7 @@ function ActiveConversation({
               const d = event.data;
               setTools((t) =>
                 t.map((call) =>
-                  call.id === d.tool_call_id
+                  call.id === d.tool_call_id && call.turn === d.turn && call.runId === d.run_id
                     ? { ...call, state: "running" }
                     : call,
                 ),
@@ -355,7 +379,7 @@ function ActiveConversation({
               const d = event.data;
               setTools((t) =>
                 t.map((call) =>
-                  call.id === d.tool_call_id
+                  call.id === d.tool_call_id && call.turn === d.turn && call.runId === d.run_id
                     ? {
                         ...call,
                         state: d.is_error ? "error" : "success",
@@ -368,27 +392,15 @@ function ActiveConversation({
               );
               break;
             }
-            case "diagnosis_record": {
-              const d = event.data;
-              setLiveRecord({
-                ...d.record,
-                record_json: d.record,
-                id: d.record_id,
-                session_id: session.id,
-                run_id: d.run_id,
-                markdown_report: null,
-                primary_code: null,
-                created_at: new Date().toISOString(),
-              });
-              setRecordId(d.record_id);
-              setTab("analysis");
-              setInspectorVisible(true);
-              break;
-            }
             case "run_end":
               ended = true;
+              setRunStatus(event.data.status === "completed" ? "completed" : "interrupted");
+              setDurationMs(event.data.duration_ms);
               setCanContinue(event.data.can_continue);
-              setRevision((v) => v + 1);
+              clearCloseTimer();
+              closeTimer.current = setTimeout(() => {
+                if (mounted.current && !manualPanel.current) setInspectorVisible(false);
+              }, 1000);
               break;
             case "error":
               setRunError(
@@ -406,13 +418,14 @@ function ActiveConversation({
       if (mounted.current) {
         setSession(updated);
         setLivePrompt("");
-        setTurns({});
-        setTools([]);
-        setLiveRecord(undefined);
+        setLive(false);
         onChanged();
       }
     } catch (e) {
-      if (mounted.current && !abort.signal.aborted) setRunError(e);
+      if (mounted.current && !abort.signal.aborted) {
+        setRunError(e);
+        setRunStatus("interrupted");
+      }
     } finally {
       controller.current = null;
       if (mounted.current) {
@@ -421,19 +434,22 @@ function ActiveConversation({
       }
     }
   }
-  const record =
-    diagnosis.data?.id === recordId
-      ? diagnosis.data
-      : liveRecord?.id === recordId
-        ? liveRecord
-        : undefined;
-  const restored = historyTools(session.messages);
-  const evidence = useMemo(() => extractLiveEvidence(session.messages, tools), [session.messages, tools]);
-  const hasEvidence = !!(session.diagnosis_records.length || liveRecord || evidence.healthSnapshot ||
-    evidence.eventSnapshots.length || evidence.manualHits.length || evidence.steps.length);
-  const rightVisible = inspectorVisible ?? !!(session.messages.length || hasEvidence || running);
-  const onCitation = (document_number: string, edition: string, pdf_page: number) => {
-    setCitation({ document_number, edition, pdf_page }); setTab("pdf"); setInspectorVisible(true);
+  const view = useMemo(() => conversationView(session.messages), [session.messages]);
+  const liveProcess = runProcess(activeRun || "live", liveGoal, tools,
+    toolTurns.map((turn) => turns[turn]).filter(Boolean), runStatus, plan, durationMs);
+  const historical = selectedProcess ? view.processes.find((process) => process.runId === selectedProcess) : view.processes.at(-1);
+  const persisted = !live && activeRun ? view.processes.find((item) => item.runId === activeRun) : undefined;
+  const settledProcess = persisted ? { ...persisted, durationMs, tools: persisted.tools.map((tool) => ({
+    ...tool, duration_ms: tools.find((item) => item.id === tool.id && item.turn === tool.turn)?.duration_ms,
+  })) } : liveProcess;
+  const process = selectedProcess && selectedProcess !== "live" && selectedProcess !== activeRun ? historical :
+    live || activeRun ? settledProcess : historical;
+  const rightVisible = inspectorVisible;
+  const display = (text: string) => displayDeviceText(text, sources);
+  const finalTurn = Object.keys(turns).map(Number).filter((turn) => !toolTurns.includes(turn)).sort((a, b) => b - a)[0];
+  const liveAnswer = live && runStatus !== "interrupted" ? turns[finalTurn] : "";
+  const onCitation = (document_number: string, edition: string, pdf_page: number, manual_id?: string) => {
+    setCitation({ document_number, edition, pdf_page, manual_id });
   };
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -442,24 +458,8 @@ function ActiveConversation({
   return (
     <div className={`conversation-area ${rightVisible ? "inspector-open" : ""}`}>
       <ResizablePane storageKey="tuagent-inspector-width" defaultRightWidth={420} minRightWidth={340} maxRightWidth={640}
-        rightVisible={rightVisible} right={<aside className="evidence-column" aria-label="实时分析检查器">
-          <div className="evidence-tabs" role="tablist" aria-label="证据与分析">
-            {([["analysis", "分析", FileCheck2], ["telemetry", "波形", Waves], ["pdf", "原文", BookOpen]] as const).map(([key, label, Icon]) =>
-              <button role="tab" id={`inspector-tab-${key}`} aria-controls="inspector-panel" aria-selected={tab === key}
-                key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
-                <Icon size={16} />{label}
-              </button>)}
-          </div>
-          <div className="evidence-body" role="tabpanel" id="inspector-panel" aria-labelledby={`inspector-tab-${tab}`}>
-            {rightVisible && tab === "analysis" && <LiveAnalysisPanel session={session} tools={tools} running={running}
-              diagnosis={record} liveRecord={liveRecord} recordId={recordId} onRecordChange={setRecordId}
-              diagnosisLoading={diagnosis.loading} diagnosisError={diagnosis.error}
-              onCitation={onCitation} onWaveform={() => setTab("telemetry")}
-              runId={running ? undefined : activeRun} revision={revision} />}
-            {rightVisible && tab === "telemetry" && <TelemetryChartPanel session={session} diagnosis={record} inferred={evidence.inferredTelemetry} />}
-            {rightVisible && tab === "pdf" && <CitationPreview target={citation} />}
-          </div>
-        </aside>} >
+        rightVisible={rightVisible} right={rightVisible && <ThinkingPlanPanel process={process} sources={sources}
+          onClose={() => manualVisibility(false)} />} >
       <div className="chat-column">
         <div className="chat-header">
           <div className="chat-heading">
@@ -492,7 +492,7 @@ function ActiveConversation({
               保存
             </button>
           </form>
-        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={() => setRenaming(true)}>{session.title}</button></h2>}
+        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={() => setRenaming(true)}>{display(session.title)}</button></h2>}
           </div>
           <div className="icon-actions">
             <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
@@ -503,6 +503,8 @@ function ActiveConversation({
                     await sessionsApi.reset(session.id);
                     setSession(await sessionsApi.get(session.id));
                     setCanContinue(false); setLivePrompt(""); setTurns({}); setTools([]);
+                    clearCloseTimer(); setLive(false); setActiveRun(undefined); setPlan(undefined);
+                    setSelectedProcess(null); setInspectorVisible(false); manualPanel.current = false;
                     onChanged();
                   });
               } },
@@ -512,10 +514,10 @@ function ActiveConversation({
                   void action.run(async () => { await sessionsApi.delete(session.id); onDeleted(); });
               } },
             ]} />
-            <button className="inspector-toggle" aria-label={rightVisible ? "折叠证据面板" : "展开证据面板"}
-              aria-expanded={rightVisible} onClick={() => setInspectorVisible(!rightVisible)}>
+            <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
+              aria-expanded={rightVisible} onClick={() => manualVisibility(!rightVisible)}>
               {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
-              {!rightVisible && (running || hasEvidence) && <span className="inspector-dot" aria-hidden="true" />}
+              {!rightVisible && (running || view.processes.length > 0) && <span className="inspector-dot" aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -541,45 +543,22 @@ function ActiveConversation({
               </div>
             </div>
           )}
-          {session.messages
-            .filter((m) => m.role !== "tool_result" && m.role !== "system")
-            .map((message) => (
-              <article className={`message ${message.role}`} key={message.id}>
-                {message.content && <Markdown>{message.content}</Markdown>}
-                {message.tool_calls_json?.length ? (
-                  <ToolCallTimeline
-                    tools={restored.filter(
-                      (t) =>
-                        t.runId === message.run_id &&
-                        message.tool_calls_json!.some(
-                          (call) => call.id === t.id,
-                        ),
-                    )}
-                  />
-                ) : null}
-              </article>
-            ))}
-          {livePrompt && (
-            <article className="message user">
-              <Markdown>{livePrompt}</Markdown>
+          {view.messages.map(({ message, processId }) => (
+            <article className={`message ${message.role}`} key={message.id}>
+              {processId && <button className="process-link" onClick={() => openProcess(processId)}>查看分析过程</button>}
+              <Markdown onCitation={onCitation}>{message.content}</Markdown>
             </article>
-          )}
-          {Array.from(
-            new Set([
-              ...Object.keys(turns).map(Number),
-              ...tools.map((t) => t.turn),
-            ]),
-          )
-            .sort((a, b) => a - b)
-            .map((turn) => (
-              <article className="message assistant" key={turn}>
-                {turns[turn] && <Markdown>{turns[turn]}</Markdown>}
-                <ToolCallTimeline
-                  tools={tools.filter((t) => t.turn === turn)}
-                />
-              </article>
-            ))}
-          {running && <Loading text="诊断正在进行…" />}
+          ))}
+          {view.processes.filter((item) => item.status === "interrupted").map((item) =>
+            <div className="interrupted-run" key={item.runId}>分析已中断，尚无最终回答。
+              <button className="process-link" onClick={() => openProcess(item.runId)}>查看分析过程</button>
+            </div>)}
+          {livePrompt && <article className="message user"><Markdown>{display(livePrompt)}</Markdown></article>}
+          {liveAnswer && <article className="message assistant">
+            <button className="process-link" onClick={() => openProcess(activeRun || "live")}>查看分析过程</button>
+            <Markdown onCitation={onCitation}>{liveAnswer}</Markdown>
+          </article>}
+          {running && !liveAnswer && <Loading text={display(plan?.steps.find((step) => step.status === "in_progress")?.title || "正在分析设备问题…")} />}
           <ErrorNotice error={runError} />
           {!running && !!runError && (
             <button
@@ -589,7 +568,7 @@ function ActiveConversation({
                   setSession(updated);
                   setLivePrompt("");
                   setTurns({});
-                  setTools([]);
+                  setTools([]); setLive(false); setActiveRun(undefined);
                   setCanContinue(
                     ["user", "tool_result"].includes(
                       updated.messages.at(-1)?.role || "",
@@ -604,15 +583,18 @@ function ActiveConversation({
             </button>
           )}
           {canContinue && !running && (
+            <div>
+            {session.messages.at(-1)?.role === "user" && <p className="interrupted-run">分析已中断，尚无最终回答。</p>}
             <button className="continue-button" onClick={() => void run(null)}>
               继续生成
             </button>
+            </div>
           )}
           <div ref={bottom} />
         </div></div>
         <div className="composer-region">
           <ErrorNotice error={sourcesError} />
-          <SessionContext session={session} sources={sources} disabled={running || action.busy} inferred={evidence.inferredTelemetry}
+          <SessionContext session={session} sources={sources} disabled={running || action.busy}
             onChange={(changes) => void action.run(async () => {
               const changed = await sessionsApi.update(session.id, changes);
               setSession((value) => ({ ...value, ...changed })); onChanged();
@@ -666,6 +648,7 @@ function ActiveConversation({
       </div>
 
       </ResizablePane>
+      {citation && <Modal title="手册原文溯源" wide onClose={() => setCitation(null)}><CitationPreview target={citation} /></Modal>}
     </div>
   );
 }

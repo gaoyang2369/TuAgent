@@ -8,6 +8,8 @@ describe("diagnosis evidence", () => {
     render(
       <DiagnosisEvidencePanel diagnosis={diagnosis} onCitation={navigate} />,
     );
+    expect(screen.getByText("3# 变频电机")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("sim_f30002_overvoltage");
     expect(screen.getByText("覆盖率 100%")).toBeInTheDocument();
     expect(screen.getByText("850 V")).toBeInTheDocument();
     expect(
