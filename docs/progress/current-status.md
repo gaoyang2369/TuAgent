@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 **v3 Stage A～E 已完成本轮授权范围**。交互收口与三端完整回归通过；Stage E 按用户允许执行本地模拟 E2E，未执行外网真实模型三场景。后续为真实模型、Docker 与生产环境复验。
+> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 v3（Stage A～E）离线回归均已完成；经实机真实模型联调（会话 `d62baeec`）与全量代码复审，**v3.1 实机精修方案（ADR-009，Stage F～G）已冻结**，下一步进入 **Stage F**（屏蔽模拟身份、消除防御性免责文案、根治参数报错与 16 KB 截断）。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -19,8 +19,11 @@
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
 | v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A～E（本轮回归验收） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md)、[Stage C 验收](../evidence/product-v3-stage-c-verification.md)、[Stage D 验收](../evidence/product-v3-stage-d-verification.md)、[v3 完整验收](../evidence/product-v3-upgrade-verification.md) |
+| v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ⏳ 规划已冻结（待 Stage F） | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | 待 Stage F～G 验收留档 |
 
 ## 2. 最近完成项
+
+- **v3.1 实机复审与精修规划冻结**：结合真实大模型实机会话（`d62baeec`）3 项批注与全量代码复审，完成 [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md) 与 [v3.1 实施计划](../plans/product-v3-1-refinement-plan.md)（Stage F～G），覆盖屏蔽模拟数据身份、消除防御性免责文案、修复 `summarize_telemetry` 参数冲突与 `health` 16 KB 截断、以及规划面板/ECharts/P1 交互缺陷全收口。
 
 - **v3 Stage E 完成**：停止按钮全程可用，立即中断 SSE/结算读取并按 run_id 通知后端；卸载/SPA 切页/切会话复用同一取消控制，迟到的 run_id 仍能取消。修复停止按钮变为提交按钮导致意外重启的问题；滚动仅在距底部 <80px 时跟随，并去除与流式更新冲突的平滑滚动。
 - 会话重命名支持 Esc/取消且从最新标题打开，重置清空规划/引用/错误等临时状态；四页主搜索统一 250ms 防抖并同步回到第一页；原生确认替换为可取消、防重复、失败可重试的 ConfirmModal；快捷新建刷新侧栏、引用复制可见反馈、全局 ErrorBoundary 已接入。Trace 改为服务端按会话分页，保留翻页读取旧记录而不再循环扫描全量历史。

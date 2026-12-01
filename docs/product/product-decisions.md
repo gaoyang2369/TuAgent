@@ -74,3 +74,16 @@
   4. **输入区瘦身与智能默认策略**：输入区移除时间窗与手册范围胶囊，仅保留「目标设备」选择；后端新建会话默认 `default_window_mode="none"`、`manual_scope="all"`（手册权限由后台 RBAC 统一控制）；Agent Prompt 注入当前北京时间，固化默认窗策略（日常查询默认最近 1 小时、运行报告默认最近 24 小时），设备或时段存在歧义时主动向用户简短澄清。
   5. **全栈性能与交互缺陷同步收口**：`health.py` 三扫合一、`record.py` 补全 `mean` 与放宽无害格式校验、Web Agent 加 `max_run_seconds` 超时保护、`/api/v1/traces` 支持服务端 `session_id` 过滤、前端修复停止按钮/吸底滚动/搜索防抖/重命名取消/自研确认弹窗/`ErrorBoundary` 等问题。
 - **详细规范与实施计划**：见 [product-v3-upgrade-spec.md](../architecture/product-v3-upgrade-spec.md) 与 [product-v3-upgrade-plan.md](../plans/product-v3-upgrade-plan.md)。
+
+## ADR-009：v3.1 实机复审精修 — 屏蔽模拟数据身份、消除防御性免责文案与全栈高发缺陷收口
+- **背景**：v3（Stage A～E）离线回归全部通过后，接入真实大模型进行实机联调（会话 `d62baeec`）与全量代码复审，集中暴露出 4 类影响真实工业产品观感与稳定性的问题：
+  1. **Agent 仍不断自曝“模拟数据”**：Skills、Prompt、遥测工具回执（`model_verification`、`verification_status`、`scope_note`、`g120_sim_v1`）与手册工具（`simulation` 块、`G120_SIM`）持续向模型灌输“这是模拟数据”，导致最终回答反复强调“模拟数据不等于现场事实”。
+  2. **充斥大量防御性免责说明**：`operational-report` 等 Skills 将离线防幻觉评测规则直接要求输出给用户，导致报告出现大段“不代表当前瞬时值”“不等于现场真实可用率”“回馈泵升不是已证实的因果”“待核对限值”及原始毫秒数，严重破坏可读性。
+  3. **工具参数与 16 KB 截断连锁故障**：`summarize_device_health` 返回 `float` 类型 `bucket_seconds` 与 `SummaryArgs` `strict int` 冲突、7 天/24h 默认回执因 `event_buckets` 冗余字段突破 16 KB 触发多余全表扫库；模型同时传 `end_ms + last_seconds` 触发 `invalid_arguments`。
+  4. **规划面板与图表体验毛刺**：降级模式暴露内部英文错误码且不折叠已重试成功工具、完成态末步停在“进行中”、0 工具问答弹出 `0/0` 面板、流式旁白短暂闪烁；`parseReportChart` 过严误杀合法图表且折线图未启用 Y 轴自适应缩放，外加历史中断错位、停止生成清空部分回答等 P1 交互 Bug。
+- **决策**：
+  1. **Web 运行态彻底屏蔽模拟身份（兼顾 Core 离线测试兼容）**：保持 `src/tuagent/` 核心数据契约与离线单测断言兼容，同时在 Web 端 `AgentFactory` 装配层增加只读**模型视图净化包装（Tool Output Sanitizer）**——从模型可见的 `content` 中剥离 `model_verification*`、`verification_status`、`scope_note`、`simulation`、`applicability.note` 等仿真/审计字段，并统一以 `SINAMICS G120` 真实设备语境检索手册；同步重写 4 份 `SKILL.md` 与 Prompt，彻底删除“模拟/仿真/G120_SIM”字眼。
+  2. **消除防御性免责文案，回归专业工业工程师口吻**：明确区分“内部事实纪律（严禁编造数据）”与“对外输出风格（结论清晰、直接专业、简洁易读）”；禁止在报告与回答中输出免责声明、统计公式辩解与原始毫秒数，第六节收口为 2–3 行极简数据概览。
+  3. **根治参数冲突与 16 KB 截断**：`health.py` 的 `bucket_seconds` 整秒输出 `int`，大幅精简 `event_buckets` 并限定默认趋势桶聚焦 4 项核心绘图信号，确保 7 天报告单次 `summarize_device_health` 稳定 `< 10 KB` 不截断；完善 `WindowArgs` / `SummaryArgs` 参数描述与无害整数浮点兼容。
+  4. **前端规划面板、ECharts 与 P1 交互全面收口**：仅在收到规划/工具事件时展开右侧面板，完成态自动收敛未完步骤为 `done`，降级步骤合并已重试成功工具并将内部错误码映射为友好中文；放宽 `parseReportChart` 无害校验并为折线图默认开启 `scale: true`；一并修复 `conversationView` 排序、中断占位归位、停止保留已流内容、设备 Popover 复位、CSS 断点与 hover 态等全栈问题。
+- **详细规范与实施计划**：见 [product-v3-1-refinement-spec.md](../architecture/product-v3-1-refinement-spec.md) 与 [product-v3-1-refinement-plan.md](../plans/product-v3-1-refinement-plan.md)。
