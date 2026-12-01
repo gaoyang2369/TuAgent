@@ -187,7 +187,7 @@ def register_telemetry_tools(
 
     registry.register(
         "get_signal_metadata",
-        "Read G120 simulator field definitions, units, conversions, invalid values and model verification by source.",
+        "Read G120 signal field definitions, units, conversions and invalid values by source.",
         MetadataArgs, tools.execute, read_only=True,
     )
     registry.register(
@@ -200,7 +200,10 @@ def register_telemetry_tools(
     registry.register(
         "summarize_telemetry",
         "Compute canonical-unit numeric statistics and continuous threshold durations in time buckets "
-        "within a half-open G120 telemetry window.",
+        "within a half-open G120 telemetry window. Required: table_name, fields (numeric signals), "
+        "bucket_seconds (integer seconds, at least 3). Choose exactly one window form: "
+        "last_seconds alone, OR start_ms and end_ms together. Never combine last_seconds "
+        "with either absolute bound.",
         SummaryArgs, tools.execute, read_only=True,
     )
     registry.register(

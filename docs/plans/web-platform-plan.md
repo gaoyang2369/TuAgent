@@ -135,3 +135,7 @@
 - [x] Stage D（2026-12-01）：受控 Markdown 图表（环图/柱图/单双轴趋势）、流式骨架与图表实例保留、最终回答复制/导出；四项前端检查通过，154 项 Vitest、12 项模拟 E2E 通过。详见 [v3 实施计划](product-v3-upgrade-plan.md) 与 [Stage D 验收](../evidence/product-v3-stage-d-verification.md)。
 
 - [x] Stage E（2026-12-01）：停止/卸载取消、智能吸底、重命名与重置、防抖、确认弹窗、快捷新建刷新、引用反馈、ErrorBoundary 及 Trace 服务端分页；核心 139、后端 73、前端 177 项测试和 14 项模拟 E2E 通过。按本轮用户授权排除真实模型场景，详见 [v3 完整验收](../evidence/product-v3-upgrade-verification.md)。
+
+## v3.1 后续专项
+
+- [x] Stage F（2026-12-01）：SDK 参数与健康汇总体积修复、报告规程精简、Web 回执净化与归档链路验证；核心 145、后端 78 项测试及两端 Ruff 通过。仅修改 SDK、后端、测试与文档，Stage G 待实施。详见 [v3.1 实施计划](product-v3-1-refinement-plan.md) 与 [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)。

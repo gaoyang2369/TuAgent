@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
 
 
 SCHEMA = "dcma"
@@ -55,9 +55,18 @@ class MetadataArgs(SourceArgs):
 
 
 class WindowArgs(SourceArgs):
-    start_ms: EpochMs | None = None
-    end_ms: EpochMs | None = None
-    last_seconds: Seconds | None = None
+    start_ms: EpochMs | None = Field(default=None, description=(
+        "Absolute window start (Unix milliseconds, inclusive). Supply together with end_ms; "
+        "omit last_seconds. For a relative window supply only last_seconds."
+    ))
+    end_ms: EpochMs | None = Field(default=None, description=(
+        "Absolute window end (Unix milliseconds, exclusive). Supply together with start_ms; "
+        "never combine with last_seconds."
+    ))
+    last_seconds: Seconds | None = Field(default=None, description=(
+        "Relative window length in integer seconds. Supply only last_seconds and omit both "
+        "start_ms and end_ms; alternatively supply start_ms and end_ms together."
+    ))
 
     @model_validator(mode="after")
     def check_window(self):
@@ -114,6 +123,11 @@ class SummaryArgs(WindowArgs):
     metrics: list[Metric] = Field(default_factory=lambda: ["min", "max", "mean", "rate"],
                                   min_length=1, max_length=5)
     thresholds: list[Threshold] = Field(default_factory=list, max_length=12)
+
+    @field_validator("bucket_seconds", mode="before")
+    @classmethod
+    def integral_bucket_seconds(cls, value):
+        return int(value) if isinstance(value, float) and value.is_integer() else value
 
     @model_validator(mode="after")
     def check_metrics(self):

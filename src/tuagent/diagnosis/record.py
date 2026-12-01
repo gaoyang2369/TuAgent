@@ -3,7 +3,7 @@
 import json
 import re
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -16,6 +16,17 @@ from ..tools import ToolContext, ToolOutput, ToolRegistry
 from .types import Payload, Receipt
 
 Text = Annotated[str, StringConstraints(min_length=1, pattern=r"\S")]
+DEFAULT_DEVICE_ALIASES = {
+    "sim_normal": "1# 变频电机",
+    "sim_f07900_blocked": "2# 变频电机",
+    "sim_f30002_overvoltage": "3# 变频电机",
+    "sim_f07011_overtemp": "4# 变频电机",
+}
+_APPLICABILITY_LABELS = {
+    "candidate_only": "参考手册",
+    "matches_supplied_scope": "设备配置匹配",
+    "document_scope_only": "系列参考手册",
+}
 
 
 class _RecordModel(BaseModel):
@@ -363,7 +374,11 @@ def verify_diagnosis_record(
     return errors
 
 
-def render_diagnosis_markdown(record: DiagnosisRecord) -> str:
+def render_diagnosis_markdown(
+    record: DiagnosisRecord, device_aliases: Mapping[str, str] | None = None
+) -> str:
+    aliases = {**DEFAULT_DEVICE_ALIASES, **(device_aliases or {})}
+    device = aliases.get(record.table_name, "目标设备")
     subject = {
         "fault": "故障",
         "alarm": "报警",
@@ -382,7 +397,7 @@ def render_diagnosis_markdown(record: DiagnosisRecord) -> str:
         "",
         "## 数据范围",
         "",
-        f"- 数据源 `{record.table_name}`，字段版本 `{record.profile_version}`。",
+        f"- 设备：{device}。",
         f"- 请求窗口（北京时间）{record.requested_range_beijing}",
         f"- 覆盖情况：{record.coverage_summary}",
         "",
@@ -397,13 +412,23 @@ def render_diagnosis_markdown(record: DiagnosisRecord) -> str:
         )
         lines.append(
             f"- {event.code_field} `{event.code}`，{event.trigger_beijing or '触发时刻未知'}{count}。"
-            f"{event.note}（`{event.event_ref}`）"
+            f"{event.note}"
         )
     for claim in record.telemetry_claims:
         metric = f" {claim.metric}" if claim.metric else ""
+        value, unit = claim.value, claim.unit
+        if unit == "ms" and isinstance(value, (int, float)):
+            seconds = value / 1000
+            divisor, unit = (3600, "h") if abs(seconds) >= 3600 else (
+                (60, "min") if abs(seconds) >= 60 else (1, "s")
+            )
+            value = f"{seconds / divisor:.6g}"
+            metric = {" total_ms": " 累计时长", " longest_continuous_ms": " 最长连续时长"}.get(
+                metric, metric
+            )
         lines.append(
-            f"- {claim.time_beijing}，{claim.field}{metric} {claim.value} {claim.unit}。"
-            f"{claim.note}（`{claim.ref}`）"
+            f"- {claim.time_beijing}，{claim.field}{metric} {value} {unit}。"
+            f"{claim.note}"
         )
     if not record.events and not record.telemetry_claims:
         lines.append("无已引用的事件或遥测观测。")
@@ -411,7 +436,8 @@ def render_diagnosis_markdown(record: DiagnosisRecord) -> str:
     for cause in record.manual_causes:
         lines.append(
             f"- {cause.code}：{cause.assessment} 「{cause.quote}」"
-            f"（{cause.document_number}，{cause.edition}，PDF 第 {cause.pdf_page} 页，{cause.applicability_status}）"
+            f"（{cause.document_number}，{cause.edition}，PDF 第 {cause.pdf_page} 页，"
+            f"{_APPLICABILITY_LABELS[cause.applicability_status]}）"
         )
     if not record.manual_causes:
         lines.append("无已引用的手册原因。")
@@ -420,11 +446,18 @@ def render_diagnosis_markdown(record: DiagnosisRecord) -> str:
     lines.extend(f"- 边界：{item}" for item in record.limitations)
     if not record.pending_checks and not record.limitations:
         lines.append("记录中未列出额外待核实项或限制。")
-    return "\n".join(lines) + "\n"
+    markdown = "\n".join(lines) + "\n"
+    for name, display in aliases.items():
+        markdown = markdown.replace(name, display)
+    markdown = markdown.replace("g120_sim_v1", "字段定义")
+    for status, display in _APPLICABILITY_LABELS.items():
+        markdown = markdown.replace(status, display)
+    return re.sub(r"\bsim_[A-Za-z0-9_]+\b", "目标设备", markdown)
 
 
 def register_diagnosis_record_tool(
-    registry: ToolRegistry, receipt_provider: Callable[[], Sequence[Receipt]]
+    registry: ToolRegistry, receipt_provider: Callable[[], Sequence[Receipt]],
+    *, device_aliases: Mapping[str, str] | None = None,
 ) -> None:
     async def submit(args: DiagnosisRecord, context: ToolContext) -> ToolOutput:
         errors = verify_diagnosis_record(args, receipt_provider())
@@ -434,7 +467,7 @@ def register_diagnosis_record_tool(
             payload = {
                 "status": "accepted",
                 "record": args.model_dump(mode="json"),
-                "markdown": render_diagnosis_markdown(args),
+                "markdown": render_diagnosis_markdown(args, device_aliases),
             }
         return ToolOutput(
             json.dumps(payload, ensure_ascii=False),

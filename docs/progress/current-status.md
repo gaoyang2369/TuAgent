@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5、UI v2（Stage 1～4）与 v3（Stage A～E）离线回归均已完成；经实机真实模型联调（会话 `d62baeec`）与全量代码复审，**v3.1 实机精修方案（ADR-009，Stage F～G）已冻结**，下一步进入 **Stage F**（屏蔽模拟身份、消除防御性免责文案、根治参数报错与 16 KB 截断）。
+> **当前阶段**：Phase 0～5、UI v2 与 v3（Stage A～E）离线回归已完成；**v3.1 Stage F（SDK 与后端）已完成并通过离线验收**，下一步为 **Stage G**（前端规划面板、图表与交互精修及真实模型复验）。本轮未修改 `frontend/`。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -10,7 +10,7 @@
 
 | Phase | 目标 | 状态 | 关键产出 | 验收证据 |
 |---|---|---|---|---|
-| 前置 | 核心诊断 SDK 与 CLI | ✅ 已完成 | `src/tuagent/`、核心离线回归 | 139 项核心测试（含 v3 Stage A 新增 14 项） |
+| 前置 | 核心诊断 SDK 与 CLI | ✅ 已完成 | `src/tuagent/`、核心离线回归 | 145 项核心测试（含 v3.1 Stage F 新增 6 项） |
 | Phase 0 | Monorepo 规范与架构契约 | ✅ 已完成 | `AGENTS.md`、六类文档、DDL/API | [Phase 0](../evidence/phase-0-verification.md) |
 | Phase 1 | 鉴权、业务库迁移与隔离 | ✅ 已完成 | FastAPI、ORM、JWT、RBAC | [Phase 1](../evidence/phase-1-verification.md) |
 | Phase 2 | SSE、运行控制与归档 | ✅ 已完成 | 会话、abort/continue、诊断与 Trace | [Phase 2](../evidence/phase-2-verification.md) |
@@ -19,9 +19,13 @@
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
 | v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A～E（本轮回归验收） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md)、[Stage C 验收](../evidence/product-v3-stage-c-verification.md)、[Stage D 验收](../evidence/product-v3-stage-d-verification.md)、[v3 完整验收](../evidence/product-v3-upgrade-verification.md) |
-| v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ⏳ 规划已冻结（待 Stage F） | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | 待 Stage F～G 验收留档 |
+| v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F；⏳ Stage G | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)；Stage G 待实施 |
 
 ## 2. 最近完成项
+
+- **v3.1 Stage F 完成**：修复健康汇总整秒桶宽、紧凑事件桶与四核心趋势信号选择；全量请求信号统计保留，7 天默认 8 信号、201,600 点回执为 **13,769 字节**，无截断。补齐时间窗参数互斥说明、整值浮点桶宽兼容，以及规划空白文本/唯一 ID/整数 ID 校验。
+- Web 工具净化仅改 `ToolOutput.content`，保留原始 `details`、设备与版本主键、引用及手册适用状态；在手册路由之后包装，单/多索引取证至归档链路均通过，错源、数值和引文篡改仍被拒绝。Prompt/四份 Skills 去重并采用专业中文报告，Markdown 支持设备别名、中文适用状态和 h / min / s 时长。
+- Stage F 验证：**核心 145、后端 78 项测试及根目录/后端 Ruff 全通过**；无新依赖，无数据库模型、迁移、遥测写操作、前端或环境文件变更。验证使用离线遥测/模型和临时索引、业务 SQLite，未进行真实模型或生产数据库联调。详见 [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)。
 
 - **v3.1 实机复审与精修规划冻结**：结合真实大模型实机会话（`d62baeec`）3 项批注与全量代码复审，完成 [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md) 与 [v3.1 实施计划](../plans/product-v3-1-refinement-plan.md)（Stage F～G），覆盖屏蔽模拟数据身份、消除防御性免责文案、修复 `summarize_telemetry` 参数冲突与 `health` 16 KB 截断、以及规划面板/ECharts/P1 交互缺陷全收口。
 
@@ -80,6 +84,7 @@
 
 ## 4. 已知限制与下一步
 
+- **下一步仅按新授权推进 Stage G**：本轮 Stage F 已验收；前端规划、ECharts 与交互任务保持未勾选，真实模型的六章节报告与措辞遵循情况待后续联调复验。
 - **v3 本轮回归验收完成，下一步为真实环境复验**：三种真实模型场景（未选设备澄清、近一周六章节图表报告、默认最近一小时排查）本轮未执行。图表只校验声明结构，数据来源真实性仍依赖核心工具证据与报告规程；本次浏览器验收使用离线契约数据，不能据此宣称真实模型始终遵守输出纪律。
 - UI v2 已收官；v3 工作台采用单一规划面板，旧快照/波形组件保留但不挂载。未知统计值仍不得补零，不能把工具快照误作正式归档。历史会话默认收起，手动开关优先且新运行复位；归档事件不再强制展开。<=1000px 面板纵向排列。命令面板仍仅加载最近会话第一页，其他原生模态框打开时不抢占 Ctrl+K 焦点。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。

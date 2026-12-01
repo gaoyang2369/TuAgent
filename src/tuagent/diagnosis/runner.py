@@ -14,7 +14,6 @@ from ..messages import AssistantMessage, Message, ToolCall
 from ..model import ModelProvider
 from ..skills import SkillRegistry, register_skill_tools
 from ..telemetry import (
-    TELEMETRY_ANALYSIS_PROMPT,
     TelemetrySource,
     register_health_summary_tool,
     register_telemetry_tools,
@@ -35,58 +34,23 @@ from .report import (
     tool_receipts,
 )
 from .types import Payload, Receipt
-from .record import register_diagnosis_record_tool
+from .record import DEFAULT_DEVICE_ALIASES, register_diagnosis_record_tool
 from .plan import register_plan_tool
 from .voltage import voltage_read
 
 OUTPUT_DISCIPLINE = """通用输出纪律：
-任何包含工具调用的轮次禁止输出过程旁白、校验重试自语或失败后的自言自语，直接调用工具。
-仅在最终不再调用工具的轮次给出正式完整回答；工具错误需根据回执修正，不得伪造成功。
-面向用户的规划目标、标题、进展、正文、表格与图表一律使用设备显示名，严禁暴露 sim_* 表名，
-不得由表名猜测故障。底层表名仅用于内部选源、工具参数与结构化证据 ref。
-用户明确的设备和时间窗优先；未指定时间且无显式默认窗时，日常查询/故障排查默认最近 1 小时
-（last_seconds=3600），运行状态报告默认最近 24 小时（last_seconds=86400），回答注明统计时段。
-以注入的当前北京时间理解日期，无需为了查当前时间额外调用工具；相对窗口以工具回执固定起止。
-既无默认设备、用户也未明确设备时，主动简短询问目标设备，列出可选设备显示名或询问是否巡检全部。
-仅提到 G120_SIM 不等于选定设备，不得盲扫四张表。纯手册知识问题不必询问设备或读取遥测。
+以专业、直接、有判断力的 SINAMICS G120 工业运维工程师口吻回答，不输出防御性免责套话。
+数值、事件、故障码、手册引文与图表数据点必须来自工具回执，禁止编造；工程判断依据实际波动、
+异常时序和手册机理，结论强度与证据相称。时长统一换算为 h / min / s，正文禁用原始毫秒大数。
+任何包含工具调用的轮次禁止输出过程旁白、校验重试自语，直接调用工具；仅最终轮次交付正式回答。
+工具错误根据回执修正，不得伪造成功。用户可见的规划、正文、表格和图表统一使用设备显示名，
+内部标识只用于工具参数与结构化证据，不据此推测故障。
+用户明确设备和时间窗优先；未指定时间且无显式默认窗时，日常查询/故障排查默认最近 1 小时
+（last_seconds=3600），运行报告默认最近 24 小时（last_seconds=86400），回答注明统计时段。
+按注入的当前北京时间理解日期，无需额外查时间；相对窗口以首次回执 requested_range 固定起止。
+没有默认设备且用户未明确设备时，主动简短询问目标设备或是否巡检全部，不得盲扫设备。
+系列名不能定位具体设备；纯手册知识问题无需询问设备或读取遥测。手册检索 device_series 传 SINAMICS G120。
 """
-
-_DEFAULT_DEVICE_ALIASES = {
-    "sim_normal": "1# 变频电机",
-    "sim_f07900_blocked": "2# 变频电机",
-    "sim_f30002_overvoltage": "3# 变频电机",
-    "sim_f07011_overtemp": "4# 变频电机",
-}
-
-FAULT_DIAGNOSIS = """fault-diagnosis · G120_SIM
-根据用户实际所问选工具。手册原因、最短时间等知识问题直接 search_manual；
-当天实际故障次数用 find_code_events，按问题限定代码。收费需要服务报价，库存需要库存系统。
-问题仅问“手册列了哪些原因”时，只在手册中取证，用户已描述的现象就是检索问题，
-即使提到“今天”也不查询任何现场数据，不从表名猜报码。摘录被截断时，只列原文可见项，不推断总数。只问“报了几次”时，
-仅用 find_code_events 取 new_trigger_count，成功后直接答次数、期间与覆盖。
-报警次数或触发查 alarm_code，停机或跳闸查 fault_code。仅在解释一次实际事件时执行以下流程。
-先用 find_code_events 读取指定窗口。原问指定报码时每次按该码读取，没有指定时读取所问类型的全部报码。
-问触发前后窗口内的最低、均值、变化率等，用 summarize_telemetry 按所问时间窗与指标回答。
-以全窗 latest_confirmed_trigger 为最近可确认触发，即使 events 列表被截断。只问“跳闸了几次”时直接使用 new_trigger_count 与覆盖。
-相对时间用该次返回的 requested_range 固定起止；分窗时连续覆盖这个范围。
-若请求窗内没有 trigger，直接结束诊断并报告本窗计数、延续状态与覆盖。此时不得扩大窗口、
-不得改用 last_seconds 或窗口外的故障回答。只有本窗已确认触发时才读取其前后背景。
-异常细查只用所选源。围绕观测到的 T 可向前后读取背景，窗口外事件不计为本窗触发。
-- F30002 读 T±30秒（右端加1毫秒以包含末点），同点对齐指令/实速、转矩、actual_power、
-  feedback_power、dc_voltage、fault_code。按 next_cursor 读齐 T±30 秒内所有行（同毫秒可有多个 ID），核对 coverage 后才报峰值和首次峰值行。
-  摘出减速前、负轴功率、峰值和跳闸后的实测点。两种功率同源，只计一项证据。
-- F07900 读 T 前60秒至后30秒，同点对齐指令、实速、转矩、电流和报码；
-  区分机械卡滞假设与已观测的零速高转矩。
-- F07011 先看 T 前3小时至后30分钟的电流、负载率、温度趋势（长窗截断时先用半小时
-  分桶覆盖全程，再对关键窗口看分钟桶）；在该段定位 alarm_code=A07910，
-  从两个事件返回的 trigger.timestamp_ms 分别读取触发点前后各3秒的原始电流、负载率、温度与两种代码；每次仅取这五个字段，报告各自的行ID与温度。缺前史就标明可证边界。
-以实际代码 lookup_drive_code，并用同码 search_manual 查“原因”，设备系列传 G120_SIM。
-手册适用性以工具返回的 applicability.status 为准；标题与原因分别引用返回的版次、PDF 页和英文原句。
-表名只用于选源。现场保护阈值需现场配置；不要把观测值称为设定值。
-对具体停机诊断，只使用工具可见的有效采样和手册原文形成一份中文 Markdown 诊断记录。按“观测事实”
-“吻合的候选原因”“待核实项”组织。注明源、字段版本、查询时刻、请求和实际覆盖、缺口。
-数值带单位、北京时间和行ID或桶起止、字段、指标；逐字引用手册原因。简洁列出关键点。没有逐点细查的事件只报告计数。参数编号以 p 开头，页码取 pdf_page。
-时间以工具的 time_beijing 字段为准，避免手算。"""
 
 
 def _scope_event_handler(
@@ -120,6 +84,10 @@ def load_builtin_diagnosis_skills() -> SkillRegistry:
     skills = SkillRegistry()
     skills.load_dir(Path(__file__).with_name("skills"))
     return skills
+
+
+# Preserve the public SDK prompt constant while maintaining its text in one place.
+FAULT_DIAGNOSIS = load_builtin_diagnosis_skills().get("fault-diagnosis").body
 
 
 def _window_scope(window: WindowArgs) -> str:
@@ -161,7 +129,7 @@ def build_diagnosis_agent(
         prompt += "\n多步分析、诊断、报告任务先调用 update_plan 制定 3–6 步中文规划，推进时更新完整进度。"
     else:
         prompt += "\n本次未启用 update_plan，直接使用可用工具执行任务。"
-    aliases = {**_DEFAULT_DEVICE_ALIASES, **(device_aliases or {})}
+    aliases = {**DEFAULT_DEVICE_ALIASES, **(device_aliases or {})}
     prompt += "\n内部选源映射（表名 -> 面向用户的设备显示名）：" + json.dumps(aliases, ensure_ascii=False)
     if window is not None:
         window.require_window()
@@ -187,7 +155,9 @@ def build_diagnosis_agent(
     if extra_system_prompt:
         prompt += "\n\n" + extra_system_prompt
     # The serial submit handler sees prior results even within the current tool batch.
-    register_diagnosis_record_tool(registry, lambda: tool_receipts(agent.history))
+    register_diagnosis_record_tool(
+        registry, lambda: tool_receipts(agent.history), device_aliases=aliases
+    )
     agent = Agent(
         provider,
         system_prompt=prompt,
@@ -236,13 +206,16 @@ def diagnosis_agent(
         register_skill_tools(registry, skills)
         instructions = skills.catalog_prompt()
     else:
-        instructions = TELEMETRY_ANALYSIS_PROMPT + "\n\n" + FAULT_DIAGNOSIS
+        skills = load_builtin_diagnosis_skills()
+        instructions = "\n\n".join(
+            skills.get(name).body for name in ("telemetry-analysis", "fault-diagnosis")
+        )
     return Agent(
         provider,
         tools=registry,
         max_turns=18,
         system_prompt=instructions + "\n\n" + OUTPUT_DISCIPLINE + "\n内部选源映射："
-        + json.dumps(_DEFAULT_DEVICE_ALIASES, ensure_ascii=False) + "\n\n" + scope,
+        + json.dumps(DEFAULT_DEVICE_ALIASES, ensure_ascii=False) + "\n\n" + scope,
     )
 
 

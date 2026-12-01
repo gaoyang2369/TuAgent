@@ -25,7 +25,7 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
             {**good, "steps": good["steps"] * 9},
         ]
         for key, value in (
-            ("id", ""), ("id", "x" * 33), ("id", 1), ("title", ""),
+            ("id", ""), ("id", "x" * 33), ("id", True), ("id", 1.0), ("title", ""),
             ("title", "x" * 65), ("status", "complete"), ("detail", "x" * 201),
             ("extra", "unexpected"),
         ):
@@ -33,6 +33,19 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
         for payload in invalid:
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
                 PlanArgs.model_validate(payload)
+
+    def test_nonblank_text_and_unique_normalized_ids(self):
+        step = {"id": 1, "title": "  读取状态  ", "status": "pending"}
+        plan = PlanArgs(goal="  检查设备  ", steps=[step])
+        self.assertEqual((plan.goal, plan.steps[0].id, plan.steps[0].title), ("检查设备", "1", "读取状态"))
+        for args in (
+            {"goal": " \t\n", "steps": [step]},
+            {"goal": "检查", "steps": [{**step, "title": " \t\n"}]},
+            {"goal": "检查", "steps": [step, {**step, "id": "1"}]},
+            {"goal": "检查", "steps": [step, step]},
+        ):
+            with self.subTest(args=args), self.assertRaises(ValidationError):
+                PlanArgs.model_validate(args)
 
     async def test_serial_receipt_round_trip(self):
         registry = ToolRegistry()
@@ -84,12 +97,14 @@ class PlanTests(unittest.IsolatedAsyncioTestCase):
         skills = load_builtin_diagnosis_skills()
         report = skills.get("operational-report").body
         for title in ("一、综合健康结论", "二、运行状态与可用率", "三、故障与报警态势",
-                      "四、关键运行参数评估", "五、运维排查与整改建议", "六、数据说明与核验附注"):
+                      "四、关键运行参数评估", "五、运维排查与整改建议", "六、统计范围说明"):
             self.assertIn(title, report)
         for term in ("donut", "bar", "line", "严禁编造数据点", "null", "trend_buckets", "event_buckets"):
             self.assertIn(term, report)
         for name in ("operational-report", "fault-diagnosis", "telemetry-analysis", "diagnostic-report"):
             body = skills.get(name).body
-            for term in ("update_plan", "旁白", "重试自语", "显示名", "3600", "86400", "简短询问"):
-                self.assertIn(term, body, (name, term))
+            for term in ("模拟", "仿真", "G120_SIM", "字典一致性", "独立核验", "不代表当前瞬时值",
+                         "占比分母", "已证实因果", "观测峰值不是配置阈值", "仅文档适用范围"):
+                self.assertNotIn(term, body, (name, term))
+            self.assertNotIn("## 交互与输出纪律", body)
             self.assertNotIn("逐表查询并分别列示", body)

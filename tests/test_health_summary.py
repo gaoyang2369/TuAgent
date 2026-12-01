@@ -9,7 +9,7 @@ from test_telemetry import BASE, OVERVOLTAGE, MemorySource, sample
 from tuagent import ToolCall, ToolExecutor, ToolRegistry, ToolResultMessage
 from tuagent.telemetry import HealthSummaryArgs, register_health_summary_tool
 from tuagent.telemetry.data import beijing
-from tuagent.telemetry.health import _bounded_content
+from tuagent.telemetry.health import _bounded_content, _DEFAULT_SIGNALS
 from tuagent.telemetry.tools import MODEL_CONTENT_BYTES
 
 
@@ -211,6 +211,7 @@ class HealthTests(unittest.IsolatedAsyncioTestCase):
         trend = result.details["trend_buckets"]
         events = result.details["event_buckets"]
         self.assertEqual(trend["bucket_seconds"], 300)
+        self.assertIs(type(trend["bucket_seconds"]), int)
         self.assertEqual(len(trend["labels"]), 12)
         self.assertEqual(trend["start_ms"], [BASE + i * 300000 for i in range(12)])
         voltage = trend["signals"]["dc_voltage"]
@@ -241,7 +242,9 @@ class HealthTests(unittest.IsolatedAsyncioTestCase):
                 if preferred:
                     self.assertEqual(trend["bucket_seconds"], preferred)
                 self.assertEqual(len(result.details["event_buckets"]), count)
-                self.assertEqual(result.details["event_buckets"][-1]["end_ms"], end)
+                last_start = result.details["event_buckets"][-1]["start_ms"]
+                self.assertLess(last_start, end)
+                self.assertGreaterEqual(last_start + trend["bucket_seconds"] * 1000, end)
                 self.assertEqual(trend["signals"]["dc_voltage"]["mean"], [None] * count)
 
     async def test_code_changes_gaps_and_continuations_are_not_new_triggers(self) -> None:
@@ -283,3 +286,59 @@ class HealthTests(unittest.IsolatedAsyncioTestCase):
             result = await self.read(BASE + 6000)
         self.assertTrue(result.is_error)
         self.assertEqual(result.details["status"], "window_row_limit")
+
+    async def test_default_eight_signals_seven_days_fit_without_truncation(self) -> None:
+        end = BASE + 604800000
+        register = ToolRegistry()
+        register_health_summary_tool(register, source=self.source, clock_ms=lambda: end)
+        for name in _DEFAULT_SIGNALS:
+            self.source.definitions[name]["canonical_unit"] = "V" if name == "dc_voltage" else "units"
+        self.source.data[OVERVOLTAGE] = [
+            sample(i, **{name: 25.123 + (i % 997) / 100 for name in _DEFAULT_SIGNALS},
+                   status="RUNNING", fault_code="F30002" if i % 7200 == 1 else "0",
+                   alarm_code="A07910" if i % 14400 == 1 else "0")
+            for i in range(604800 // 3)
+        ]
+        for seconds, width in ((86400, 3600), (604800, 21600)):
+            result = await ToolExecutor(register).execute(ToolCall("week", "summarize_device_health",
+                json.dumps({"table_name": OVERVOLTAGE, "last_seconds": seconds})))
+            self.assertFalse(result.is_error, result.content)
+            self.assertLess(len(result.content.encode("utf-8")), MODEL_CONTENT_BYTES)
+            page = json.loads(result.content)
+            self.assertFalse(page.get("content_truncated", False))
+            self.assertEqual(set(page["signal_stats"]), set(_DEFAULT_SIGNALS))
+            trend = page["trend_buckets"]
+            self.assertIs(type(trend["bucket_seconds"]), int)
+            self.assertEqual(trend["bucket_seconds"], width)
+            self.assertEqual(list(trend["signals"]),
+                             ["dc_voltage", "speed_actual", "current_actual", "motor_temp"])
+            self.assertEqual(page["coverage"]["points"], seconds // 3)
+            for bucket in page["event_buckets"]:
+                self.assertEqual(set(bucket), {"label", "start_ms", "fault_triggers", "alarm_triggers"})
+
+    async def test_short_labels_and_requested_signal_priority(self) -> None:
+        result = await self.read(BASE + 120000, signals=[
+            "air_intake_temp", "motor_temp", "speed_actual", "current_actual", "dc_voltage",
+        ])
+        trend = result.details["trend_buckets"]
+        self.assertEqual(len(set(trend["labels"])), len(trend["labels"]))
+        self.assertTrue(all(len(label) == 14 for label in trend["labels"]))
+        self.assertEqual(list(trend["signals"]),
+                         ["dc_voltage", "speed_actual", "current_actual", "motor_temp"])
+        names = ["air_intake_temp", "torque_actual", "inverter_temp", "motor_temp", "motor_load_rate"]
+        for name in names:
+            self.source.definitions[name]["canonical_unit"] = "units"
+        result = await self.read(BASE + 120000, signals=names)
+        self.assertEqual(list(result.details["trend_buckets"]["signals"]),
+                         ["motor_temp", "air_intake_temp", "torque_actual", "inverter_temp"])
+        result = await self.read(BASE + 120000, signals=names[:3])
+        self.assertEqual(list(result.details["trend_buckets"]["signals"]), names[:3])
+
+    async def test_last_removed_chart_signal_removes_trend_key(self) -> None:
+        page = (await self.read(BASE + 3600000, signals=["dc_voltage"])).details
+        with patch("tuagent.telemetry.health.MODEL_CONTENT_BYTES", len(_bounded_content(page).encode()) - 1):
+            view = json.loads(_bounded_content(page))
+        self.assertNotIn("trend_buckets", view)
+        self.assertIn("event_buckets", view)
+        self.assertEqual(view["signal_stats"], page["signal_stats"])
+        self.assertIn("dc_voltage", page["trend_buckets"]["signals"])

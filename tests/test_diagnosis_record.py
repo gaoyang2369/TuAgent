@@ -118,6 +118,24 @@ def reads() -> tuple[ToolCall, ...]:
 
 
 class RecordTests(unittest.IsolatedAsyncioTestCase):
+    def test_markdown_aliases_status_and_duration_display_preserve_record(self) -> None:
+        record = claim_record()
+        record.title = f"{OVERVOLTAGE} 诊断"
+        record.summary = "根据 g120_sim_v1 统计。"
+        record.telemetry_claims[0].value = 566493000.0
+        record.telemetry_claims[0].unit = "ms"
+        record.telemetry_claims[0].metric = "total_ms"
+        original = record.model_dump_json()
+        aliases = {OVERVOLTAGE: "主线电机"}
+        markdown = render_diagnosis_markdown(record, aliases)
+        self.assertIn("主线电机", markdown)
+        self.assertIn("参考手册", markdown)
+        self.assertIn("157.359 h", markdown)
+        for text in ("sim_", "g120_sim_v1", "candidate_only", "566493000", "total_ms"):
+            self.assertNotIn(text, markdown)
+        self.assertEqual(record.model_dump_json(), original)
+        self.assertEqual(aliases, {OVERVOLTAGE: "主线电机"})
+
     def setUp(self) -> None:
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -353,7 +371,9 @@ class RecordTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(agent.tool_executor().is_read_only("submit_diagnosis_record"))
         result = await agent.run("生成诊断报告")
         self.assertEqual(result.text, render_diagnosis_markdown(record))
-        self.assertIn(record.events[0].event_ref, result.text or "")
+        self.assertIn("3# 变频电机", result.text or "")
+        for internal in ("sim_", "g120_sim_v1", "candidate_only"):
+            self.assertNotIn(internal, result.text or "")
         self.assertIn("PDF 第 11 页", result.text or "")
         store = JsonlSessionStore(self.index.parent / "session.jsonl")
         store.save(agent.history)

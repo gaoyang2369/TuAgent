@@ -7,12 +7,14 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from pydantic import ValidationError
+
 from fakes import ScriptedModel
 from tuagent import (
     Agent, AssistantMessage, ModelReply, ModelToolResult, ToolCall, ToolExecutor, ToolRegistry,
 )
 from tuagent.telemetry import MySQLConfig, TELEMETRY_ANALYSIS_PROMPT, register_telemetry_tools
-from tuagent.telemetry.contracts import PERIOD_MS, PROFILE, RETENTION_MS, TelemetryError
+from tuagent.telemetry.contracts import PERIOD_MS, PROFILE, RETENTION_MS, SummaryArgs, TelemetryError
 from tuagent.telemetry.mysql import FIELDS, MySQLTelemetrySource
 from tuagent.telemetry.tools import MODEL_CONTENT_BYTES
 
@@ -77,6 +79,22 @@ class MemorySource:
 
 
 class TelemetryTests(unittest.IsolatedAsyncioTestCase):
+    def test_summary_integral_float_and_exclusive_window_contract(self):
+        args = {"table_name": OVERVOLTAGE, "fields": ["dc_voltage"], "last_seconds": 3600}
+        for width in (300, 300.0, 21600.0):
+            parsed = SummaryArgs(**args, bucket_seconds=width)
+            self.assertIs(type(parsed.bucket_seconds), int)
+            self.assertEqual(parsed.bucket_seconds, width)
+        for width in (300.5, "300", True, False, float("nan"), float("inf"), -300.0, 2.0):
+            with self.subTest(width=width), self.assertRaises(ValidationError):
+                SummaryArgs(**args, bucket_seconds=width)
+        for bounds in ({"end_ms": BASE}, {"start_ms": BASE, "end_ms": BASE + 3000}):
+            with self.subTest(bounds=bounds), self.assertRaises(ValidationError):
+                SummaryArgs(**args, **bounds, bucket_seconds=300.0)
+        schema = SummaryArgs.model_json_schema()["properties"]
+        for name in ("start_ms", "end_ms", "last_seconds"):
+            self.assertIn("last_seconds", schema[name]["description"])
+
     def setUp(self):
         self.source = MemorySource()
         self.now = BASE + 10_800_000

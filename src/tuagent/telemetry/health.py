@@ -51,6 +51,7 @@ _DEFAULT_SIGNALS: tuple[NumericField, ...] = (
     "air_intake_temp",
 )
 _STATES = ("RUNNING", "STOPPED", "FAULT")
+_CORE_SIGNALS = ("dc_voltage", "speed_actual", "current_actual", "motor_temp")
 
 
 class _HealthBuckets:
@@ -73,7 +74,8 @@ class _HealthBuckets:
             self.width, count = span / 12, 12
         self.stats = [{name: _SignalStats() for name in signals} for _ in range(count)]
         self.events = [
-            {**time_range(start, min(start + self.width, window.end_ms)),
+            {"label": beijing(start)[5:19 if self.width < 60000 else 16].replace("T", " "),
+             "start_ms": start,
              "fault_triggers": 0, "alarm_triggers": 0}
             for start in (self.start + i * self.width for i in range(count))
         ]
@@ -96,8 +98,8 @@ class _HealthBuckets:
                 "max": [round(s.maximum[0], 2) if s.maximum else None for s in summaries],
             }
         return {
-            "bucket_seconds": self.width / 1000,
-            "labels": [b["start_beijing"][5:16].replace("T", " ") for b in self.events],
+            "bucket_seconds": int(self.width // 1000) if self.width % 1000 == 0 else self.width / 1000,
+            "labels": [b["label"] for b in self.events],
             "start_ms": [b["start_ms"] for b in self.events],
             "signals": signals,
         }
@@ -124,7 +126,10 @@ def _operating_stats(
     fields = ("status", "fault_code", "alarm_code", *signals)
     coverage = Coverage(("status", *signals))
     stats = {name: _SignalStats() for name in signals}
-    buckets = _HealthBuckets(window, signals)
+    chart_signals = signals if len(signals) <= 4 else tuple(dict.fromkeys(
+        (*[name for name in _CORE_SIGNALS if name in signals], *signals)
+    ))[:4]
+    buckets = _HealthBuckets(window, chart_signals)
     scans = {
         key: _EventScan(
             EventArgs(**args.model_dump(exclude={"signals"}), code_field=name),
@@ -190,7 +195,8 @@ def _operating_stats(
                     scale, offset = conversion[name]
                     value = float(row[name]) * scale + offset
                     stats[name].add(value, row)
-                    buckets.add(name, value, row)
+                    if name in chart_signals:
+                        buckets.add(name, value, row)
             coverage.add(ms, validity)
         state = states.pop() if len(states) == 1 else None
         if (
@@ -258,10 +264,15 @@ def _bounded_content(result: Row) -> str:
     view["trend_buckets"] = {**trend, "signals": dict(trend.get("signals", {}))}
     while view["trend_buckets"]["signals"]:
         view["trend_buckets"]["signals"].popitem()
+        if not view["trend_buckets"]["signals"]:
+            break
         content = _dump(view)
         if len(content.encode("utf-8")) <= MODEL_CONTENT_BYTES:
             return content
     view.pop("trend_buckets", None)
+    content = _dump(view)
+    if len(content.encode("utf-8")) <= MODEL_CONTENT_BYTES:
+        return content
     view.pop("event_buckets", None)
     content = _dump(view)
     if len(content.encode("utf-8")) <= MODEL_CONTENT_BYTES:
