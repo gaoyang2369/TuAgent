@@ -249,8 +249,81 @@ export interface Health {
       duration_ratio: number | null;
     }
   >;
-  fault_summary: { new_trigger_count: number };
-  alarm_summary: { new_trigger_count: number };
+  fault_summary: HealthEventSummary;
+  alarm_summary: HealthEventSummary;
+  requested_range?: { start_ms: number; end_ms: number };
+  signal_stats?: Record<string, { unit: string; mean: number | null; min: { value: number } | null; max: { value: number } | null }>;
+  trend_buckets?: {
+    bucket_seconds: number;
+    labels: string[];
+    start_ms: number[];
+    signals: Record<string, { unit: string; mean: (number | null)[]; min: (number | null)[]; max: (number | null)[] }>;
+  };
+  event_buckets?: EventBucket[];
+}
+export type CodeField = "fault_code" | "alarm_code";
+export interface SampleTime { id: number; timestamp_ms: number; time_beijing: string }
+export interface HealthEventSummary {
+  new_trigger_count: number;
+  latest_confirmed_trigger?: { code: string; trigger: SampleTime; ref: string } | null;
+}
+export interface TelemetryEvent {
+  ref: string;
+  code: string;
+  code_field: CodeField;
+  start_boundary: string;
+  end_boundary: string;
+  first_observed: SampleTime;
+  last_observed: SampleTime;
+  trigger: SampleTime | null;
+  clear: SampleTime | null;
+  code_change_at?: SampleTime;
+  changed_to_at?: SampleTime;
+  confirmed_duration_in_window_ms: number;
+  observed_trigger_to_clear_ms?: number | null;
+}
+export interface EventReport {
+  event_count: number;
+  new_trigger_count: number;
+  events: Omit<TelemetryEvent, "code_field">[];
+  events_truncated: boolean;
+}
+export interface TelemetryEvents {
+  table_name: string;
+  code_field: CodeField | "all";
+  requested_range: { start_ms: number; end_ms: number };
+  events: TelemetryEvent[];
+  fault_events?: EventReport;
+  alarm_events?: EventReport;
+  events_truncated: boolean;
+}
+export interface EventBucket { label: string; start_ms: number; fault_triggers: number; alarm_triggers: number }
+export interface TelemetrySnapshot {
+  table_name: string;
+  device_id: string;
+  display_name: string;
+  model_series: string;
+  online_status: "online" | "delayed" | "offline";
+  lag_seconds: number | null;
+  latest_timestamp_ms: number | null;
+  latest_time_beijing: string | null;
+  status: string | null;
+  fault_code: string | null;
+  alarm_code: string | null;
+  active_fault: string | null;
+  active_alarm: string | null;
+  signals: Record<string, number | string | null>;
+  recent_summary: {
+    fault_trigger_count: number; alarm_trigger_count: number;
+    latest_fault: { code: string; timestamp_ms: number; time_beijing: string } | null;
+    latest_alarm: { code: string; timestamp_ms: number; time_beijing: string } | null;
+  };
+}
+export interface TelemetryOverview {
+  read_at_ms: number;
+  read_at_beijing: string;
+  summary_window_seconds: number;
+  items: TelemetrySnapshot[];
 }
 export interface Job {
   id: string;

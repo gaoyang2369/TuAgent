@@ -10,6 +10,7 @@ const WorkspacePage = lazy(() => import("./pages/WorkspacePage"));
 const ManualsPage = lazy(() => import("./pages/ManualsPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
+const MonitorPage = lazy(() => import("./pages/MonitorPage"));
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
@@ -20,6 +21,7 @@ createRoot(document.getElementById("root")!).render(
           <Route element={<AuthGuard />}>
             <Route element={<AppLayout />}>
               <Route path="/workspace" element={<WorkspacePage />} />
+              <Route path="/monitor" element={<MonitorPage />} />
               <Route path="/manuals" element={<ManualsPage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route element={<AuthGuard admin />}>

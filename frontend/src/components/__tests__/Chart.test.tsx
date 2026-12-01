@@ -1,9 +1,10 @@
 import { act, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Chart from "../Chart";
-const mocks = vi.hoisted(() => ({ init: vi.fn(), setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }));
+const mocks = vi.hoisted(() => ({ init: vi.fn(), setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn(), on: vi.fn(), off: vi.fn(), dispatchAction: vi.fn() }));
 vi.mock("echarts/core", () => ({ use: vi.fn(), init: mocks.init }));
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.clearAllMocks());
 it("initializes once, replaces options without reinitializing, resizes and disposes on unmount", () => {
   let resize!: ResizeObserverCallback;
   const disconnect = vi.fn(), observe = vi.fn();
@@ -22,4 +23,20 @@ it("initializes once, replaces options without reinitializing, resizes and dispo
   unmount();
   expect(disconnect).toHaveBeenCalledOnce();
   expect(mocks.dispose).toHaveBeenCalledOnce();
+});
+it("binds zoom/click handlers, silently applies external focus, and cleans listeners without rebuilding", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  mocks.init.mockReturnValue(mocks);
+  const zoom = vi.fn(), click = vi.fn(), next = vi.fn();
+  const option = { series: [{ type: "line" as const, data: [1, 2] }] };
+  const { rerender, unmount } = render(<Chart option={option} label="监控" onDataZoom={zoom} onChartClick={click} zoomRange={{ start_ms: 100, end_ms: 200 }} />);
+  expect(mocks.dispatchAction).toHaveBeenLastCalledWith({ type: "dataZoom", startValue: 100, endValue: 200 }, { silent: true });
+  const emit = (name: string, event: object) => { const handler = mocks.on.mock.calls.find(([kind]) => kind === name)![1]; handler(event); };
+  emit("datazoom", { start: 20 }); emit("click", { seriesType: "bar", dataIndex: 3 });
+  expect(zoom).toHaveBeenCalledWith({ start: 20 }); expect(click).toHaveBeenCalledWith({ seriesType: "bar", dataIndex: 3 });
+  rerender(<Chart option={option} label="监控" onDataZoom={next} onChartClick={click} zoomRange={null} />);
+  expect(mocks.off).toHaveBeenCalledWith("datazoom", zoom);
+  expect(mocks.dispatchAction).toHaveBeenLastCalledWith({ type: "dataZoom", start: 0, end: 100 }, { silent: true });
+  expect(mocks.init).toHaveBeenCalledTimes(1);
+  unmount(); expect(mocks.off).toHaveBeenCalledWith("datazoom", next); expect(mocks.off).toHaveBeenCalledWith("click", expect.any(Function));
 });

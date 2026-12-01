@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Database, ChevronDown } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Database, ChevronDown, ExternalLink } from "lucide-react";
 import type { Session, SessionChanges, Source } from "../api/types";
 import { deviceDisplayName } from "../lib/devices";
 import { Popover } from "./primitives";
@@ -23,5 +24,6 @@ export default function SessionContext({ session, sources, disabled, onChange }:
         </button>)}
       </div>
     </Popover>
+    {session.default_source && <Link className="context-monitor-link" to={`/monitor?device=${encodeURIComponent(session.default_source)}`} aria-label="查看实时数据" title="查看实时数据"><ExternalLink size={14} /><span>实时数据</span></Link>}
   </div>;
 }

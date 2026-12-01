@@ -146,4 +146,5 @@
 
 ## v3.2 后续专项
 
-- [x] Stage H（2026-12-01）：后端只读四设备 `overview`、15 秒摘要缓存与 `events?code_field=all` 单次双字段扫描完成。核心 145、后端 114 项测试与两端 Ruff 全部通过；仅修改后端与文档，无新依赖、数据库结构、SDK 或前端变更。详见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) 与 [实时监控实施计划](realtime-monitor-plan.md)；Stage I 前端待实施。
+- [x] Stage H（2026-12-01）：后端只读四设备 `overview`、15 秒摘要缓存与 `events?code_field=all` 单次双字段扫描完成。核心 145、后端 114 项测试与两端 Ruff 全部通过；仅修改后端与文档，无新依赖、数据库结构、SDK 或前端变更。详见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) 与 [实时监控实施计划](realtime-monitor-plan.md)。
+- [x] Stage I（2026-12-01）：前端 `/monitor`、双联波形与边界事件阴影、长窗包络/事件柱下钻、Live 四种自动暂停、全局徽点和工作台预填双向联动完成。核心 145、后端 114、前端 187 项单测及 22 项模拟 E2E 全通过，Ruff / TypeScript / ESLint / 生产构建均退出 0；1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与文档，零新依赖。详见 [Stage I 验收与截图](../evidence/realtime-monitor-verification.md)。

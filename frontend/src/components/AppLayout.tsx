@@ -10,6 +10,7 @@ import {
   Search,
   Plus,
   MessageSquare,
+  Gauge,
 } from "lucide-react";
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../store/auth";
@@ -19,12 +20,20 @@ import type { Role } from "../api/types";
 import { CommandPalette, Popover, type CommandItem } from "./primitives";
 import { telemetryApi } from "../api/telemetry";
 import { sessionsApi } from "../api/sessions";
+import { TelemetryOverviewProvider, telemetryBadge, useTelemetryOverview } from "../lib/telemetryOverview";
 export function AppNavigation({ role }: { role: Role }) {
+  const overview = useTelemetryOverview();
+  const badge = telemetryBadge(overview.data, overview.error);
   return (
     <nav aria-label="主导航">
       <NavLink to="/workspace" title="诊断工作台">
         <Activity aria-hidden="true" />
         <span className="sr-only">诊断工作台</span>
+      </NavLink>
+      <NavLink to="/monitor" title="实时监控">
+        <Gauge aria-hidden="true" />
+        <span className="sr-only">实时监控</span>
+        {badge && <span className={`monitor-badge ${badge}`} role="status" aria-label={badge === "fault" ? "设备有活跃故障" : "设备有活跃报警"} />}
       </NavLink>
       <NavLink to="/manuals" title="PDF 知识库">
         <BookOpen aria-hidden="true" />
@@ -51,6 +60,9 @@ export function AuthGuard({ admin = false }: { admin?: boolean }) {
   return <Outlet />;
 }
 export default function AppLayout() {
+  return <TelemetryOverviewProvider><LayoutContent /></TelemetryOverviewProvider>;
+}
+function LayoutContent() {
   const navigate = useNavigate();
   const [commandsOpen, setCommandsOpen] = useState(false);
   const recent = useAsync(useCallback(() => commandsOpen ? sessionsApi.list("", 1) : Promise.resolve(null), [commandsOpen]));
@@ -66,6 +78,7 @@ export default function AppLayout() {
   );
   const commands: CommandItem[] = [
     { id: "workspace", label: "诊断工作台", group: "导航", icon: <Activity />, onSelect: () => { void navigate("/workspace"); } },
+    { id: "monitor", label: "实时监控", group: "导航", icon: <Gauge />, onSelect: () => { void navigate("/monitor"); } },
     { id: "manuals", label: "PDF 知识库", group: "导航", icon: <BookOpen />, onSelect: () => { void navigate("/manuals"); } },
     { id: "reports", label: "诊断报告库", group: "导航", icon: <FileClock />, onSelect: () => { void navigate("/reports"); } },
     ...(user.role === "admin" ? [{ id: "admin", label: "管理后台", group: "导航", icon: <ShieldCheck />, onSelect: () => { void navigate("/admin"); } }] : []),

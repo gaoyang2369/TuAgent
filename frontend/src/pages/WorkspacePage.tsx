@@ -7,7 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useSearch } from "../lib/useSearch";
 import { createRunControl } from "../lib/runControl";
 import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
@@ -243,6 +243,10 @@ function ActiveConversation({
   onChanged: () => void;
   onDeleted: () => void;
 }) {
+  const location = useLocation(), navigate = useNavigate();
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const prefilled = useRef<string | null>(null);
+  const prefill = (location.state as { prefillPrompt?: unknown } | null)?.prefillPrompt;
   const [session, setSession] = useState(initial),
     [prompt, setPrompt] = useState(""),
     [running, setRunning] = useState(false),
@@ -264,6 +268,13 @@ function ActiveConversation({
     [citation, setCitation] = useState<CitationTarget | null>(null),
     [renaming, setRenaming] = useState(false),
     [title, setTitle] = useState(displayDeviceText(initial.title, sources));
+  useEffect(() => {
+    if (typeof prefill !== "string" || !prefill.trim() || prefilled.current === location.key) return;
+    prefilled.current = location.key;
+    setPrompt(displayDeviceText(prefill));
+    composer.current?.focus();
+    void navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [prefill, location.key, location.pathname, location.search, navigate]);
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(true),
     scrolling = useRef<HTMLDivElement>(null),
@@ -644,6 +655,7 @@ function ActiveConversation({
             })} />
         <form className="composer" onSubmit={submit}>
           <textarea
+            ref={composer}
             aria-label="诊断问题"
             placeholder="描述设备现象，或输入故障代码…"
             value={prompt}

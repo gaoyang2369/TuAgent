@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage H** | 新增轻量全厂快照接口 `GET /api/v1/telemetry/overview` 与合并事件查询 `events?code_field=all`，保障 5s 轮询低延迟与单次扫表 | `backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`、`backend/tests/`、`docs/architecture/api-contract.md` | ✅ 已完成，见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) |
-| **Stage I** | 落地独立 `/monitor` 实时监控页、4 设备状态带、KPI 摘要、ECharts 双联同步波形 + 故障/报警 `markLine`/`markArea` 标注、长窗包络下钻、Live 自动暂停与 `/workspace` 双向联动 | `frontend/src/api/telemetry.ts`、`types.ts`、`lib/telemetrySignals.ts`、`lib/monitorChart.ts`、`components/Chart.tsx`、`AppLayout.tsx`、`SessionContext.tsx`、`Monitor*.tsx`、`pages/MonitorPage.tsx`、`WorkspacePage.tsx`、`main.tsx`、`styles.css`、`frontend/e2e/` | ⏳ 待实施 |
+| **Stage I** | 落地独立 `/monitor` 实时监控页、4 设备状态带、KPI 摘要、ECharts 双联同步波形 + 故障/报警 `markLine`/`markArea` 标注、长窗包络下钻、Live 自动暂停与 `/workspace` 双向联动 | `frontend/src/api/telemetry.ts`、`types.ts`、`lib/telemetrySignals.ts`、`lib/monitorChart.ts`、`components/Chart.tsx`、`AppLayout.tsx`、`SessionContext.tsx`、`Monitor*.tsx`、`pages/MonitorPage.tsx`、`WorkspacePage.tsx`、`main.tsx`、`styles.css`、`frontend/e2e/` | ✅ 已完成，见 [Stage I 验收](../evidence/realtime-monitor-verification.md) |
 
 ---
 
@@ -62,26 +62,26 @@ cd backend
 2. 落地四维触发条件：左轨活跃故障/报警红黄徽点、Live 轮询与 4 种自动暂停条件、新事件即时通知条、以及监控页 ↔ `/workspace` 双向一键联动。
 
 ### I.2 任务拆解
-- [ ] **扩展 API 客户端与信号/图表纯函数层**：
+- [x] **扩展 API 客户端与信号/图表纯函数层**：
   - 更新 `frontend/src/api/types.ts` 与 `frontend/src/api/telemetry.ts`，接入 `overview()` 与 `events(table, window, codeField)`。
   - 新建 `frontend/src/lib/telemetrySignals.ts`：完整脱敏中文信号字典、单位归一化（`degC` → `°C`）、4 组场景预设（`综合核心`、`电气母线`、`速度转矩`、`热态负载`）、`control_word`/`status_word` 中文位解码、时长与相对时间格式化。
   - 新建 `frontend/src/lib/monitorChart.ts`：
     - 短窗 ECharts 配置：顶部运行状态色带 + 上下双联同步子图（`axisPointer.link`、`scale: true`、`connectNulls: false`、`dataZoom` 滑块）+ 故障/报警 `markLine`（仅新触发/跳码）与 `markArea`（含窗口前延续与进行中）+ 置顶激活码的精密 Tooltip；
     - 长窗 ECharts 配置：`trend_buckets` 均值线 + `min..max` 峰谷包络带 + `event_buckets` 故障/报警频次柱图。
-- [ ] **升级 `Chart.tsx` 支撑 `markArea`、缩放回调与柱图点击下钻**：
+- [x] **升级 `Chart.tsx` 支撑 `markArea`、缩放回调与柱图点击下钻**：
   - 注册 `MarkAreaComponent`、`AxisPointerComponent`（如有需要）；支持可选 `onDataZoom`、`onChartClick` 与受控 `zoomRange` 同步（供右侧点击事件卡定位波形时调用），保持既有 `ReportChart` 100% 兼容且不随数据刷新销毁重建实例。
-- [ ] **构建 `/monitor` 页面与核心子组件**：
+- [x] **构建 `/monitor` 页面与核心子组件**：
   - `MonitorDeviceStrip.tsx`：4 设备紧凑状态卡（语义左色条、实时值、近 1h 故障/报警微标、点击切换）。
   - `MonitorEventFeed.tsx`：右侧事件时间线（`全部`/`故障`/`报警` 筛选、`活跃中`/`已清除`/`延续自窗口前` 胶囊、`定位波形` 与 `AI 诊断` 按钮、平稳运行空态）。
   - `MonitorSignalTable.tsx`：底部默认折叠的全量信号实时快照与控制/状态字解码表。
   - `MonitorPage.tsx`：四层响应式布局、URL 参数联动、5s `overview` + 6s 短窗 Live 轮询、4 种自动暂停触发（长窗 / 缩放或聚焦 / 页面隐藏 / 连续 3 次报错退避）、Live 新事件横幅去重、长窗点击柱条或事件一键下钻高清波形与返回。
-- [ ] **接入导航轨、全局红黄徽点与工作台双向联动**：
+- [x] **接入导航轨、全局红黄徽点与工作台双向联动**：
   - `main.tsx` 注册 `/monitor` 懒加载路由；
   - `AppLayout.tsx` 左轨新增 `实时监控` 入口（含后台 15s 轻检测活跃故障/报警红黄 `6px` 徽点，在 `/monitor` 页时避免重复轮询），同步接入 `CommandPalette`；
   - `SessionContext.tsx` 选中设备时新增「查看实时数据」轻外链跳转 `/monitor?device=...`；
   - `WorkspacePage.tsx` 支持消费 `location.state.prefillPrompt` 自动预填并聚焦输入框（不擅自自动发送，消费后清空 state）。
   - 完善 `styles.css` 冷白精密样式与桌面 `1280px` / 平板 `1050px` / 移动 `700px & 390px` 响应式规则，确保零横向溢出。
-- [ ] **补充单元测试与模拟 E2E 验收**：
+- [x] **补充单元测试与模拟 E2E 验收**：
   - Vitest 覆盖：`telemetrySignals` 解码与格式化、`monitorChart` 短窗双联/边界 `markLine`/`markArea`/`connectNulls: false` 与长窗包络带、`MonitorPage` 轮询/暂停/下钻/新事件横幅/AI 诊断跳转、`AppLayout` 红黄徽点与 `WorkspacePage` 预填消费；
   - Playwright 模拟 E2E 覆盖 `/monitor` 桌面 `1280×800` 与移动 `390×844` 完整交互流程并核验截图（零横向溢出、曲线与故障/报警红黄标注清晰可读）。
 
@@ -101,3 +101,5 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 - 全仓三端单测、Ruff、TypeScript、ESLint、生产构建与模拟 E2E 全部通过；无新增 npm/Python 依赖。
 - 将验证证据写入 `docs/evidence/realtime-monitor-verification.md`，勾选本计划全部完成项，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
+
+2026-12-01 验收：核心 145、后端 114、前端 187 项单测与 22 项模拟 E2E 全通过，所有指定验证命令退出 0；桌面、移动与长窗截图已核验，1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与相关文档，零新增依赖。详见 [Stage I 验证记录](../evidence/realtime-monitor-verification.md)。
