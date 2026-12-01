@@ -94,7 +94,7 @@ export function Popover({ trigger, children, open, defaultOpen = false, onOpenCh
       "aria-controls": isOpen ? panelId : undefined, onClick: () => change(!isOpen) })}
     {isOpen && createPortal(
       <div ref={panel} id={panelId} className={`ui-popover ${className}`}>{children}</div>,
-      document.body,
+      anchor.current?.closest("dialog") ?? document.body,
     )}
   </>;
 }

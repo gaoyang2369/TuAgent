@@ -23,6 +23,7 @@ import {
   useAsync,
 } from "../components/ui";
 import PdfViewerPanel from "../components/PdfViewerPanel";
+import { Select } from "../components/primitives";
 const statusNames = {
   pending: "等待构建",
   indexing: "构建中",
@@ -72,26 +73,14 @@ export default function ManualsPage() {
   const refresh = () => setRevision((v) => v + 1);
   return (
     <>
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">MANUAL KNOWLEDGE BASE</span>
-          <h1>PDF 知识库</h1>
-          <p>管理设备手册，为每一份诊断提供原文依据。</p>
-        </div>
+      <header className="page-header compact-header">
+        <h1>PDF 知识库</h1>
         <button className="primary" onClick={() => setUpload(true)}>
           <Upload size={17} />
           上传 PDF 手册
         </button>
       </header>
       <div className="page-content">
-        <div className="info-strip">
-          <BookOpen size={21} />
-          <div>
-            <strong>知识与设备，保持同一版本</strong>
-            <span>精确填写文档编号、版次与适用范围，减少跨版本引用歧义。</span>
-          </div>
-          <Badge>私有 + 全局</Badge>
-        </div>
         <div className="filter-bar">
           <div className="search-input">
             <Search size={17} />
@@ -105,33 +94,26 @@ export default function ManualsPage() {
               }}
             />
           </div>
-          <select
+          <Select
             aria-label="手册作用域"
             value={scope}
-            onChange={(e) => {
-              setScope(e.target.value);
+            onChange={(value) => {
+              setScope(value);
               setPage(1);
             }}
-          >
-            <option value="">全部作用域</option>
-            <option value="global">全局手册</option>
-            <option value="private">我的私有手册</option>
-          </select>
-          <select
+            options={[{ value: "", label: "全部作用域" }, { value: "global", label: "全局手册" },
+              { value: "private", label: "我的私有手册" }]}
+          />
+          <Select
             aria-label="构建状态"
             value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
+            onChange={(value) => {
+              setStatus(value);
               setPage(1);
             }}
-          >
-            <option value="">全部状态</option>
-            {Object.entries(statusNames).map(([key, text]) => (
-              <option key={key} value={key}>
-                {text}
-              </option>
-            ))}
-          </select>
+            options={[{ value: "", label: "全部状态" },
+              ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]}
+          />
           <input
             aria-label="设备系列筛选"
             placeholder="设备系列"
@@ -374,6 +356,7 @@ function UploadModal({
   onSuccess: () => void;
 }) {
   const [file, setFile] = useState<File>(),
+    [scope, setScope] = useState("private"),
     action = useAction();
   function choose(value?: File) {
     if (value && !value.name.toLowerCase().endsWith(".pdf")) {
@@ -432,10 +415,9 @@ function UploadModal({
         <fieldset disabled={action.busy} className="form-grid">
           <label>
             作用域
-            <select name="scope" defaultValue="private">
-              <option value="private">私有 · 仅自己可见</option>
-              {admin && <option value="global">全局 · 所有工程师可见</option>}
-            </select>
+            <Select name="scope" aria-label="作用域" value={scope} onChange={setScope} disabled={action.busy}
+              options={[{ value: "private", label: "私有 · 仅自己可见" },
+                ...(admin ? [{ value: "global", label: "全局 · 所有工程师可见" }] : [])]} />
           </label>
           <label>
             文档编号

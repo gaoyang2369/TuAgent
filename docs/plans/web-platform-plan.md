@@ -124,5 +124,5 @@
 ## UI v2 后续专项
 
 - [x] Stage 1（2026-12-01）：设计令牌、5 个自研原语、实时证据纯函数与单测；前端四项验证通过，56 项单测、5 项既有页面浏览器回归通过。详见 [专项计划](frontend-redesign-plan.md) 与 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。
-- [ ] Stage 2：登录页、导航壳层与二级管理页布局。
+- [x] Stage 2（2026-12-01）：极简登录、56px 图标轨/52px 移动导航、二级页瘦身与 Select 接入；五项验证通过，60 项单测、8 项 E2E（排除 real FastAPI）。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。
 - [ ] Stage 3：工作台重构与实时分析面板接入。

@@ -11,8 +11,8 @@ import { adminApi } from "../api/admin";
 import type { Role } from "../api/types";
 import { useAuth } from "../store/auth";
 import Chart from "../components/Chart";
+import { Select } from "../components/primitives";
 import {
-  Badge,
   Empty,
   ErrorNotice,
   Loading,
@@ -72,13 +72,8 @@ export default function AdminPage() {
   );
   return (
     <>
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">PLATFORM ADMINISTRATION</span>
-          <h1>管理后台</h1>
-          <p>平台使用概览与工程师账号管理。</p>
-        </div>
-        <Badge>管理员工作空间</Badge>
+      <header className="page-header compact-header">
+        <h1>管理后台</h1>
       </header>
       <div className="page-content">
         <ErrorNotice error={overview.error} />
@@ -167,22 +162,20 @@ export default function AdminPage() {
                     </td>
                     <td>{item.email}</td>
                     <td>
-                      <select
+                      <Select size="sm"
                         aria-label={`${item.username} 的角色`}
                         disabled={item.id === user.id || action.busy}
                         value={item.role}
-                        onChange={(e) =>
+                        onChange={(value) =>
                           void action.run(async () => {
                             await adminApi.update(item.id, {
-                              role: e.target.value as Role,
+                              role: value as Role,
                             });
                             setRevision((v) => v + 1);
                           })
                         }
-                      >
-                        <option value="engineer">工程师</option>
-                        <option value="admin">管理员</option>
-                      </select>
+                        options={[{ value: "engineer", label: "工程师" }, { value: "admin", label: "管理员" }]}
+                      />
                     </td>
                     <td>
                       <button

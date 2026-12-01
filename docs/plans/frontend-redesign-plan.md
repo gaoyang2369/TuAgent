@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage 1** | 设计令牌体系与自研基础组件库 | `styles.css`（OKLCH Token + `@layer`）、`components/primitives/*`、工具解析纯逻辑 `lib/liveEvidence.ts` 及单测 | ✅ 已完成，2026-12-01 |
-| **Stage 2** | 登录页、极简导航壳层与二级管理页瘦身 | `LoginPage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`ReportsPage.tsx`、`AdminPage.tsx` | ⏳ 待执行 |
+| **Stage 2** | 登录页、极简导航壳层与二级管理页瘦身 | `LoginPage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`ReportsPage.tsx`、`AdminPage.tsx` | ✅ 已完成，2026-12-01 |
 | **Stage 3** | 工作台空间重构与右侧「实时分析检查器」盘活 | `WorkspacePage.tsx`、`SessionContext.tsx`、`ToolCallTimeline.tsx`、`Markdown.tsx`、`TelemetryChartPanel.tsx`、`DiagnosisEvidencePanel.tsx`、`LiveAnalysisPanel.tsx` | ⏳ 待执行 |
 
 ---
@@ -57,7 +57,7 @@
 - 现有页面在浏览器中打开不回归，且全站原生 `<select>` 双箭头问题已修复。
 - 遵循 `AGENTS.md` 完成原子 Git 提交（如 `feat(frontend): 建立精密极简风设计令牌、自研原语与实时证据解析层`）。
 
-2026-12-01 验收完成：四项命令全部通过，56 项单测（原有 23 + 新增 33）、5 项现有页面浏览器回归通过；独立原语检查覆盖选择/菜单/浮层/拖拽与单箭头计算样式。记录见 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。Stage 2/3 保持待执行。
+2026-12-01 Stage 1 验收完成：四项命令全部通过，56 项单测（原有 23 + 新增 33）、5 项现有页面浏览器回归通过；独立原语检查覆盖选择/菜单/浮层/拖拽与单箭头计算样式。记录见 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。
 
 ---
 
@@ -67,19 +67,24 @@
 大幅消减全站冗余文字，释放桌面端宝贵的空间，确立全站统一的冷白精密工业视觉秩序。
 
 ### 2.2 任务拆解
-- [ ] **极简居中登录页**（[LoginPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/LoginPage.tsx)）：
-  - 废除 50/50 蓝白双栏与大段营销宣传语，改为精密点阵画布 + 中央 `380px` 精致卡片（总文案 < 25 字），增加密码可见性切换按钮。
-- [ ] **56px 极简图标导航轨**（[AppLayout.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/AppLayout.tsx)）：
+- [x] **极简居中登录页**（[LoginPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/LoginPage.tsx)）：
+  - 废除 50/50 蓝白双栏与大段营销宣传语，改为精密点阵画布 + 中央 `380px` 精致卡片，增加密码可见性切换按钮；按 Stage 2 任务要求保留完整字段标签及原有登录/注册按钮名称，不将必要操作文案计入宣传文案压缩目标。
+- [x] **56px 极简图标导航轨**（[AppLayout.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/components/AppLayout.tsx)）：
   - 左侧导航收窄至 `56px`，保留 `.sr-only` 文本与 Hover Tooltip（兼容既有 `AppNavigation` 测试）。
-  - 底部头像点击以 `Popover` 呈现账户信息、会话/归档统计与退出登录。
-- [ ] **二级页面瘦身**（[ManualsPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/ManualsPage.tsx)、[ReportsPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/ReportsPage.tsx)、[AdminPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/AdminPage.tsx)）：
+  - 底部头像点击以 `Popover` 呈现账户信息、会话/归档统计；按 Stage 2 任务要求将退出登录独立置于头像下方，一步直达。移动端为 `52px` 顶部单行导航。
+- [x] **二级页面瘦身**（[ManualsPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/ManualsPage.tsx)、[ReportsPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/ReportsPage.tsx)、[AdminPage.tsx](file:///d:/Project/Idea/TuAgent/frontend/src/pages/AdminPage.tsx)）：
   - 将 `103px` `.page-header` 统一瘦身为 `56px` 单行紧凑顶栏，删除英文眉标、长副标题与知识库页 `.info-strip` 宣传条。
   - 筛选栏全部切换为 Stage 1 自研 `<Select>`；报告卡片新增左侧语义状态色条与等宽故障码胶囊。
+- [x] **Stage 1 原语微调**：Popover portal 优先挂载至锚点所在 dialog；Select 增加 `className`、`name` 与隐藏表单域；ActionMenu 仅打开时聚焦首项，避免重渲染抢焦点。
+- [x] **冷白 Token 与窄屏表格**：全站底色及基础控件、徽章、二级页卡片使用语义令牌；二级页表格在容器内横向滚动，保持文件名与数值可读。
+- [x] **回归与证据**：原有 56 项单测及 5 项模拟契约 E2E 保持通过，新增 4 项原语单测与 3 项 Stage 2 E2E，归档桌面/移动截图。
 
 ### 2.3 Stage 2 验收标准
 - `typecheck / lint / test / build` 全部通过。
 - 实机浏览器验收 `/login`、`/manuals`、`/reports` 页面：视觉留白克制、零冗余宣传文字、零双箭头、窄屏适配正常。
 - 原子提交 Git。
+
+2026-12-01 Stage 2 验收完成：按顺序执行 typecheck / lint / test / build / E2E（排除 real FastAPI），均退出 0；**60 项单测、8 项 Chromium E2E** 通过。检查 1280×800、700×844、390×844 视口，工作台内部结构与既有 E2E 选择器均未修改。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。Stage 3 仍待执行。
 
 ---
 

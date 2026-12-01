@@ -14,6 +14,47 @@ function Selector() {
   return <Select aria-label="设备源" options={options} value={value} onChange={setValue} placeholder="选择设备" />;
 }
 describe("UI v2 primitives", () => {
+  it("mounts Popover inside its anchor dialog and Escape only dismisses the popover", () => {
+    render(<dialog open aria-label="上传手册"><Popover trigger={(props) => <button {...props}>范围</button>}>
+      <span>浮层内容</span></Popover></dialog>);
+    fireEvent.click(screen.getByRole("button", { name: "范围" }));
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByText("浮层内容"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("浮层内容")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+  it("mounts Select options in a dialog and submits the selected hidden form value", () => {
+    function UploadForm() {
+      const [value, setValue] = useState("a");
+      return <dialog open><form aria-label="上传">
+        <Select name="scope" className="scope-select" aria-label="作用域" value={value} onChange={setValue} options={options} />
+      </form></dialog>;
+    }
+    render(<UploadForm />);
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toHaveClass("scope-select");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByRole("listbox"));
+    fireEvent.click(screen.getByRole("option", { name: "设备 C" }));
+    expect(new FormData(screen.getByRole("form") as HTMLFormElement).get("scope")).toBe("c");
+    expect(screen.getByRole("form").querySelector('input[name="scope"]')).toHaveAttribute("type", "hidden");
+  });
+  it("omits disabled Select hidden fields from FormData", () => {
+    render(<form aria-label="上传"><Select name="scope" aria-label="作用域" disabled value="a" onChange={vi.fn()} options={options} /></form>);
+    expect(new FormData(screen.getByRole("form") as HTMLFormElement).has("scope")).toBe(false);
+  });
+  it("keeps the active ActionMenu item focused across parent rerenders", () => {
+    const items = [{ label: "重命名", onSelect: vi.fn() }, { label: "归档", onSelect: vi.fn() }];
+    const view = render(<ActionMenu items={items} />);
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "归档" })).toHaveFocus();
+    view.rerender(<ActionMenu items={[...items]} />);
+    expect(screen.getByRole("menuitem", { name: "归档" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    expect(screen.getByRole("menuitem", { name: "重命名" })).toHaveFocus();
+  });
   it("selects enabled options by pointer with accessible combobox/listbox roles", () => {
     render(<Selector />);
     const trigger = screen.getByRole("combobox", { name: "设备源" });

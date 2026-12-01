@@ -12,25 +12,26 @@ import { useAuth } from "../store/auth";
 import { authApi } from "../api/auth";
 import { Badge, ErrorNotice, useAction, useAsync } from "./ui";
 import type { Role } from "../api/types";
+import { Popover } from "./primitives";
 export function AppNavigation({ role }: { role: Role }) {
   return (
     <nav aria-label="主导航">
-      <NavLink to="/workspace">
-        <Activity />
-        诊断工作台
+      <NavLink to="/workspace" title="诊断工作台">
+        <Activity aria-hidden="true" />
+        <span className="sr-only">诊断工作台</span>
       </NavLink>
-      <NavLink to="/manuals">
-        <BookOpen />
-        PDF 知识库
+      <NavLink to="/manuals" title="PDF 知识库">
+        <BookOpen aria-hidden="true" />
+        <span className="sr-only">PDF 知识库</span>
       </NavLink>
-      <NavLink to="/reports">
-        <FileClock />
-        诊断报告库
+      <NavLink to="/reports" title="诊断报告库">
+        <FileClock aria-hidden="true" />
+        <span className="sr-only">诊断报告库</span>
       </NavLink>
       {role === "admin" && (
-        <NavLink to="/admin">
-          <ShieldCheck />
-          管理后台
+        <NavLink to="/admin" title="管理后台">
+          <ShieldCheck aria-hidden="true" />
+          <span className="sr-only">管理后台</span>
         </NavLink>
       )}
     </nav>
@@ -56,38 +57,34 @@ export default function AppLayout() {
   return (
     <div className="app-shell">
       <aside className="app-sidebar">
-        <NavLink to="/workspace" className="brand">
+        <NavLink to="/workspace" className="brand" aria-label="TuAgent" title="TuAgent">
           <span className="brand-icon">
-            <Cpu size={24} />
-          </span>
-          <span>
-            TuAgent<small>INDUSTRIAL INTELLIGENCE</small>
+            <Cpu size={22} aria-hidden="true" />
           </span>
         </NavLink>
-        <div className="nav-label">工作空间</div>
         <AppNavigation role={user.role} />
         <div className="sidebar-bottom">
-          <div className="side-stats">
-            <span>
-              我的会话
-              <strong>{profile.data?.stats.session_count ?? "—"}</strong>
-            </span>
-            <span>
-              诊断归档
-              <strong>
-                {profile.data?.stats.diagnosis_record_count ?? "—"}
-              </strong>
-            </span>
-          </div>
-          <ErrorNotice error={profile.error || action.error} />
-          <div className="account">
-            <span className="avatar">{user.display_name.slice(0, 1)}</span>
-            <div>
-              <strong>{user.display_name}</strong>
-              <Badge>{user.role === "admin" ? "管理员" : "工程师"}</Badge>
+          <Popover align="start" trigger={(props) =>
+            <button {...props} className="avatar" aria-label="账户信息" title="账户信息">
+              {user.display_name.slice(0, 1)}
+            </button>}>
+            <div className="account-popover">
+              <div className="account-heading">
+                <strong>{user.display_name}</strong>
+                <Badge>{user.role === "admin" ? "管理员" : "工程师"}</Badge>
+              </div>
+              <small>@{user.username}</small>
+              <div className="side-stats tabular-nums">
+                <span>我的会话<strong>{profile.data?.stats.session_count ?? "—"}</strong></span>
+                <span>诊断归档<strong>{profile.data?.stats.diagnosis_record_count ?? "—"}</strong></span>
+              </div>
+              <ErrorNotice error={profile.error} />
             </div>
+          </Popover>
             <button
+              className="logout-button"
               aria-label="退出登录"
+              title="退出登录"
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
@@ -99,10 +96,10 @@ export default function AppLayout() {
             >
               <LogOut size={18} />
             </button>
-          </div>
         </div>
       </aside>
       <main className="app-main">
+        <ErrorNotice error={action.error} />
         <Outlet />
       </main>
     </div>

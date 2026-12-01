@@ -16,10 +16,12 @@ export interface SelectProps {
   "aria-label": string;
   disabled?: boolean;
   size?: "sm" | "md";
+  className?: string;
+  name?: string;
 }
 
 export function Select({ value, onChange, options, placeholder = "请选择",
-  "aria-label": label, disabled = false, size = "md" }: SelectProps) {
+  "aria-label": label, disabled = false, size = "md", className = "", name }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const id = useId();
@@ -34,8 +36,10 @@ export function Select({ value, onChange, options, placeholder = "请选择",
     onChange(options[index].value);
     setOpen(false);
   };
-  return <Popover open={open && !disabled} onOpenChange={changeOpen}
-    trigger={(props) => <button {...props} className={`ui-select ui-select-${size}`}
+  return <>
+    {name && <input type="hidden" name={name} value={value} disabled={disabled} />}
+    <Popover open={open && !disabled} onOpenChange={changeOpen}
+    trigger={(props) => <button {...props} className={`ui-select ui-select-${size} ${className}`}
       role="combobox" aria-haspopup="listbox" aria-label={label} disabled={disabled}
       aria-controls={open && !disabled ? id : undefined}
       aria-activedescendant={open && !disabled && enabled.includes(active) ? `${id}-${active}` : undefined}
@@ -70,5 +74,5 @@ export function Select({ value, onChange, options, placeholder = "请选择",
       </div>)}
       {!options.length && <div className="ui-placeholder">暂无选项</div>}
     </div>
-  </Popover>;
+  </Popover></>;
 }

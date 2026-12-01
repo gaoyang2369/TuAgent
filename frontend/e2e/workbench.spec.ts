@@ -675,3 +675,94 @@ test("mobile login and workspace fit the viewport", async ({ page }) => {
   });
   expect(state.errors).toEqual([]);
 });
+
+test("Stage 2 login stays centered and password visibility preserves labels", async ({ page }) => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/login");
+    const password = page.getByLabel("密码", { exact: true });
+    await password.fill("fixture-password");
+    await page.getByRole("button", { name: "显示密码", exact: true }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "隐藏密码", exact: true }).click();
+    await expect(password).toHaveAttribute("type", "password");
+    const card = await page.locator(".login-card").boundingBox();
+    expect(Math.abs(card!.x + card!.width / 2 - viewport.width / 2)).toBeLessThan(1);
+    expect(Math.abs(card!.y + card!.height / 2 - viewport.height / 2)).toBeLessThan(1);
+    await password.clear();
+    await page.screenshot({ path: `.smoke/stage2-login-${viewport.width}.png`, fullPage: true });
+    await page.getByRole("button", { name: "注册工程师账号" }).click();
+    await expect(page.getByLabel("显示名称", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("确认密码", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await page.locator(".login-card").boundingBox())!.height).toBeLessThan(viewport.height);
+  }
+});
+
+test("Stage 2 dialog Select remains interactive in the top layer and submits scope", async ({ page }) => {
+  const state = await fixtures(page, true);
+  await page.goto("/manuals");
+  await page.getByRole("button", { name: "上传 PDF 手册" }).click();
+  const dialog = page.getByRole("dialog");
+  const scope = dialog.getByRole("combobox", { name: "作用域", exact: true });
+  await scope.click();
+  await expect(dialog.getByRole("listbox")).toBeVisible();
+  await dialog.getByRole("option", { name: "全局 · 所有工程师可见" }).click();
+  await expect(scope).toContainText("全局");
+  expect(await dialog.locator("form").evaluate((form) => new FormData(form as HTMLFormElement).get("scope"))).toBe("global");
+  await scope.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("listbox")).toHaveCount(0);
+  await page.getByLabel("选择 PDF 文件").setInputFiles({ name: "fixture.pdf", mimeType: "application/pdf", buffer: pdfFixture() });
+  for (const [label, value] of Object.entries({ 文档编号: "A5E03379753", 版次: "04/2018", 设备系列: "G120_SIM", 控制单元: "CU240E-2", 固件版本: "V4.7" })) {
+    await dialog.getByLabel(label, { exact: true }).fill(value);
+  }
+  const uploaded = page.waitForRequest((request) => request.url().endsWith("/manuals/upload"));
+  await page.getByRole("button", { name: "上传并构建索引" }).click();
+  expect((await uploaded).postData()).toMatch(/name="scope"\r\n\r\nglobal/);
+  await expect(dialog).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+});
+
+test("Stage 2 compact shell, filters and role control fit desktop and mobile", async ({ page }) => {
+  const state = await fixtures(page, true);
+  for (const width of [1280, 700, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    for (const [route, title] of [["manuals", "PDF 知识库"], ["reports", "诊断报告库"], ["admin", "管理后台"]]) {
+      await page.goto(`/${route}`);
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      await expect(page.locator(".loading")).toHaveCount(0);
+      expect((await page.locator(".compact-header").boundingBox())!.height).toBe(56);
+      const rail = (await page.locator(".app-sidebar").boundingBox())!;
+      expect(width > 700 ? rail.width : rail.height).toBe(width > 700 ? 56 : 52);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width !== 700) await page.screenshot({ path: `.smoke/stage2-${route}-${width}.png`, fullPage: true });
+    }
+    await page.getByRole("button", { name: "账户信息" }).click();
+    await expect(page.locator(".account-popover")).toContainText("我的会话");
+    await expect(page.locator(".account-popover")).toBeVisible();
+    await expect(page.getByRole("button", { name: "退出登录" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.goto("/workspace?session=session-1");
+    await expect(page.getByRole("heading", { name: "直流母线过压诊断" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.goto("/manuals");
+  await page.getByRole("combobox", { name: "手册作用域" }).click();
+  await page.getByRole("option", { name: "我的私有手册" }).click();
+  await expect(page.getByRole("combobox", { name: "手册作用域" })).toContainText("我的私有手册");
+  await page.getByRole("combobox", { name: "构建状态" }).click();
+  await page.getByRole("option", { name: "已就绪", exact: true }).click();
+  await page.goto("/reports");
+  await page.getByRole("combobox", { name: "报告设备源" }).click();
+  await page.getByRole("option", { name: "直流母线过压", exact: true }).click();
+  await page.getByRole("combobox", { name: "诊断类型" }).click();
+  await page.getByRole("option").last().click();
+  await page.goto("/admin");
+  await expect(page.getByRole("combobox", { name: "engineer 的角色", exact: true })).toBeDisabled();
+  await page.getByRole("combobox", { name: "colleague 的角色", exact: true }).click();
+  await page.getByRole("option", { name: "管理员", exact: true }).click();
+  await expect.poll(() => state.requests.some((r) => r.path === "/admin/users/other" && String(r.body).includes('"role":"admin"'))).toBe(true);
+  expect(state.errors).toEqual([]);
+});

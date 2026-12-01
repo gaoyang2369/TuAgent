@@ -1,12 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import {
-  Activity,
-  Cpu,
-  Database,
-  BookOpenCheck,
-  ShieldCheck,
-} from "lucide-react";
+import { Cpu, Eye, EyeOff } from "lucide-react";
 import { authApi } from "../api/auth";
 import { useAuth } from "../store/auth";
 import { ErrorNotice, useAction } from "../components/ui";
@@ -16,7 +10,8 @@ export default function LoginPage() {
     [password, setPassword] = useState(""),
     [email, setEmail] = useState(""),
     [name, setName] = useState(""),
-    [confirm, setConfirm] = useState("");
+    [confirm, setConfirm] = useState(""),
+    [showPassword, setShowPassword] = useState(false);
   const action = useAction(),
     authenticated = useAuth((s) => !!s.accessToken);
   if (authenticated) return <Navigate to="/workspace" replace />;
@@ -39,58 +34,13 @@ export default function LoginPage() {
   }
   return (
     <div className="login-page">
-      <section className="login-story">
-        <div className="brand">
-          <span className="brand-icon">
-            <Cpu />
-          </span>
-          TuAgent
-        </div>
-        <div className="login-intro">
-          <span className="eyebrow">SINAMICS G120 · 智能诊断平台</span>
-          <h1>
-            让每一次诊断，
-            <br />
-            都有据可循。
-          </h1>
-          <p>
-            连接设备遥测与技术手册，
-            <br />
-            把复杂故障转化为可追溯的工程判断。
-          </p>
-          <div className="signal-art" aria-hidden="true">
-            <Activity size={100} strokeWidth={0.8} />
-            <div>
-              <small>DIAGNOSTIC WORKBENCH</small>
-              <strong>数据 · 证据 · 洞察</strong>
-            </div>
-          </div>
-          <div className="login-features">
-            <span>
-              <Database size={17} />
-              只读遥测分析
-            </span>
-            <span>
-              <BookOpenCheck size={17} />
-              原文证据溯源
-            </span>
-            <span>
-              <ShieldCheck size={17} />
-              独立工作空间
-            </span>
-          </div>
-        </div>
-        <small>为工业工程师打造的 AI 诊断工作台</small>
-      </section>
-      <section className="login-form-wrap">
-        <form className="login-form" onSubmit={submit}>
-          <span className="eyebrow">欢迎使用 TUAGENT</span>
-          <h2>{register ? "创建工程师账号" : "登录诊断工作台"}</h2>
-          <p className="muted">
-            {register
-              ? "建立你的专属诊断空间与手册知识库。"
-              : "继续你的设备诊断与分析工作。"}
-          </p>
+      <main className="login-card">
+        <header className="login-brand">
+          <span className="brand-icon"><Cpu size={22} aria-hidden="true" /></span>
+          <h1>TuAgent</h1>
+          <p>SINAMICS G120 诊断工作台</p>
+        </header>
+        <form className="login-form" aria-label={register ? "注册" : "登录"} onSubmit={submit}>
           <ErrorNotice error={action.error} />
           <label>
             {register ? "用户名" : "用户名或邮箱"}
@@ -128,11 +78,13 @@ export default function LoginPage() {
               </label>
             </>
           )}
-          <label>
-            密码
+          <div className="password-field">
+            <label htmlFor="password">密码</label>
+            <div className="password-input">
             <input
+              id="password"
               required
-              type="password"
+              type={showPassword ? "text" : "password"}
               autoComplete={register ? "new-password" : "current-password"}
               minLength={register ? 8 : 1}
               maxLength={256}
@@ -140,13 +92,18 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder={register ? "至少 8 位密码" : "输入密码"}
             />
-          </label>
+            <button type="button" aria-label={showPassword ? "隐藏密码" : "显示密码"}
+              aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+            </div>
+          </div>
           {register && (
             <label>
               确认密码
               <input
                 required
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
@@ -167,6 +124,7 @@ export default function LoginPage() {
               className="text-button"
               onClick={() => {
                 setRegister(!register);
+                setShowPassword(false);
                 action.setError(undefined);
               }}
             >
@@ -174,7 +132,7 @@ export default function LoginPage() {
             </button>
           </p>
         </form>
-      </section>
+      </main>
     </div>
   );
 }

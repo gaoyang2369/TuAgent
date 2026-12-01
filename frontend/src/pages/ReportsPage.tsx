@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { FileCheck2, Search, Download, Trash2 } from "lucide-react";
+import { Search, Download, Trash2 } from "lucide-react";
+import { Select } from "../components/primitives";
 import { diagnosesApi } from "../api/diagnoses";
 import { telemetryApi } from "../api/telemetry";
 import type { Subject } from "../api/types";
@@ -52,13 +53,8 @@ export default function ReportsPage() {
   );
   return (
     <>
-      <header className="page-header">
-        <div>
-          <span className="eyebrow">DIAGNOSIS ARCHIVE</span>
-          <h1>诊断报告库</h1>
-          <p>保留每次判断的上下文，随时回溯证据与结论。</p>
-        </div>
-        <Badge>{list.data?.total ?? "—"} 份归档</Badge>
+      <header className="page-header compact-header">
+        <h1>诊断报告库</h1>
       </header>
       <div className="page-content">
         <div className="filter-bar">
@@ -74,21 +70,16 @@ export default function ReportsPage() {
               }}
             />
           </div>
-          <select
+          <Select
             aria-label="报告设备源"
             value={table}
-            onChange={(e) => {
-              setTable(e.target.value);
+            onChange={(value) => {
+              setTable(value);
               setPage(1);
             }}
-          >
-            <option value="">全部设备源</option>
-            {sources.data?.items.map((s) => (
-              <option key={s.table_name} value={s.table_name}>
-                {s.description}
-              </option>
-            ))}
-          </select>
+            options={[{ value: "", label: "全部设备源" },
+              ...(sources.data?.items.map((s) => ({ value: s.table_name, label: s.description })) ?? [])]}
+          />
           <input
             aria-label="主故障码"
             placeholder="主故障码，如 F30002"
@@ -98,30 +89,22 @@ export default function ReportsPage() {
               setPage(1);
             }}
           />
-          <select
+          <Select
             aria-label="诊断类型"
             value={subject}
-            onChange={(e) => {
-              setSubject(e.target.value as Subject | "");
+            onChange={(value) => {
+              setSubject(value as Subject | "");
               setPage(1);
             }}
-          >
-            <option value="">全部诊断类型</option>
-            {Object.entries(subjectLabels).map(([key, text]) => (
-              <option key={key} value={key}>
-                {text}
-              </option>
-            ))}
-          </select>
+            options={[{ value: "", label: "全部诊断类型" },
+              ...Object.entries(subjectLabels).map(([value, label]) => ({ value, label }))]}
+          />
         </div>
         <ErrorNotice error={list.error || sources.error || action.error} />
         {list.loading && <Loading />}
         <div className="report-list">
           {list.data?.items.map((report) => (
-            <article className="report-card" key={report.id}>
-              <div className="report-icon">
-                <FileCheck2 />
-              </div>
+            <article className={`report-card report-${report.subject_type}`} key={report.id}>
               <button
                 className="report-main"
                 onClick={() => {
@@ -145,8 +128,9 @@ export default function ReportsPage() {
                 </div>
                 <h2>{report.title}</h2>
                 <p>{report.summary}</p>
-                <small>
-                  {report.table_name} · {report.primary_code || "无主故障码"}
+                <small className="report-source">
+                  {report.table_name}
+                  {report.primary_code && <code className="code-badge">{report.primary_code}</code>}
                 </small>
               </button>
               <div className="row-actions">
