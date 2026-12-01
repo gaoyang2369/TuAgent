@@ -87,3 +87,16 @@
   3. **根治参数冲突与 16 KB 截断**：`health.py` 的 `bucket_seconds` 整秒输出 `int`，大幅精简 `event_buckets` 并限定默认趋势桶聚焦 4 项核心绘图信号，确保 7 天报告单次 `summarize_device_health` 稳定 `< 10 KB` 不截断；完善 `WindowArgs` / `SummaryArgs` 参数描述与无害整数浮点兼容。
   4. **前端规划面板、ECharts 与 P1 交互全面收口**：仅在收到规划/工具事件时展开右侧面板，完成态自动收敛未完步骤为 `done`，降级步骤合并已重试成功工具并将内部错误码映射为友好中文；放宽 `parseReportChart` 无害校验并为折线图默认开启 `scale: true`；一并修复 `conversationView` 排序、中断占位归位、停止保留已流内容、设备 Popover 复位、CSS 断点与 hover 态等全栈问题。
 - **详细规范与实施计划**：见 [product-v3-1-refinement-spec.md](../architecture/product-v3-1-refinement-spec.md) 与 [product-v3-1-refinement-plan.md](../plans/product-v3-1-refinement-plan.md)。
+
+## ADR-010：v3.2 实时监控与告警可视化面板 — 独立监控页、四维触发条件、分层波形下钻与工作台双向联动
+- **背景**：v3（ADR-008）为保障对话阅读宽度与消除切 Tab 并发扫表卡顿，下线了 `/workspace` 窄右栏内的旧波形 Tab。随着对话与报告交互基本成熟，运维工程师需要一个直观、实时、可突出标注故障与报警事件的运行数据查看面板，并与现有故障诊断 Agent 形成发现→分析闭环。
+- **决策**：
+  1. **独立一级监控页 `/monitor`（不回归窄右栏）**：在左侧 `56px` 图标轨新增「实时监控」一级导航（同步接入 `Ctrl+K`），享有完整宽屏画布；视觉严格延续冷白精密工业风（OKLCH 灰白底板、发丝边框、等宽数字、语义色克制）。
+  2. **明确四维触发条件**：
+     - *全局感知触发*：左轨监控图标在后台轻量检测到任一设备存在活跃故障/报警时点亮 `6px` 红/琥珀徽点；
+     - *事件识别触发*：严格复用核心 `_EventScan` 状态机，故障（`fault_code`）以工业红实线 `markLine` + 淡红锁存 `markArea` 标注，报警（`alarm_code`）以琥珀虚线 `markLine` + 淡琥珀 `markArea` 标注，窗口前延续事件仅绘区间带不误标新触发线，通信延迟/断流与 `-200` 哨兵值强制断线留白（`connectNulls: false`）；
+     - *分层刷新与自动暂停触发*：顶部 4 设备状态带 `5s` 轻轮询，短窗（`15m`/`1h`）主图 `6s` 刷新；切换长窗、手动缩放/点击事件聚焦、页面切后台或连续 3 次报错时自动暂停轮询，Live 期间捕获新事件时顶部浮现可关闭的非阻塞告警条；
+     - *双向联动触发*：在事件卡片或设备顶栏一键点击「AI 诊断」，携带设备与精准时间窗跳转 `/workspace` 新建会话并预填问题（不自动发送）；工作台选中设备时亦提供轻外链直达 `/monitor`。
+  3. **四层渐进披露与短/长窗分层性能策略**：自上而下依次为「4 设备状态带 → 5 格 KPI 摘要 → 7:3 双联同步波形与事件时间线 → 默认折叠的全量 21 项参数与控制/状态字明细表」。短窗（`15m`/`1h`）渲染高清双联同步子图；长窗（`6h`/`24h`/`7d`）消费单次扫表的 `/health`（均值线 + `min..max` 包络带 + `event_buckets` 柱图），点击事件或柱条一键下钻至该时段高清波形。
+  4. **后端轻配合（严守 `dcma` 只读与 SDK 解耦红线）**：新增 `GET /api/v1/telemetry/overview`（每台最新 1 行点查 + 15s 短缓存事件计数）与 `events?code_field=all` 单次扫表合并查询；零数据库迁移、零核心 SDK 破坏性改动、零重型新依赖。
+- **详细规范与实施计划**：见 [realtime-monitor-spec.md](../architecture/realtime-monitor-spec.md) 与 [realtime-monitor-plan.md](../plans/realtime-monitor-plan.md)。

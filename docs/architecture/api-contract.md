@@ -170,10 +170,11 @@ data: <json_payload>
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| `GET` | `/api/v1/telemetry/overview` | （v3.2 规划）返回 4 台设备最新实时快照（状态、活跃故障/报警、核心与全量物理量、在线延迟态）及短缓存窗口事件摘要 |
 | `GET` | `/api/v1/telemetry/sources` | 返回可用设备源列表（`sim_normal`、`sim_f07900_blocked`、`sim_f30002_overvoltage`、`sim_f07011_overtemp`）及其描述与字段版本 |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/metadata` | 返回信号字段清单、单位与中文说明（复用 `get_signal_metadata`） |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/series` | 获取指定时间窗的波形时序数据（Query: `fields=dc_voltage,speed_actual`, `start_ms`, `end_ms` 或 `last_seconds`, `max_points=500`） |
-| `GET` | `/api/v1/telemetry/sources/{table_name}/events` | 获取窗口内 `fault_code` / `alarm_code` 触发事件点（用于 ECharts `markLine` 标红线） |
+| `GET` | `/api/v1/telemetry/sources/{table_name}/events` | 获取窗口内 `fault_code` / `alarm_code`（v3.2 规划支持 `all` 单次合并扫描）触发与持续事件（用于 ECharts `markLine`/`markArea` 标注） |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/health` | 获取设备健康摘要（复用 `summarize_device_health`） |
 
 设备列表返回 `{"items": [...]}`，每项含 `device_id`、`display_name`、`description`、`model_series`、`table_name`、`profile_version`。四台设备按上述表名顺序对应 `DEV-01`～`DEV-04`、`1# 变频电机`～`4# 变频电机`，`model_series="SINAMICS G120"`，`description` 等于设备显示名，不包含故障类型提示；`table_name` 保留用于接口兼容与内部选源。
@@ -182,7 +183,7 @@ data: <json_payload>
 
 曲线、事件及健康接口的时间窗均为左闭右开，默认最近 3600 秒，最长七天。`last_seconds` 与 `start_ms`、`end_ms` 互斥。曲线的 `fields` 为 1～12 个不同的数值或状态字段，`max_points` 为 10～2000，默认 500。数值按字典换算，缺测返回 `null`。北京时间使用带 `+08:00` 的 ISO 8601 字符串。降采样优先保留首尾、各数值字段极值和触发行，剩余名额均匀取点。独立的 `fault_markers` 保留 SDK 确认的触发点；`markers_truncated` 表示底层事件列表已达上限。
 
-`events` 接受 `code_field=fault_code|alarm_code` 与可选 `target_code`，返回 `events`、`new_trigger_count`、`latest_confirmed_trigger` 与覆盖信息。`health` 返回 SDK 的 `status_breakdown`、`signal_stats`、`fault_summary` 和 `alarm_summary`。字段、版本或窗口无效返回 400，遥测配置或连接故障返回 `503 TELEMETRY_UNAVAILABLE`。
+`events` 接受 `code_field=fault_code|alarm_code|all`（默认 `fault_code`；`all` 为 v3.2 实时监控规划，单次扫表同时返回 `fault_events`、`alarm_events` 与合并倒序 `events`）与可选 `target_code`，返回 `events`、`new_trigger_count`、`latest_confirmed_trigger` 与覆盖信息。`overview`（v3.2 规划，支持 `summary_window_seconds=300..86400`，默认 `3600`）按单次只读快照返回 4 台设备最新一行与短缓存（15s）窗口事件计数，用于实时监控页顶部设备带 5s 轮询与左轨红黄徽点；详见 [realtime-monitor-spec.md](realtime-monitor-spec.md)。`health` 返回 SDK 的 `status_breakdown`、`signal_stats`、`fault_summary` 和 `alarm_summary`。字段、版本或窗口无效返回 400，遥测配置或连接故障返回 `503 TELEMETRY_UNAVAILABLE`。
 
 `GET /series` 响应示例（直接适配 ECharts）：
 ```json
