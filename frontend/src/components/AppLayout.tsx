@@ -17,6 +17,7 @@ import { authApi } from "../api/auth";
 import { Badge, ErrorNotice, useAction, useAsync } from "./ui";
 import type { Role } from "../api/types";
 import { CommandPalette, Popover, type CommandItem } from "./primitives";
+import { telemetryApi } from "../api/telemetry";
 import { sessionsApi } from "../api/sessions";
 export function AppNavigation({ role }: { role: Role }) {
   return (
@@ -53,6 +54,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [commandsOpen, setCommandsOpen] = useState(false);
   const recent = useAsync(useCallback(() => commandsOpen ? sessionsApi.list("", 1) : Promise.resolve(null), [commandsOpen]));
+  const sources = useAsync(useCallback(() => commandsOpen ? telemetryApi.sources() : Promise.resolve(null), [commandsOpen]));
   const user = useAuth((state) => state.user)!,
     action = useAction();
   const profile = useAsync(
@@ -71,7 +73,7 @@ export default function AppLayout() {
       const session = await sessionsApi.create();
       await navigate(`/workspace?session=${encodeURIComponent(session.id)}`, { state: { refreshSessions: session.id } });
     } },
-    ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: displayDeviceText(session.title || "未命名会话"),
+    ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: displayDeviceText(session.title || "未命名会话", sources.data?.items),
       group: "最近会话", icon: <MessageSquare />, onSelect: () => { void navigate(`/workspace?session=${encodeURIComponent(session.id)}`); } })),
   ];
   return (

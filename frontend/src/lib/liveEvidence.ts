@@ -1,5 +1,5 @@
 import type { Message, TimeWindow } from "../api/types";
-import type { ToolState } from "../components/ToolCallTimeline";
+import type { ToolState } from "./toolState";
 
 const toolNames: Record<string, string> = {
   update_plan: "更新分析规划",

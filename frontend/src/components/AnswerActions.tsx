@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
+import type { Source } from "../api/types";
+import { displayDeviceText } from "../lib/devices";
+import { copyText } from "../lib/clipboard";
 
-export default function AnswerActions({ content }: { content: string }) {
+export default function AnswerActions({ content, sources = [] }: { content: string; sources?: Source[] }) {
+  const displayed = displayDeviceText(content, sources);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(content);
+      await copyText(displayed);
       setError(""); setCopied(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1500);
@@ -17,10 +21,13 @@ export default function AnswerActions({ content }: { content: string }) {
   function download() {
     let url: string | undefined;
     try {
-      url = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
+      url = URL.createObjectURL(new Blob([displayed], { type: "text/markdown;charset=utf-8" }));
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "TuAgent-回答.md";
+      const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const title = [...(displayed.match(/^#{1,6}\s+(.+)$/m)?.[1] || "回答")].filter((char) => char.charCodeAt(0) >= 32)
+        .join("").replace(/[<>:"/\\|?*]/g, "").trim().slice(0, 60) || "回答";
+      anchor.download = `TuAgent-${date}-${title}.md`;
       anchor.click();
       setError("");
     } catch { setError("导出失败，请重试。"); }

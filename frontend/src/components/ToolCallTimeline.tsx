@@ -1,15 +1,9 @@
 import { useId, useState } from "react";
 import { toolDisplayName } from "../lib/liveEvidence";
 import { CheckCircle2, CircleAlert, LoaderCircle, Wrench } from "lucide-react";
-import type { Message, ToolCall } from "../api/types";
-export interface ToolState extends ToolCall {
-  turn: number;
-  runId: string | null;
-  state: "pending" | "running" | "success" | "error";
-  duration_ms?: number;
-  summary?: string;
-  error_code?: string | null;
-}
+import type { Message } from "../api/types";
+import type { ToolState } from "../lib/toolState";
+export type { ToolState } from "../lib/toolState";
 export function historyTools(messages: Message[]): ToolState[] {
   const turns = new Map<string | null, number>();
   return messages.flatMap((message) => {

@@ -1,5 +1,6 @@
-import { useCallback } from "react";
-import { manualsApi, resolveManual } from "../api/manuals";
+import { useCallback, useState } from "react";
+import { manualsApi, resolveManuals } from "../api/manuals";
+import { Select } from "./primitives";
 import { Empty, ErrorNotice, Loading, useAsync } from "./ui";
 import PdfViewerPanel from "./PdfViewerPanel";
 export interface CitationTarget {
@@ -13,11 +14,12 @@ export default function CitationPreview({
 }: {
   target: CitationTarget | null;
 }) {
+  const [choice, setChoice] = useState<{ target: CitationTarget; id: string }>();
   const result = useAsync(
     useCallback(
       () =>
         target
-          ? target.manual_id ? manualsApi.get(target.manual_id) : resolveManual(target.document_number, target.edition)
+          ? target.manual_id ? manualsApi.get(target.manual_id).then((item) => [item]) : resolveManuals(target.document_number, target.edition)
           : Promise.resolve(null),
       [target],
     ),
@@ -28,20 +30,25 @@ export default function CitationPreview({
         点击诊断证据中的文档页码，即可在此阅读对应 PDF。
       </Empty>
     );
+  const selected = result.data?.find((item) => choice?.target === target && item.id === choice.id) ?? result.data?.[0];
   return (
     <div>
       <div className="source-caption">
-        <strong>{target.document_number || result.data?.document_number || "手册原文"}</strong>
+        <strong>{target.document_number || selected?.document_number || "手册原文"}</strong>
         <span>
-          版次 {target.edition || result.data?.edition || "待核验"} · 第 {target.pdf_page} 页
+          版次 {target.edition || selected?.edition || "待核验"} · 第 {target.pdf_page} 页
         </span>
       </div>
+      {!result.loading && result.data && result.data.length > 1 && <Select aria-label="选择手册版次"
+        value={selected?.id ?? ""} onChange={(id) => setChoice({ target, id })}
+        options={result.data.map((item) => ({ value: item.id, label: `${item.edition} · ${item.language} · ${item.file_name}` }))} />}
       <ErrorNotice error={result.error} />
       {result.loading ? (
         <Loading />
-      ) : result.data ? (
+      ) : selected ? (
         <PdfViewerPanel
-          manualId={result.data.id}
+          key={`${selected.id}:${target.pdf_page}`}
+          manualId={selected.id}
           initialPage={target.pdf_page}
         />
       ) : (

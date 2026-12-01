@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationView, readPlan } from "../conversationView";
+import { conversationView, readPlan, runProcess, toolErrorText } from "../conversationView";
 import { deviceDisplayName, displayDeviceText } from "../devices";
 import { message } from "../../test/fixtures";
 import type { Message, Source } from "../../api/types";
@@ -7,6 +7,38 @@ const plan = { status: "ok", goal: "检查设备健康", steps: [{ id: "1", titl
 const call = { id: "same", name: "update_plan", arguments: JSON.stringify({ ...plan, goal: "不可当作回执" }) };
 const ordered = (items: Partial<Message>[]) => items.map((item, index) => message({ ...item, id: index + 1, seq_no: index + 1 }));
 describe("conversation projection", () => {
+  it("pairs shuffled receipts by sequence and ID without moving interruptions after later answers", () => {
+    const items = ordered([
+      { role: "user", content: "先检查" },
+      { tool_calls_json: [{ ...call, name: "query_telemetry" }] },
+      { role: "tool_result", tool_call_id: "same" },
+      { run_id: "next", role: "user", content: "再检查" },
+      { run_id: "next", content: "完成" },
+    ]);
+    items[2].seq_no = items[1].seq_no;
+    const view = conversationView([...items].reverse());
+    expect(view.processes[0].tools[0].state).toBe("success");
+    expect(view.timeline.map((item) => item.message?.content ?? item.interrupted?.status)).toEqual([
+      "先检查", "interrupted", "再检查", "完成",
+    ]);
+  });
+  it("merges failed retries into a successful step, retaining receipts and translating errors", () => {
+    const tools = [
+      { ...call, turn: 1, name: "query_telemetry", state: "error" as const, error_code: "invalid_arguments" },
+      { ...call, turn: 2, name: "query_telemetry", state: "error" as const, error_code: "timeout" },
+      { ...call, turn: 3, name: "query_telemetry", state: "success" as const },
+      { ...call, turn: 4, state: "success" as const },
+    ];
+    const result = runProcess("r", "检查", tools.map((tool) => ({ ...tool, runId: "r" })), [], "completed");
+    expect(result.steps).toHaveLength(1);
+    expect(result.steps[0].status).toBe("done");
+    expect(result.tools).toHaveLength(3);
+    expect(toolErrorText("TIMEOUT")).toBe("查询超时");
+    expect(toolErrorText("tool_reported_error")).toBe("数据核验未通过");
+    const pending = { goal: "检查", steps: [{ id: "1", title: "收尾", status: "in_progress" as const }] };
+    expect(runProcess("r", "", [], [], "completed", pending).steps[0].status).toBe("done");
+    expect(pending.steps[0].status).toBe("in_progress");
+  });
   it("keeps users and only the last final answer in each run, separates narration and system content", () => {
     const messages = ordered([
       { role: "system", content: "系统提示" }, { role: "user", content: "第一问" },
@@ -31,7 +63,7 @@ describe("conversation projection", () => {
       { run_id: "foreign", role: "tool_result", tool_call_id: "same", details_json: { ...plan, goal: "其他运行" } },
     ]));
     expect(view.processes[0].goal).toBe("最新规划");
-    expect(view.processes[0].tools.map((tool) => tool.state)).toEqual(["success", "success", "error", "success"]);
+    expect(view.processes[0].tools).toEqual([]);
     expect(view.processes[0].status).toBe("interrupted");
     expect(view.messages).toEqual([]);
   });

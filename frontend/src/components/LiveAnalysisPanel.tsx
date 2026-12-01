@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Waves } from "lucide-react";
 import type { DiagnosisDetail, SessionDetail } from "../api/types";
 import { extractLiveEvidence, formatBeijingRange } from "../lib/liveEvidence";
-import type { ToolState } from "./ToolCallTimeline";
+import type { ToolState } from "../lib/toolState";
 import DiagnosisEvidencePanel, { type CitationHandler } from "./DiagnosisEvidencePanel";
 import TraceWaterfallPanel from "./TraceWaterfallPanel";
 import { Select } from "./primitives";

@@ -139,7 +139,7 @@ describe("run controls", () => {
     vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ content: "历史报告" })] });
     const reset = vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
     render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole("button", { name: "查看分析过程" }));
+    fireEvent.click(await screen.findByRole("button", { name: "展开分析规划" }));
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
     expect(reset).not.toHaveBeenCalled();
@@ -175,7 +175,9 @@ describe("run controls", () => {
     expect(await screen.findByRole("button", { name: "展开分析规划" })).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "诊断问题" }), { target: { value: "健康情况" } });
     fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
-    expect(await screen.findByRole("complementary", { name: "分析规划" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
+    act(() => emit({ event: "tool_start", data: { run_id: "r", turn: 1, tool_call_id: "h", tool_name: "summarize_device_health" } }));
+    expect(screen.getByRole("complementary", { name: "分析规划" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "折叠分析规划" }));
     act(() => emit({ event: "assistant_tool_calls", data: { run_id: "r", turn: 1, tool_calls: [
       { id: "h", name: "summarize_device_health", arguments: '{"table_name":"sim_normal"}' },
@@ -271,6 +273,7 @@ describe("run controls", () => {
     );
     await send();
     expect(await screen.findByRole("alert")).toHaveTextContent("连接已断开");
+    expect(sessionsApi.abort).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "刷新会话结算状态" }),
@@ -297,7 +300,7 @@ it("moves all text of tool turns out of the main conversation and displays struc
   const run = await pendingRun();
   run.emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "我先查询 sim_normal" } });
   const chat = document.querySelector(".chat-messages") as HTMLElement;
-  expect(chat).toHaveTextContent("我先查询 1# 变频电机");
+  expect(chat).not.toHaveTextContent("我先查询");
   run.emit({ event: "assistant_tool_calls", data: { run_id: "r", turn: 1,
     tool_calls: [{ id: "h", name: "summarize_device_health", arguments: "{}" }] } });
   run.emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "，稍后重试。" } });
@@ -310,7 +313,7 @@ it("moves all text of tool turns out of the main conversation and displays struc
   expect(panel).toHaveTextContent("我先查询 1# 变频电机，稍后重试。");
   run.emit({ event: "text_delta", data: { run_id: "r", turn: 2, delta: "最终结论：运行平稳。" } });
   expect(chat).toHaveTextContent("最终结论：运行平稳。");
-  expect(within(chat).getAllByRole("button", { name: "查看分析过程" })).toHaveLength(1);
+  expect(within(chat).getAllByRole("button", { name: /步分析 · 查看过程/ })).toHaveLength(1);
   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   run.emit(endEvent);
   await run.settle();
@@ -334,12 +337,16 @@ it.each([false, true])("closes exactly 1000ms after run_end unless manually pinn
 });
 it("opens the selected historical run without fetching traces, telemetry or archives", async () => {
   const messages = [message({ id: 1, seq_no: 1, run_id: "a", role: "user", content: "第一问" }),
-    message({ id: 2, seq_no: 2, run_id: "a", content: "第一答" }),
+    message({ id: 2, seq_no: 2, run_id: "a", tool_calls_json: [{ id: "t", name: "query_telemetry", arguments: "{}" }] }),
+    message({ id: 5, seq_no: 2, run_id: "a", role: "tool_result", tool_call_id: "t" }),
+    message({ id: 6, seq_no: 2, run_id: "a", content: "第一答" }),
     message({ id: 3, seq_no: 3, run_id: "b", role: "user", content: "第二问" }),
-    message({ id: 4, seq_no: 4, run_id: "b", content: "第二答" })];
+    message({ id: 4, seq_no: 4, run_id: "b", tool_calls_json: [{ id: "t", name: "search_manual", arguments: "{}" }] }),
+    message({ id: 7, seq_no: 4, run_id: "b", role: "tool_result", tool_call_id: "t" }),
+    message({ id: 8, seq_no: 4, run_id: "b", content: "第二答" })];
   vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages });
   render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
-  const buttons = await screen.findAllByRole("button", { name: "查看分析过程" });
+  const buttons = await screen.findAllByRole("button", { name: /步分析 · 查看过程/ });
   expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
   fireEvent.click(buttons[0]);
   expect(screen.getByRole("complementary", { name: "分析规划" })).toHaveTextContent("第一问");
@@ -350,6 +357,7 @@ it("opens the selected historical run without fetching traces, telemetry or arch
 
 it("restores authoritative plan receipts after settlement even if the live plan event was missing", async () => {
   const run = await pendingRun();
+  run.emit(planEvent);
   fireEvent.click(screen.getByRole("button", { name: "折叠分析规划" }));
   fireEvent.click(screen.getByRole("button", { name: "展开分析规划" }));
   vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [
@@ -369,4 +377,31 @@ it("keeps an interrupted user-only history recoverable", async () => {
   expect(await screen.findByText("分析已中断，尚无最终回答。")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "继续生成" })).toBeEnabled();
   expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
+});
+
+it("retains streamed answers on stop and clears temporary state after refreshing settlement", async () => {
+  const run = await pendingRun();
+  run.emit(planEvent);
+  run.emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "# 已输出的运行结论\n\n电压波动平稳。" } });
+  fireEvent.click(screen.getByRole("button", { name: "停止生成" }));
+  await run.settle();
+  expect(document.querySelector(".chat-messages")).toHaveTextContent("已输出的运行结论");
+  expect(screen.getByRole("button", { name: "复制回答" })).toBeEnabled();
+  vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ content: "服务端已结算" })] });
+  fireEvent.click(screen.getByRole("button", { name: "刷新会话结算状态" }));
+  expect(await screen.findByText("服务端已结算")).toBeInTheDocument();
+  expect(document.querySelector(".chat-messages")).not.toHaveTextContent("已输出的运行结论");
+  expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /步分析 · 查看过程/ })).not.toBeInTheDocument();
+});
+
+it("never opens analysis or offers a process link for a zero-tool answer", async () => {
+  const run = await pendingRun();
+  run.emit({ event: "turn_start", data: { run_id: "r", turn: 1 } });
+  run.emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "你好" } });
+  run.emit(endEvent);
+  expect(document.querySelector(".chat-messages")).toHaveTextContent("你好");
+  expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /查看过程/ })).not.toBeInTheDocument();
+  await run.settle();
 });

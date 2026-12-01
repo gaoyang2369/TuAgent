@@ -15,6 +15,38 @@ const line: ReportChartSpec = { type: "line", title: "sim_normal 趋势", subtit
   markLines: [{ yAxis: 800, label: "电压限值" }, { yAxis: 80, yAxisIndex: 1, label: "温度限值" }],
 };
 describe("controlled report schema", () => {
+  it("accepts harmless labels, null optionals, empty axes, alternate temperature units and hex palette fallback", () => {
+    const spec = parseReportChart(JSON.stringify({ type: "line", title: "温度 < 80 > 20", subtitle: null, yAxes: [],
+      xAxis: ["10:00"], markLines: null, series: [
+        { name: "A", data: [42], unit: "degC", color: "#abc", area: null, yAxisIndex: null },
+        { name: "B", data: [43], unit: null }, { name: "C", data: [44], unit: "℃" },
+      ] }));
+    expect(spec).not.toBeNull();
+    if (!spec || spec.type === "donut") throw new Error("missing line");
+    expect(spec.yAxes).toBeUndefined();
+    expect(spec.series!.map((item) => item.unit)).toEqual(["°C", "°C", "°C"]);
+    expect(spec.series![0].color).toBeUndefined();
+    expect(reportChartOption(spec).yAxis).toMatchObject([{ scale: true }]);
+    for (const color of ["#abc", "#abcd", "#abcdef", "#abcdef12"]) {
+      const parsed = parseReportChart(JSON.stringify({ ...donut, items: [{ name: "运行", value: 1, color }] }));
+      expect(parsed).not.toBeNull();
+      expect(parsed!.items![0].color).toBeUndefined();
+    }
+  });
+  it("includes reference lines in automatic axis bounds and reserves dual-axis space", () => {
+    const option = reportChartOption(line);
+    expect(option.yAxis).toMatchObject([{ min: 0, max: 900, scale: false }, { scale: true }]);
+    expect((option.yAxis as { max: number }[])[1].max).toBeGreaterThan(80);
+    expect(option.grid).toMatchObject({ right: 64 });
+    const low = reportChartOption({ type: "line", title: "电压", xAxis: ["t"],
+      series: [{ name: "V", data: [560] }], markLines: [{ yAxis: 500 }] });
+    expect((low.yAxis as { min: number }[])[0].min).toBeLessThan(500);
+  });
+  it("renders a friendly empty state for an all-zero donut", () => {
+    render(<ReportChart raw={JSON.stringify({ ...donut, items: [{ name: "运行", value: 0 }] })} />);
+    expect(screen.getByRole("status")).toHaveTextContent("本时段暂无可绘制");
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
   it.each([donut, bar, line])("parses and renders $type without altering data", (spec) => {
     expect(parseReportChart(JSON.stringify(spec))).toEqual(spec);
     render(<ReportChart raw={JSON.stringify(spec)} />);
@@ -49,7 +81,6 @@ describe("controlled report schema", () => {
   it.each([
     "null", "[]", '{"type":"line"', '{"type":"line","title":"x","formatter":"alert(1)"}',
     JSON.stringify({ ...donut, tooltip: { formatter: "function(){alert(1)}" } }),
-    JSON.stringify({ ...donut, title: "<img src=x onerror=alert(1)>" }),
     JSON.stringify({ ...donut, items: [{ name: "x", value: -1 }] }),
     JSON.stringify({ ...donut, items: [{ name: "x", value: 1, color: "url(javascript:alert(1))" }] }),
     JSON.stringify({ ...donut, items: [{ name: "x", value: 1, unit: "s" }, { name: "y", value: 1, unit: "h" }] }),
@@ -64,6 +95,7 @@ describe("controlled report schema", () => {
     '{"type":"donut","title":"x","items":[{"name":"x","value":1e999}]}',
     '{"type":"donut","title":"x","items":[{"name":"x","value":1}],"__proto__":{"polluted":true}}',
     JSON.stringify({ ...donut, items: [{ name: "{evil|x}", value: 1 }] }),
+    JSON.stringify({ ...donut, title: "control\u001b" }),
   ])("rejects unsafe/malformed schema %s", (raw) => {
     expect(parseReportChart(raw)).toBeNull();
     render(<ReportChart raw={raw} />);

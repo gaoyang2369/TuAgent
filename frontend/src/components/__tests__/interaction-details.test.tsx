@@ -1,7 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { useSearch } from "../../lib/useSearch";
+import { useSearch, useSearchFilter } from "../../lib/useSearch";
 import ConfirmModal from "../ConfirmModal";
 import ErrorBoundary from "../ErrorBoundary";
 import { EvidenceReference } from "../primitives";
@@ -58,6 +58,37 @@ it("commits search and page reset together and clears the timer on unmount", () 
   expect(result.current).toMatchObject({ query: "新查询", page: 1 });
   act(() => result.current.setQ("清理"));
   unmount(); expect(vi.getTimerCount()).toBe(0);
+});
+it.each([[ReportsPage, "主故障码", "primary_code"], [ManualsPage, "设备系列筛选", "device_series"]] as const)(
+  "debounces the secondary filter %s", async (Page, label, field) => {
+    vi.useFakeTimers(); useAuth.getState().setTokens(tokens);
+    const empty = { items: [], total: 0, page: 1, page_size: 20 };
+    const reports = vi.spyOn(diagnosesApi, "list").mockResolvedValue(empty);
+    const manuals = vi.spyOn(manualsApi, "list").mockResolvedValue(empty);
+    vi.spyOn(telemetryApi, "sources").mockResolvedValue({ items: [] });
+    await act(async () => { render(<MemoryRouter><Page /></MemoryRouter>); });
+    const lookup = field === "primary_code" ? reports : manuals;
+    fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: "G120" } });
+    await act(async () => vi.advanceTimersByTime(249));
+    expect(lookup).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(lookup).toHaveBeenLastCalledWith(expect.objectContaining({ [field]: "G120", page: 1 }));
+  });
+it("resets committed and pending filters together without a delayed duplicate request", () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => {
+    const search = useSearch();
+    return { search, filter: useSearchFilter(search.setPage) };
+  });
+  act(() => { result.current.search.setQ("old"); result.current.filter.setValue("G120"); });
+  act(() => vi.advanceTimersByTime(250));
+  act(() => { result.current.search.setQ("pending"); result.current.filter.setValue("pending"); });
+  act(() => { result.current.search.reset(); result.current.filter.reset(); });
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(500));
+  expect(result.current.search).toMatchObject({ q: "", query: "", page: 1 });
+  expect(result.current.filter).toMatchObject({ value: "", query: "" });
 });
 it("confirmation cancels with Escape without executing and prevents duplicate submissions", async () => {
   let finish!: () => void;

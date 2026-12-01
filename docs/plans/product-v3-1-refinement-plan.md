@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage F** | 彻底屏蔽 Web Agent 的“模拟数据”身份、消除防御性免责文案、根治 `summarize_telemetry` 参数报错与 `summarize_device_health` 16 KB 截断 | `src/tuagent/telemetry/health.py`、`contracts.py`、`tools.py`、`src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`backend/app/services/tool_sanitizer.py`、`agent_factory.py`、`tests/`、`backend/tests/` | ✅ 已完成（2026-12-01） |
-| **Stage G** | 规划面板按需展开/末步收敛/失败重试折叠与错误汉化、ECharts 容错与 Y 轴自适应、P1/P2 全栈交互缺陷收口与实机复验 | `frontend/src/lib/conversationView.ts`、`reportChart.ts`、`components/ThinkingPlanPanel.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`SessionContext.tsx`、`AnswerActions.tsx`、`CitationPreview.tsx`、`DiagnosisEvidencePanel.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`ManualsPage.tsx`、`styles.css`、`frontend/e2e/` | ⏳ 待执行 |
+| **Stage G** | 规划面板按需展开/末步收敛/失败重试折叠与错误汉化、ECharts 容错与 Y 轴自适应、P1/P2 全栈交互缺陷收口与实机复验 | `frontend/src/lib/conversationView.ts`、`reportChart.ts`、`components/ThinkingPlanPanel.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`SessionContext.tsx`、`AnswerActions.tsx`、`CitationPreview.tsx`、`DiagnosisEvidencePanel.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`ManualsPage.tsx`、`styles.css`、`frontend/e2e/` | ✅ 已完成（2026-12-01，模拟验收） |
 
 ---
 
@@ -72,24 +72,24 @@ cd backend
 解决实机复审与前端代码审查发现的全部 P0/P1/P2 问题，让工作台在流式推理、规划进度、交互图表与二级页面上达到成熟工业产品水准。
 
 ### G.2 任务拆解
-- [ ] **规划面板与消息流分流精修**（`frontend/src/lib/conversationView.ts`、`ThinkingPlanPanel.tsx`、`WorkspacePage.tsx`）：
+- [x] **规划面板与消息流分流精修**（`frontend/src/lib/conversationView.ts`、`ThinkingPlanPanel.tsx`、`WorkspacePage.tsx`）：
   - `conversationView()` 先按 `seq_no`（次选 `id`）排序再分组配对；
   - `run()` 启动不无条件打开右侧面板，仅在收到 `plan_update`、`assistant_tool_calls` 或 `tool_start` 时自动展开；0 工具问答不显示「查看分析过程」，有步骤时显示步数（如 `已完成 4 步分析 · 查看过程`）；
   - `completed` 运行自动将遗留的 `in_progress` 步骤收敛为 `done`；
   - 过滤 `update_plan` 不计入 `工具记录` 与降级步骤；降级步骤合并同类“先失败后重试成功”的工具，将内部错误码（如 `invalid_arguments`）映射为友好中文提示；
   - 历史中断运行按时间顺序内联插入对话流，不再全堆在聊天末尾；
   - 停止生成保留已流出的 `liveAnswer`；非主动中止的意外 EOF 不误杀后端任务；发送新提问强制吸底；修复流式工具轮次首句旁白闪烁。
-- [ ] **ECharts `ReportChart` 校验放宽与可读性升级**（`frontend/src/lib/reportChart.ts`、`ReportChart.tsx`、`Markdown.tsx`）：
+- [x] **ECharts `ReportChart` 校验放宽与可读性升级**（`frontend/src/lib/reportChart.ts`、`ReportChart.tsx`、`Markdown.tsx`）：
   - 允许标签含 `<`/`>`、允许可选字段为 `null`、未知有效 hex 色回退调色板、同轴允许省略 `unit` 并归一化 `degC`/`℃`/`°C`、允许空 `yAxes: []`；
   - 折线图未指定 `min` 时默认启用 `scale: true`；双 Y 轴预留右边距防裁切；有 `markLine` 时确保轴范围覆盖参考线；全 0 环图渲染友好空态；兼容引用/缩进块内流式 `fenceClosed`。
-- [ ] **引用预览、输入区、样式与 P1/P2 杂项收口**：
+- [x] **引用预览、输入区、样式与 P1/P2 杂项收口**：
   - `SessionContext.tsx`：`disabled` 为 `true` 时重置 `open` 为 `false`，防止答完重弹；
   - `Markdown.tsx` / `manuals.ts` / `CitationPreview.tsx`：放宽页码引用正则，同文档多版次优先命中唯一 `ready` 手册或在弹窗提供版次切换；
   - `styles.css`：`.thinking-panel` 断点从 `1100px` 统一对齐 `1000px`；修复 `.process-link` 与关闭按钮 hover 反馈；`.composer-region` 宽度对齐 `860px`；修复收起动画与 `.thinking-body` 滚动约束；
   - `ReportsPage`（`主故障码`）与 `ManualsPage`（`设备系列筛选`）补防抖，上传成功后同步清防抖避免双请求；
   - `ManualsPage.tsx:435` 替换 `G120_SIM` 为 `SINAMICS G120`；`DiagnosisEvidencePanel.tsx:81-82` 隐藏 `g120_sim_v1`；补齐各处 `displayDeviceText(..., sources)`；
   - 重命名加 `autoFocus` 并拦纯空格；`刷新会话结算状态` 清全量临时状态；`Ctrl+K` 新建重置侧栏筛选；`AnswerActions` 脱敏导出并加带日期文件名与非 HTTPS 剪贴板降级；按需清理已下线的死组件文件（保留 `ToolState` 独立类型导出）。
-- [ ] **补充单测与 E2E，完成全栈验证与留档**：
+- [x] **补充单测与 E2E，完成全栈验证与留档**：
   - 补充前端 Vitest 单测覆盖规划收敛、重试折叠与中文错误码、0 工具不自动弹面板、`parseReportChart` 放宽规则与 `scale: true`、中断内联归位、停止保留文本、设备 Popover 复位等；
   - 跑通全仓三端完整验证（核心 `unittest` + `ruff`、后端 `pytest` + `ruff`、前端 `typecheck` + `lint` + `test` + `build` + `test:e2e`）；
   - 写入 `docs/evidence/product-v3-1-refinement-verification.md`，勾选本计划全部完成项并更新 `docs/progress/current-status.md`。
@@ -105,3 +105,5 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 - 全仓三端测试、Lint、Typecheck、Build 与模拟 E2E 全部退出 0。
 - 完成原子本地 `git commit`（不 `git push`）。
+
+验收结果：核心 **145** 项、后端 **78** 项、前端 **199** 项单测与 **19** 项模拟 E2E 全部通过；根目录/后端 Ruff、TypeScript、ESLint、生产构建均退出 0。Stage G 仅修改前端与文档，无新增 npm 依赖。真实模型复验不包含在本轮按指令排除 `real FastAPI` 的验收内。详见 [v3.1 完整验证记录](../evidence/product-v3-1-refinement-verification.md)。

@@ -138,4 +138,6 @@
 
 ## v3.1 后续专项
 
-- [x] Stage F（2026-12-01）：SDK 参数与健康汇总体积修复、报告规程精简、Web 回执净化与归档链路验证；核心 145、后端 78 项测试及两端 Ruff 通过。仅修改 SDK、后端、测试与文档，Stage G 待实施。详见 [v3.1 实施计划](product-v3-1-refinement-plan.md) 与 [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)。
+- [x] Stage F（2026-12-01）：SDK 参数与健康汇总体积修复、报告规程精简、Web 回执净化与归档链路验证；核心 145、后端 78 项测试及两端 Ruff 通过。当次仅修改 SDK、后端、测试与文档。详见 [v3.1 实施计划](product-v3-1-refinement-plan.md) 与 [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)。
+
+- [x] Stage G（2026-12-01）：规划与消息分流、图表容错/轴范围、引用多版次及交互收口；核心 145、后端 78、前端 199 项单测及 19 项模拟 E2E 通过，Ruff/TypeScript/ESLint/构建通过。仅前端与文档变更，零 npm 依赖新增。详见 [v3.1 完整验证记录](../evidence/product-v3-1-refinement-verification.md)。真实模型复验另行开展。

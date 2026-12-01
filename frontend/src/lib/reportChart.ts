@@ -1,5 +1,6 @@
 import type { EChartsOption, SeriesOption } from "echarts";
 import { displayDeviceText } from "./devices";
+import type { Source } from "../api/types";
 
 export interface ReportChartSpec {
   type: "donut" | "bar" | "line";
@@ -16,17 +17,30 @@ export const reportColors = ["#2563eb", "#0f8a64", "#d97706", "#dc2626", "#64748
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, allowed: string[]) => Object.keys(v).every((key) => allowed.includes(key));
 // Labels are plain canvas text. Braces are excluded to prevent ECharts rich-text tokens.
-const label = (v: unknown): v is string => typeof v === "string" && !!v.trim() && v.length <= 200 && !/[<>{}]/.test(v) && ![...v].some((c) => c.charCodeAt(0) < 32);
+const label = (v: unknown): v is string => typeof v === "string" && !!v.trim() && v.length <= 200 && !/[{}]/.test(v) && ![...v].some((c) => c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159));
 const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1e15;
 const optional = (v: unknown, check: (value: unknown) => boolean) => v === undefined || check(v);
 const color = (v: unknown) => typeof v === "string" && reportColors.includes(v.toLowerCase());
 const array = (v: unknown, max: number): v is unknown[] => Array.isArray(v) && v.length > 0 && v.length <= max;
+const nullableKeys = new Set(["subtitle", "unit", "min", "max", "color", "yAxisIndex", "area", "markLines", "yAxes", "label", "name"]);
+function normalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalize);
+  if (!object(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    if (item === null && nullableKeys.has(key) || key === "yAxes" && Array.isArray(item) && item.length === 0) return [];
+    if (key === "color" && typeof item === "string" && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(item)) {
+      return reportColors.includes(item.toLowerCase()) ? [[key, item.toLowerCase()]] : [];
+    }
+    if (key === "unit" && typeof item === "string" && ["degC", "℃", "°C"].includes(item.trim())) return [[key, "°C"]];
+    return [[key, normalize(item)]];
+  }));
+}
 
 /** Validate JSON only; never spread model-supplied objects into ECharts options. */
 export function parseReportChart(raw: string): ReportChartSpec | null {
   if (raw.length > 128_000) return null;
   let v: unknown;
-  try { v = JSON.parse(raw); } catch { return null; }
+  try { v = normalize(JSON.parse(raw)); } catch { return null; }
   if (!object(v) || !label(v.title) || !optional(v.subtitle, label)) return null;
   if (v.type === "donut") {
     if (!keys(v, ["type", "title", "subtitle", "items"]) || !array(v.items, 24)) return null;
@@ -50,7 +64,11 @@ export function parseReportChart(raw: string): ReportChartSpec | null {
     if (new Set(series.map((s) => s.name)).size !== series.length) return null;
     // Different units must not share an axis; an unused axis cannot host a threshold.
     for (let axis = 0; axis < axisCount; axis++) {
-      if (new Set(series.filter((s) => (s.yAxisIndex ?? 0) === axis).map((s) => s.unit ?? "")).size > 1) return null;
+      const members = series.filter((s) => (s.yAxisIndex ?? 0) === axis);
+      const units = new Set(members.map((s) => s.unit).filter((unit) => unit !== undefined));
+      if (units.size > 1) return null;
+      const unit = [...units][0];
+      if (unit) members.forEach((s) => { s.unit ??= unit; });
     }
     if (v.markLines !== undefined && (!Array.isArray(v.markLines) || v.markLines.length > 16 || !v.markLines.every((m) =>
       object(m) && keys(m, ["yAxis", "yAxisIndex", "label", "color"]) && number(m.yAxis) &&
@@ -60,10 +78,9 @@ export function parseReportChart(raw: string): ReportChartSpec | null {
   return v as unknown as ReportChartSpec;
 }
 
-const text = (value: string) => displayDeviceText(value);
-const exactValue = (value: unknown, unit = "") => value === null || value === undefined || value === "-" ? "无数据" : `${String(value)}${unit ? ` ${text(unit)}` : ""}`;
-
-export function reportChartOption(spec: ReportChartSpec): EChartsOption {
+export function reportChartOption(spec: ReportChartSpec, sources: Source[] = []): EChartsOption {
+  const text = (value: string) => displayDeviceText(value, sources);
+  const exactValue = (value: unknown, unit = "") => value === null || value === undefined || value === "-" ? "无数据" : `${String(value)}${unit ? ` ${text(unit)}` : ""}`;
   const base: EChartsOption = {
     animation: false,
     color: reportColors,
@@ -104,11 +121,20 @@ export function reportChartOption(spec: ReportChartSpec): EChartsOption {
     };
   });
   return { ...base,
-    grid: { left: 12, right: 16, top: 42, bottom: 66, containLabel: true },
+    grid: { left: 12, right: axes.length > 1 ? 64 : 16, top: 42, bottom: 66, containLabel: true },
     tooltip: { ...base.tooltip, trigger: "axis", axisPointer: { type: spec.type === "line" ? "cross" : "shadow" } },
     xAxis: { type: "category", data: spec.xAxis!.map(text), boundaryGap: spec.type === "bar", axisLabel: { hideOverlap: true } },
-    yAxis: axes.map((axis, index) => ({ type: "value", name: text(axis.name ?? inputs.find((s) => (s.yAxisIndex ?? 0) === index)?.unit ?? ""),
-      min: axis.min, max: axis.max, splitLine: { show: index === 0, lineStyle: { color: "#e2e8f0", type: "dashed" } } })),
+    yAxis: axes.map((axis, index) => {
+      const values = inputs.filter((s) => (s.yAxisIndex ?? 0) === index).flatMap((s) => s.data).filter((v): v is number => v !== null);
+      const marks = spec.markLines?.filter((m) => (m.yAxisIndex ?? 0) === index).map((m) => m.yAxis) ?? [];
+      const min = Math.min(...values, ...marks), max = Math.max(...values, ...marks);
+      const padding = Math.max(1, max - min) * 0.05;
+      return { type: "value", name: text(axis.name ?? inputs.find((s) => (s.yAxisIndex ?? 0) === index)?.unit ?? ""),
+        scale: spec.type === "line" && axis.min === undefined,
+        min: axis.min ?? (marks.length && Math.min(...marks) < Math.min(...values) ? min - padding : undefined),
+        max: axis.max ?? (marks.length ? Math.max(max, axis.min ?? max) + padding : undefined),
+        splitLine: { show: index === 0, lineStyle: { color: "#e2e8f0", type: "dashed" } } };
+    }),
     series,
   };
 }

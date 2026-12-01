@@ -49,7 +49,10 @@ test("Stage E cancels before run_start, follows only near the bottom and aborts 
   await page.getByRole("button", { name: "停止生成" }).click();
   await expect.poll(() => aborted).toEqual(["scroll-run"]);
   await expect(page.getByRole("textbox", { name: "诊断问题" })).toBeEnabled();
+  await expect(chat).toContainText("最终核验结果");
+  await chat.evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event("scroll")); });
   await ask();
+  await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
   await emit("run_start", { run_id: "route-run", session_id: "session-1" });
   await page.getByRole("link", { name: "诊断报告库" }).click();
   await expect.poll(() => aborted).toEqual(["scroll-run", "route-run"]);
@@ -62,13 +65,19 @@ test("Stage E refreshes command-created sessions and uses cancellable app confir
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/workspace?session=session-1");
   await expect(page.getByRole("heading", { name: session.title })).toBeVisible();
+  await page.getByRole("textbox", { name: "搜索会话" }).fill("旧筛选");
+  await expect(page.getByRole("textbox", { name: "搜索会话" })).toHaveValue("旧筛选");
   await page.keyboard.press("Control+k");
   const command = page.getByRole("combobox", { name: "搜索命令或会话" });
   await command.fill("新建");
   const before = audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length;
   await command.press("Enter");
   await expect.poll(() => audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length).toBeGreaterThan(before);
+  await expect(page.getByRole("textbox", { name: "搜索会话" })).toHaveValue("");
   await page.getByRole("button", { name: session.title, exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "会话标题" })).toBeFocused();
+  await page.getByRole("textbox", { name: "会话标题" }).fill("   ");
+  await expect(page.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
   await page.getByRole("textbox", { name: "会话标题" }).fill("未保存的标题");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("textbox", { name: "会话标题" })).toHaveCount(0);
@@ -128,7 +137,7 @@ test("Stage D report figures support hover, legends, responsive layout, citation
   expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(report);
   const downloaded = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 Markdown", exact: true }).click();
-  expect((await downloaded).suggestedFilename()).toBe("TuAgent-回答.md");
+  expect((await downloaded).suggestedFilename()).toMatch(/^TuAgent-\d{4}-\d{2}-\d{2}-3# 变频电机 · 运行报告\.md$/);
   await page.setViewportSize({ width: 390, height: 844 });
   await line.scrollIntoViewIfNeeded();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -799,7 +808,7 @@ test("Stage C history planning, tool fallback and responsive layout", async ({ p
     await expect(page.getByRole("complementary", { name: "分析规划" })).toHaveCount(0);
     await expect(page.locator(".chat-messages .message.assistant")).toHaveCount(1);
     await expect(page.locator(".chat-messages")).not.toContainText("sim_normal");
-    await page.getByRole("button", { name: "查看分析过程" }).click();
+    await page.getByRole("button", { name: /步分析 · 查看过程/ }).click();
     const panel = page.getByRole("complementary", { name: "分析规划" });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("list", { name: "规划步骤" })).toContainText("设备运行健康统计");
@@ -863,11 +872,12 @@ test("Stage C streaming moves narration, updates plans, auto-closes and restores
   await page.getByRole("textbox", { name: "诊断问题" }).fill(plan.goal);
   await page.getByRole("button", { name: "开始诊断" }).click();
   const panel = page.getByRole("complementary", { name: "分析规划" });
-  await expect(panel).toBeVisible();
+  await expect(panel).toHaveCount(0);
   await emit("run_start", { session_id: "session-1" });
   await emit("text_delta", { turn: 1, delta: "我先查询" });
-  await expect(page.locator(".chat-messages")).toContainText("我先查询");
+  await expect(page.locator(".chat-messages")).not.toContainText("我先查询");
   await emit("assistant_tool_calls", { turn: 1, tool_calls: [{ id: "p", name: "update_plan", arguments: "{}" }] });
+  await expect(panel).toBeVisible();
   await expect(page.locator(".chat-messages")).not.toContainText("我先查询");
   await emit("plan_update", { turn: 1, ...plan });
   await expect(panel).toContainText("正在统计所选时段");
@@ -885,7 +895,7 @@ test("Stage C streaming moves narration, updates plans, auto-closes and restores
   await expect(panel).toBeVisible(); // manual open pins this run
   await page.reload();
   await expect(panel).toHaveCount(0);
-  await page.getByRole("button", { name: "查看分析过程" }).click();
+  await page.getByRole("button", { name: /步分析 · 查看过程/ }).click();
   await expect(panel).toContainText("统计已完成");
   await expect(page.locator(".chat-messages")).not.toContainText("我先查询");
   // A fresh run resets the prior manual preference and closes after exactly one second.
@@ -1082,4 +1092,190 @@ test("Stage 2 compact shell, filters and role control fit desktop and mobile", a
   await page.getByRole("option", { name: "管理员", exact: true }).click();
   await expect.poll(() => state.requests.some((r) => r.path === "/admin/users/other" && String(r.body).includes('"role":"admin"'))).toBe(true);
   expect(state.errors).toEqual([]);
+});
+
+
+test("Stage G orders interrupted history, folds retries and completes stale plan steps", async ({ page }) => {
+  const call = (id: string, name = "query_telemetry") => ({ id, name, arguments: "{}" });
+  const rows = [
+    message({ role: "user", content: "旧问题", run_id: "old" }),
+    message({ tool_calls_json: [call("old")], run_id: "old" }),
+    message({ role: "user", content: "新问题", run_id: "new" }),
+    message({ tool_calls_json: [call("a")], run_id: "new" }),
+    message({ role: "tool_result", tool_call_id: "a", is_error: true, error_code: "invalid_arguments", run_id: "new" }),
+    message({ tool_calls_json: [call("b")], run_id: "new" }),
+    message({ role: "tool_result", tool_call_id: "b", run_id: "new" }),
+    message({ tool_calls_json: [call("p", "update_plan")], run_id: "new" }),
+    message({ role: "tool_result", tool_call_id: "p", run_id: "new" }),
+    message({ content: "# 完成新问题", run_id: "new" }),
+  ].map((row, index) => ({ ...row, id: index + 1, seq_no: index + 1 })).reverse();
+  const audit = await fixtures(page, false, { ...session, messages: rows });
+  await page.setViewportSize({ width: 1050, height: 900 });
+  await page.goto("/workspace?session=session-1");
+  const chat = page.locator(".chat-messages");
+  await expect(chat).toContainText("完成新问题");
+  const text = await chat.innerText();
+  expect(text.indexOf("分析已中断")).toBeLessThan(text.indexOf("新问题"));
+  const capsule = page.getByRole("button", { name: "已完成 1 步分析 · 查看过程" });
+  const before = await capsule.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await capsule.hover();
+  await expect.poll(() => capsule.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(before);
+  await capsule.click();
+  const panel = page.getByRole("complementary", { name: "分析规划" });
+  await expect(panel.locator(".plan-step")).toHaveCount(1);
+  await expect(panel.locator(".plan-step")).toHaveClass(/done/);
+  await expect(panel.locator("summary")).toHaveText("工具记录 · 2 次调用");
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("参数校验未通过");
+  await expect(panel).not.toContainText("invalid_arguments");
+  expect(await panel.evaluate((el) => getComputedStyle(el).maxHeight)).toBe("none");
+  expect(await panel.locator(".thinking-body").evaluate((el) => getComputedStyle(el).minHeight)).toBe("0px");
+  await page.screenshot({ path: ".smoke/stage-g-planning.png", fullPage: true });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await expect.poll(() => panel.evaluate((el) => getComputedStyle(el).maxHeight)).toBe("585px");
+  const latest = rows.find((row) => row.tool_call_id === "p")!;
+  latest.details_json = { status: "ok", goal: "完成核验", steps: [{ id: "end", title: "整理结论", status: "in_progress" }] };
+  audit.setSession({ ...session, messages: rows });
+  await page.reload();
+  await page.getByRole("button", { name: "已完成 1 步分析 · 查看过程" }).click();
+  await expect(panel.locator(".plan-step")).toHaveClass(/done/);
+  expect(audit.errors).toEqual([]);
+});
+
+test("Stage G renders tolerant charts and switches ready manual editions", async ({ page }) => {
+  const chart = { type: "line", title: "温度 < 80", subtitle: null, yAxes: [], xAxis: ["10:00", "10:05"],
+    series: [{ name: "机组 A", data: [42, 43], unit: "degC", color: "#123456" }, { name: "机组 B", data: [43, 44], unit: null }],
+    markLines: [{ yAxis: 80, label: "参考值" }] };
+  const zero = { type: "donut", title: "空时段", items: [{ name: "运行", value: 0 }] };
+  const answer = `# 运行报告\n\n> \x60\x60\x60chart title=温度\n> ${JSON.stringify(chart)}\n> \x60\x60\x60\n\n\x60\x60\x60chart\n${JSON.stringify(zero)}\n\x60\x60\x60\n\n[A5E03379753 · p. 1]`.replaceAll("\\x60", "`");
+  const audit = await fixtures(page, false, { ...session, messages: [message({ content: answer })] });
+  await page.route("**/api/v1/manuals?*", (route) => route.fulfill({ json: { items: [manual, { ...manual, id: "manual-2", edition: "2026" },
+    { ...manual, id: "failed", status: "failed" }], page: 1, page_size: 100, total: 3 } }));
+  const selected: string[] = [];
+  await page.route("**/api/v1/manuals/*/file", (route) => {
+    selected.push(route.request().url());
+    return route.fulfill({ contentType: "application/pdf", body: pdfFixture() });
+  });
+  await page.goto("/workspace?session=session-1");
+  await expect(page.getByRole("img", { name: "温度 < 80" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "本时段暂无可绘制" })).toBeVisible();
+  await expect(page.locator(".report-chart-fallback")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /查看过程/ })).toHaveCount(0);
+  await page.screenshot({ path: ".smoke/stage-g-charts.png", fullPage: true });
+  await page.getByRole("button", { name: "[A5E03379753 · p. 1]" }).click();
+  await expect(page.locator('canvas[aria-label^="PDF 第"]')).toBeVisible();
+  await page.getByRole("combobox", { name: "选择手册版次" }).click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  await page.getByRole("option", { name: /2026/ }).click();
+  await expect.poll(() => selected.some((url) => url.includes("manual-2/file"))).toBe(true);
+  await expect(page.locator('canvas[aria-label^="PDF 第"]')).toBeVisible();
+  expect(audit.errors).toEqual([]);
+});
+
+test("Stage G zero-tool EOF keeps server settlement alive and refresh clears temporary state", async ({ page }) => {
+  const audit = await fixtures(page, false, { ...session, messages: [] });
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith("/sessions/session-1/runs")) return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+        (window as unknown as { finish: () => void }).finish = () => {
+          for (const [event, data] of [["run_start", { run_id: "eof", session_id: "session-1" }],
+            ["text_delta", { run_id: "eof", turn: 1, delta: "# 已接收的结论" }]]) {
+            controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          }
+          controller.close();
+        };
+      } }), { headers: { "Content-Type": "text/event-stream" } });
+      return original(input, init);
+    };
+  });
+  await page.goto("/workspace?session=session-1");
+  await page.getByRole("textbox", { name: "诊断问题" }).fill("你好");
+  await page.getByRole("button", { name: "目标设备" }).click();
+  await expect(page.getByRole("button", { name: "由问题自动识别" })).toBeVisible();
+  await page.getByRole("button", { name: "开始诊断" }).click();
+  await expect(page.getByRole("button", { name: "停止生成" })).toBeEnabled();
+  await expect(page.getByRole("complementary", { name: "分析规划" })).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { finish: () => void }).finish());
+  await expect(page.getByRole("alert")).toContainText("连接已断开");
+  await expect(page.getByRole("heading", { name: "已接收的结论" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "由问题自动识别" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /查看过程/ })).toHaveCount(0);
+  expect(audit.requests.some((r) => r.path.endsWith("/abort"))).toBe(false);
+  audit.setSession({ ...session, messages: [message({ content: "服务端最终结算" })] });
+  await page.getByRole("button", { name: "刷新会话结算状态" }).click();
+  await expect(page.locator(".chat-messages")).toContainText("服务端最终结算");
+  await expect(page.getByRole("heading", { name: "已接收的结论" })).toHaveCount(0);
+  expect(audit.errors).toEqual([]);
+});
+
+
+test("Stage G secondary filters debounce and upload clears committed and pending filters once", async ({ page }) => {
+  const audit = await fixtures(page);
+  const requests: URL[] = [];
+  page.on("request", (request) => { if (request.method() === "GET") requests.push(new URL(request.url())); });
+  const listed = (path: string) => requests.filter((url) => url.pathname === `/api/v1/${path}`);
+  await page.goto("/reports");
+  await expect(page.getByRole("textbox", { name: "主故障码" })).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  const before = listed("diagnoses").length;
+  await page.getByRole("textbox", { name: "主故障码" }).fill("F30002");
+  await page.clock.runFor(249);
+  expect(listed("diagnoses")).toHaveLength(before);
+  await page.clock.runFor(1);
+  await expect.poll(() => listed("diagnoses").length).toBe(before + 1);
+  expect(listed("diagnoses").at(-1)!.searchParams.get("primary_code")).toBe("F30002");
+  await page.getByRole("link", { name: "PDF 知识库" }).click();
+  await expect(page.getByRole("textbox", { name: "设备系列筛选" })).toBeVisible();
+  const start = listed("manuals").length;
+  await page.getByRole("textbox", { name: "设备系列筛选" }).fill("G120");
+  await page.clock.runFor(249);
+  expect(listed("manuals")).toHaveLength(start);
+  await page.clock.runFor(1);
+  await expect.poll(() => listed("manuals").length).toBe(start + 1);
+  await page.getByRole("textbox", { name: "搜索手册" }).fill("pending");
+  await page.getByRole("textbox", { name: "设备系列筛选" }).fill("pending");
+  await page.route("**/api/v1/manuals/upload", (route) => route.fulfill({ json: { manual_id: manual.id, manual } }));
+  await page.getByRole("button", { name: "上传 PDF 手册" }).click();
+  await expect(page.getByLabel("设备系列", { exact: true })).toHaveAttribute("placeholder", "SINAMICS G120");
+  await page.getByLabel("选择 PDF 文件").setInputFiles({ name: "fixture.pdf", mimeType: "application/pdf", buffer: pdfFixture() });
+  await page.getByLabel("文档编号", { exact: true }).fill("DOC");
+  await page.getByLabel("版次", { exact: true }).fill("2026");
+  await page.getByLabel("设备系列", { exact: true }).fill("SINAMICS G120");
+  await page.getByLabel("控制单元", { exact: true }).fill("CU240E-2");
+  await page.getByLabel("固件版本", { exact: true }).fill("V4.7 SP10");
+  const priorUpload = listed("manuals").length;
+  await page.getByRole("button", { name: "上传并构建索引" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => listed("manuals").length).toBe(priorUpload + 1);
+  await page.clock.runFor(1000);
+  expect(listed("manuals")).toHaveLength(priorUpload + 1);
+  expect(listed("manuals").at(-1)!.searchParams.get("device_series")).toBeNull();
+  expect(listed("manuals").at(-1)!.searchParams.get("q")).toBeNull();
+  await expect(page.getByRole("textbox", { name: "设备系列筛选" })).toHaveValue("");
+  expect(audit.errors).toEqual([]);
+});
+
+test("Stage G answer copy falls back without Clipboard API and exports registry aliases", async ({ page }) => {
+  const audit = await fixtures(page, false, { ...session, messages: [message({ content: "# sim_normal 运行报告\n\n运行 2 h。[DOC · p1]" })] });
+  await page.route("**/api/v1/telemetry/sources", (route) => route.fulfill({ json: { items: [{ table_name: "sim_normal", display_name: "压缩机组" }] } }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    document.execCommand = () => { (window as unknown as { copiedText: string }).copiedText = (document.activeElement as HTMLTextAreaElement).value; return true; };
+  });
+  await page.goto("/workspace?session=session-1");
+  await expect(page.getByRole("heading", { name: "压缩机组 运行报告" })).toBeVisible();
+  await page.getByRole("button", { name: "复制回答" }).click();
+  await expect(page.getByRole("button", { name: "已复制" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { copiedText: string }).copiedText)).toBe("# 压缩机组 运行报告\n\n运行 2 h。[DOC · p1]");
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 Markdown" }).click();
+  const download = await file;
+  expect(download.suggestedFilename()).toMatch(/^TuAgent-\d{4}-\d{2}-\d{2}-压缩机组 运行报告\.md$/);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(chunk);
+  expect(Buffer.concat(chunks).toString("utf8")).toBe("# 压缩机组 运行报告\n\n运行 2 h。[DOC · p1]");
+  expect(audit.errors).toEqual([]);
 });

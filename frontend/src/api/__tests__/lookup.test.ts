@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveManual, manualsApi } from "../manuals";
+import { resolveManual, resolveManuals, manualsApi } from "../manuals";
 import { sessionTraces, tracesApi } from "../traces";
 import type { Manual, Trace } from "../types";
 afterEach(() => vi.restoreAllMocks());
 describe("cross-page resource resolution", () => {
+  it("collects ready editions across pages and excludes nonready alternatives", async () => {
+    const item = { id: "a", document_number: "DOC", edition: "2025", status: "ready" } as Manual;
+    vi.spyOn(manualsApi, "list")
+      .mockResolvedValueOnce({ items: [item, { ...item, id: "failed", status: "failed" }], page: 1, page_size: 2, total: 3 })
+      .mockResolvedValueOnce({ items: [{ ...item, id: "b", edition: "2026" }], page: 2, page_size: 2, total: 3 });
+    expect((await resolveManuals("DOC", "")).map((manual) => manual.id)).toEqual(["a", "b"]);
+  });
   it("requires exact document number and edition and continues beyond the first page", async () => {
     const matching = {
       id: "right",

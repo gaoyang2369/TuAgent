@@ -21,6 +21,18 @@ it("highlights fault codes without altering code blocks or enabling raw HTML", (
   expect(screen.getByRole("table")).toBeInTheDocument();
 });
 
+it.each(["> ", "  "])("recognizes closed indented/quoted fences with info strings (%s)", (prefix) => {
+  const raw = '{"type":"donut","title":"状态","items":[{"name":"运行","value":1}]}';
+  render(<Markdown isStreaming>{["```chart title=状态", raw, "```"].map((line) => prefix + line).join("\n")}</Markdown>);
+  expect(screen.getByRole("img", { name: "状态" })).toBeInTheDocument();
+});
+it.each(["p", "P", "p.", "P."])("opens case-insensitive dotted page citations (%s)", (marker) => {
+  const onCitation = vi.fn();
+  render(<Markdown onCitation={onCitation}>{`[DOC-01 · ${marker} 12]`}</Markdown>);
+  fireEvent.click(screen.getByRole("button"));
+  expect(onCitation).toHaveBeenCalledWith("DOC-01", "", 12);
+});
+
 it("keeps open chart fences as skeletons even after JSON completes, then renders a figure outside pre", () => {
   const code = '```chart\n{"type":"donut","title":"状态分布","items":[{"name":"运行","value":60,"unit":"min"}]}';
   const { rerender, container } = render(<Markdown isStreaming>{code}</Markdown>);

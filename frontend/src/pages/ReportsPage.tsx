@@ -1,4 +1,4 @@
-import { useSearch } from "../lib/useSearch";
+import { useSearch, useSearchFilter } from "../lib/useSearch";
 import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useCallback, useState } from "react";
@@ -27,9 +27,9 @@ import {
 } from "../components/ui";
 export default function ReportsPage() {
   const { q, setQ, query, page, setPage } = useSearch();
+  const { value: code, setValue: setCode, query: codeQuery } = useSearchFilter(setPage);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [table, setTable] = useState(""),
-    [code, setCode] = useState(""),
     [subject, setSubject] = useState<Subject | "">(""),
     [revision, setRevision] = useState(0),
     [id, setId] = useState(""),
@@ -40,11 +40,11 @@ export default function ReportsPage() {
         return diagnosesApi.list({
           q: query,
           table_name: table,
-          primary_code: code,
+          primary_code: codeQuery,
           subject_type: subject,
           page,
         });
-      }, [query, table, code, subject, page, revision]),
+      }, [query, table, codeQuery, subject, page, revision]),
     ),
     sources = useAsync(useCallback(() => telemetryApi.sources(), [])),
     action = useAction();
@@ -88,7 +88,6 @@ export default function ReportsPage() {
             value={code}
             onChange={(e) => {
               setCode(e.target.value);
-              setPage(1);
             }}
           />
           <Select
@@ -128,8 +127,8 @@ export default function ReportsPage() {
                   </Badge>
                   <small>{dateTime(report.created_at)}</small>
                 </div>
-                <h2>{displayDeviceText(report.title)}</h2>
-                <p>{displayDeviceText(report.summary)}</p>
+                <h2>{displayDeviceText(report.title, sources.data?.items)}</h2>
+                <p>{displayDeviceText(report.summary, sources.data?.items)}</p>
                 <small className="report-source">
                   {deviceDisplayName(report.table_name, sources.data?.items)}
                   {report.primary_code && <code className="code-badge">{report.primary_code}</code>}
@@ -137,7 +136,7 @@ export default function ReportsPage() {
               </button>
               <div className="row-actions">
                 <button
-                  aria-label={`导出 ${displayDeviceText(report.title)}`}
+                  aria-label={`导出 ${displayDeviceText(report.title, sources.data?.items)}`}
                   title="导出 Markdown"
                   disabled={action.busy}
                   onClick={() =>
@@ -147,7 +146,7 @@ export default function ReportsPage() {
                   <Download size={17} />
                 </button>
                 <button
-                  aria-label={`删除 ${displayDeviceText(report.title)}`}
+                  aria-label={`删除 ${displayDeviceText(report.title, sources.data?.items)}`}
                   title="删除报告"
                   disabled={action.busy}
                   onClick={() => {
@@ -200,6 +199,7 @@ export default function ReportsPage() {
                     </Link>
                     <DiagnosisEvidencePanel
                       diagnosis={detail.data}
+                      sources={sources.data?.items}
                       onCitation={(document_number, edition, pdf_page, manual_id) =>
                         setCitation({ document_number, edition, pdf_page, manual_id })
                       }

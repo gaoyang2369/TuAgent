@@ -1,7 +1,7 @@
 import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useState } from "react";
 import { Download, FileText, BookOpenCheck } from "lucide-react";
-import type { DiagnosisDetail } from "../api/types";
+import type { DiagnosisDetail, Source } from "../api/types";
 import { diagnosesApi } from "../api/diagnoses";
 import { Badge, Empty, ErrorNotice, useAction } from "./ui";
 import Markdown from "./Markdown";
@@ -21,8 +21,10 @@ export const subjectLabels = {
 export default function DiagnosisEvidencePanel({
   diagnosis,
   onCitation,
+  sources = [],
 }: {
   diagnosis?: DiagnosisDetail;
+  sources?: Source[];
   onCitation: CitationHandler;
 }) {
   const [raw, setRaw] = useState(false),
@@ -64,22 +66,20 @@ export default function DiagnosisEvidencePanel({
       </div>
       <ErrorNotice error={action.error} />
       {raw ? (
-        <Markdown onCitation={onCitation}>{diagnosis.markdown_report || "暂无 Markdown 报告"}</Markdown>
+        <Markdown onCitation={onCitation} sources={sources}>{diagnosis.markdown_report || "暂无 Markdown 报告"}</Markdown>
       ) : (
         <>
-          <h2>{displayDeviceText(record.title)}</h2>
+          <h2>{displayDeviceText(record.title, sources)}</h2>
           <div className="conclusion">
-            <Markdown onCitation={onCitation}>{record.summary}</Markdown>
+            <Markdown onCitation={onCitation} sources={sources}>{record.summary}</Markdown>
           </div>
           <dl className="metadata-grid">
             <dt>设备源</dt>
-            <dd>{deviceDisplayName(record.table_name)}</dd>
+            <dd>{deviceDisplayName(record.table_name, sources)}</dd>
             <dt>时间窗口</dt>
             <dd>{record.requested_range_beijing}</dd>
             <dt>覆盖情况</dt>
-            <dd>{displayDeviceText(record.coverage_summary)}</dd>
-            <dt>字段版本</dt>
-            <dd>{record.profile_version}</dd>
+            <dd>{displayDeviceText(record.coverage_summary, sources)}</dd>
           </dl>
           <section>
             <h3>
@@ -95,7 +95,7 @@ export default function DiagnosisEvidencePanel({
                   </Badge>
                   <div>
                     <strong>{event.trigger_beijing || "触发时间待核实"}</strong>
-                    <p>{displayDeviceText(event.note)}</p>
+                    <p>{displayDeviceText(event.note, sources)}</p>
                     {event.new_trigger_count !== null && (
                       <small>确认新触发 {event.new_trigger_count} 次</small>
                     )}
@@ -128,7 +128,7 @@ export default function DiagnosisEvidencePanel({
                         {claim.value} {claim.unit}
                         <small>{claim.metric}</small>
                       </td>
-                      <td>{displayDeviceText(claim.note)}</td>
+                      <td>{displayDeviceText(claim.note, sources)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -163,8 +163,8 @@ export default function DiagnosisEvidencePanel({
                     }
                   </Badge>
                 </div>
-                <blockquote lang="en">{displayDeviceText(claim.quote)}</blockquote>
-                <p>{displayDeviceText(claim.assessment)}</p>
+                <blockquote lang="en">{displayDeviceText(claim.quote, sources)}</blockquote>
+                <p>{displayDeviceText(claim.assessment, sources)}</p>
                 <button
                   className="citation-link"
                   onClick={() =>
@@ -189,7 +189,7 @@ export default function DiagnosisEvidencePanel({
             {record.pending_checks.length ? (
               <ul>
                 {record.pending_checks.map((check, i) => (
-                  <li key={i}>{displayDeviceText(check)}</li>
+                  <li key={i}>{displayDeviceText(check, sources)}</li>
                 ))}
               </ul>
             ) : (
@@ -200,7 +200,7 @@ export default function DiagnosisEvidencePanel({
             <h3>结论局限性</h3>
             <ul>
               {record.limitations.map((item, i) => (
-                <li key={i}>{displayDeviceText(item)}</li>
+                <li key={i}>{displayDeviceText(item, sources)}</li>
               ))}
             </ul>
           </section>

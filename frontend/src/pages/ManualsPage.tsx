@@ -1,4 +1,4 @@
-import { useSearch } from "../lib/useSearch";
+import { useSearch, useSearchFilter } from "../lib/useSearch";
 import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
@@ -41,12 +41,12 @@ export function canManageManual(
     : manual.owner_id === user.id;
 }
 export default function ManualsPage() {
-  const { q, setQ, query, page, setPage } = useSearch();
+  const { q, setQ, query, page, setPage, reset } = useSearch();
+  const { value: series, setValue: setSeries, query: seriesQuery, reset: resetSeries } = useSearchFilter(setPage);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const user = useAuth((s) => s.user)!,
     [scope, setScope] = useState(""),
     [status, setStatus] = useState(""),
-    [series, setSeries] = useState(""),
     [revision, setRevision] = useState(0),
     [upload, setUpload] = useState(false),
     [preview, setPreview] = useState<Manual>(),
@@ -58,10 +58,10 @@ export default function ManualsPage() {
           q: query,
           scope,
           status,
-          device_series: series,
+          device_series: seriesQuery,
           page,
         });
-      }, [query, scope, status, series, page, revision]),
+      }, [query, scope, status, seriesQuery, page, revision]),
     ),
     action = useAction();
   const working = list.data?.items.some(
@@ -121,7 +121,6 @@ export default function ManualsPage() {
             value={series}
             onChange={(e) => {
               setSeries(e.target.value);
-              setPage(1);
             }}
           />
           <button onClick={refresh} aria-label="刷新手册">
@@ -290,11 +289,10 @@ export default function ManualsPage() {
           onClose={() => setUpload(false)}
           onSuccess={() => {
             setUpload(false);
-            setPage(1);
-            setQ("");
+            reset();
             setScope("");
             setStatus("");
-            setSeries("");
+            resetSeries();
             refresh();
           }}
         />
@@ -432,7 +430,7 @@ function UploadModal({
           </label>
           <label>
             设备系列
-            <input name="device_series" required placeholder="G120_SIM" />
+            <input name="device_series" required placeholder="SINAMICS G120" />
           </label>
           <label>
             控制单元

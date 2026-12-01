@@ -41,9 +41,9 @@ import {
 } from "../components/ui";
 import Markdown from "../components/Markdown";
 import AnswerActions from "../components/AnswerActions";
-import type { ToolState } from "../components/ToolCallTimeline";
+import type { ToolState } from "../lib/toolState";
 import ThinkingPlanPanel from "../components/ThinkingPlanPanel";
-import { conversationView, readPlan, runProcess, type RunProcess } from "../lib/conversationView";
+import { conversationView, readPlan, runProcess, processLabel, visibleAnswer, type RunProcess } from "../lib/conversationView";
 import { displayDeviceText } from "../lib/devices";
 import SessionContext from "../components/SessionContext";
 import { ActionMenu, ResizablePane } from "../components/primitives";
@@ -60,9 +60,10 @@ export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
     selected = params.get("session") || "";
   const [sidebarOpen, setSidebarOpen] = useState(() => !selected || window.innerWidth >= 1440);
-  const { q, setQ, query, page, setPage } = useSearch();
+  const { q, setQ, query, page, setPage, reset } = useSearch();
   const { state: navigationState } = useLocation();
   const refreshSessions = (navigationState as { refreshSessions?: string } | null)?.refreshSessions;
+  useEffect(() => { if (refreshSessions) reset(); }, [refreshSessions, reset]);
   const [revision, setRevision] = useState(0),
     [running, setRunning] = useState(false);
   const list = useAsync(
@@ -83,6 +84,7 @@ export default function WorkspacePage() {
   function createSession() {
     void action.run(async () => {
       const item = await sessionsApi.create();
+      reset();
       select(item.id);
       setRevision((v) => v + 1);
     });
@@ -246,7 +248,7 @@ function ActiveConversation({
     [running, setRunning] = useState(false),
     [activeRun, setActiveRun] = useState<string>(),
     [canContinue, setCanContinue] = useState(
-      ["user", "tool_result"].includes(initial.messages.at(-1)?.role || ""),
+      !!conversationView(initial.messages).timeline.at(-1)?.interrupted,
     );
   const [livePrompt, setLivePrompt] = useState(""),
     [turns, setTurns] = useState<Record<number, string>>({}),
@@ -261,7 +263,7 @@ function ActiveConversation({
     [selectedProcess, setSelectedProcess] = useState<string | null>(null),
     [citation, setCitation] = useState<CitationTarget | null>(null),
     [renaming, setRenaming] = useState(false),
-    [title, setTitle] = useState(displayDeviceText(initial.title));
+    [title, setTitle] = useState(displayDeviceText(initial.title, sources));
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(true),
     scrolling = useRef<HTMLDivElement>(null),
@@ -327,11 +329,11 @@ function ActiveConversation({
     const abort = control.controller;
     controller.current = abort;
     const scroller = scrolling.current;
-    followBottom.current = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    followBottom.current = text !== null || !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     clearCloseTimer();
     manualPanel.current = false;
     setSelectedProcess(null);
-    setInspectorVisible(true);
+    setInspectorVisible(false);
     setLive(true);
     setLiveGoal(text || "继续分析设备问题");
     setRunStatus("running");
@@ -362,7 +364,6 @@ function ActiveConversation({
               setActiveRun(data.run_id);
               break;
             case "turn_start":
-              autoOpen();
               break;
             case "plan_update": {
               const next = readPlan(event.data);
@@ -393,6 +394,7 @@ function ActiveConversation({
               break;
             }
             case "tool_start": {
+              autoOpen();
               const d = event.data;
               setTools((t) =>
                 t.map((call) =>
@@ -439,6 +441,7 @@ function ActiveConversation({
         },
         abort.signal,
       );
+      if (abort.signal.aborted) throw new DOMException("Aborted", "AbortError");
       if (!ended)
         throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
       if (text !== null) setPrompt("");
@@ -455,7 +458,8 @@ function ActiveConversation({
         setRunStatus("interrupted");
       }
     } finally {
-      if (!ended) control.cancel();
+      // EOF does not authorize cancelling a server run that may still be settling.
+      if (!abort.signal.aborted) activeControl.current = null;
       controller.current = null;
       if (mounted.current) {
         setRunning(false);
@@ -476,7 +480,7 @@ function ActiveConversation({
   const rightVisible = inspectorVisible;
   const display = (text: string) => displayDeviceText(text, sources);
   const finalTurn = Object.keys(turns).map(Number).filter((turn) => !toolTurns.includes(turn)).sort((a, b) => b - a)[0];
-  const liveAnswer = live && runStatus !== "interrupted" ? turns[finalTurn] : "";
+  const liveAnswer = live ? visibleAnswer(turns[finalTurn] || "", !running || runStatus !== "running") : "";
   const onCitation = (document_number: string, edition: string, pdf_page: number, manual_id?: string) => {
     setCitation({ document_number, edition, pdf_page, manual_id });
   };
@@ -487,7 +491,7 @@ function ActiveConversation({
   return (
     <div className={`conversation-area ${rightVisible ? "inspector-open" : ""}`}>
       <ResizablePane storageKey="tuagent-inspector-width" defaultRightWidth={420} minRightWidth={340} maxRightWidth={640}
-        rightVisible={rightVisible} right={rightVisible && <ThinkingPlanPanel process={process} sources={sources}
+        rightVisible={rightVisible} right={<ThinkingPlanPanel process={process} sources={sources}
           onClose={() => manualVisibility(false)} />} >
       <div className="chat-column">
         <div className="chat-header">
@@ -500,6 +504,7 @@ function ActiveConversation({
             className="rename-form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (!title.trim()) return;
               void action.run(async () => {
                 const changed = await sessionsApi.update(session.id, {
                   title: title.trim(),
@@ -511,6 +516,7 @@ function ActiveConversation({
             }}
           >
             <input
+              autoFocus
               aria-label="会话标题"
               maxLength={160}
               required
@@ -518,7 +524,7 @@ function ActiveConversation({
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setRenaming(false); } }}
             />
-            <button disabled={action.busy} className="primary">
+            <button disabled={action.busy || !title.trim()} className="primary">
               保存
             </button>
             <button type="button" disabled={action.busy} onClick={() => setRenaming(false)}>取消</button>
@@ -536,7 +542,7 @@ function ActiveConversation({
                     clearCloseTimer(); setLive(false); setActiveRun(undefined); setPlan(undefined);
                     setSelectedProcess(null); setInspectorVisible(false); manualPanel.current = false;
                     setToolTurns([]); setRunError(undefined); setDurationMs(undefined); setCitation(null);
-                    setPrompt(""); setLiveGoal(""); activeControl.current = null;
+                    setPrompt(""); setLiveGoal(""); setRunStatus("running"); activeControl.current = null;
                     onChanged();
                   } });
               } },
@@ -549,7 +555,7 @@ function ActiveConversation({
             <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
               aria-expanded={rightVisible} onClick={() => manualVisibility(!rightVisible)}>
               {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
-              {!rightVisible && (running || view.processes.length > 0) && <span className="inspector-dot" aria-hidden="true" />}
+              {!rightVisible && (liveProcess.steps.length > 0 || view.processes.some((item) => item.steps.length > 0)) && <span className="inspector-dot" aria-hidden="true" />}
             </button>
           </div>
         </div>
@@ -578,22 +584,24 @@ function ActiveConversation({
               </div>
             </div>
           )}
-          {view.messages.map(({ message, processId }) => (
-            <article className={`message ${message.role}`} key={message.id}>
-              {processId && <button className="process-link" onClick={() => openProcess(processId)}>查看分析过程</button>}
-              <Markdown onCitation={onCitation}>{message.content}</Markdown>
-              {message.role === "assistant" && <AnswerActions content={message.content} />}
-            </article>
-          ))}
-          {view.processes.filter((item) => item.status === "interrupted").map((item) =>
-            <div className="interrupted-run" key={item.runId}>分析已中断，尚无最终回答。
-              <button className="process-link" onClick={() => openProcess(item.runId)}>查看分析过程</button>
-            </div>)}
-          {livePrompt && <article className="message user"><Markdown>{display(livePrompt)}</Markdown></article>}
+          {view.timeline.map(({ message, processId, interrupted }) => {
+            if (interrupted) return <div className="interrupted-run" key={`interrupted:${interrupted.runId}`}>
+              分析已中断，尚无最终回答。
+              {!!interrupted.steps.length && <button className="process-link" onClick={() => openProcess(interrupted.runId)}>{processLabel(interrupted)}</button>}
+            </div>;
+            if (!message) return null;
+            const historyProcess = view.processes.find((item) => item.runId === processId);
+            return <article className={`message ${message.role}`} key={message.id}>
+              {!!historyProcess?.steps.length && <button className="process-link" onClick={() => openProcess(processId!)}>{processLabel(historyProcess)}</button>}
+              <Markdown onCitation={onCitation} sources={sources}>{message.content}</Markdown>
+              {message.role === "assistant" && <AnswerActions content={message.content} sources={sources} />}
+            </article>;
+          })}
+          {livePrompt && <article className="message user"><Markdown sources={sources}>{livePrompt}</Markdown></article>}
           {liveAnswer && <article className="message assistant">
-            <button className="process-link" onClick={() => openProcess(activeRun || "live")}>查看分析过程</button>
-            <Markdown onCitation={onCitation} isStreaming={running}>{liveAnswer}</Markdown>
-            {!running && runStatus === "completed" && <AnswerActions content={liveAnswer} />}
+            {!!liveProcess.steps.length && <button className="process-link" onClick={() => openProcess(activeRun || "live")}>{processLabel(liveProcess)}</button>}
+            <Markdown onCitation={onCitation} isStreaming={running} sources={sources}>{liveAnswer}</Markdown>
+            {!running && <AnswerActions content={liveAnswer} sources={sources} />}
           </article>}
           {running && !liveAnswer && <Loading text={display(plan?.steps.find((step) => step.status === "in_progress")?.title || "正在分析设备问题…")} />}
           <ErrorNotice error={runError} />
@@ -606,11 +614,11 @@ function ActiveConversation({
                   setLivePrompt("");
                   setTurns({});
                   setTools([]); setLive(false); setActiveRun(undefined);
-                  setCanContinue(
-                    ["user", "tool_result"].includes(
-                      updated.messages.at(-1)?.role || "",
-                    ),
-                  );
+                  clearCloseTimer(); setPlan(undefined); setToolTurns([]); setDurationMs(undefined);
+                  setRunStatus("running"); setLiveGoal(""); setSelectedProcess(null);
+                  setInspectorVisible(false); manualPanel.current = false; setCitation(null);
+                  activeControl.current = null;
+                  setCanContinue(!!conversationView(updated.messages).timeline.at(-1)?.interrupted);
                   setRunError(undefined);
                   onChanged();
                 })
@@ -621,7 +629,6 @@ function ActiveConversation({
           )}
           {canContinue && !running && (
             <div>
-            {session.messages.at(-1)?.role === "user" && <p className="interrupted-run">分析已中断，尚无最终回答。</p>}
             <button className="continue-button" onClick={() => void run(null)}>
               继续生成
             </button>

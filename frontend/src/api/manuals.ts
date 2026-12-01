@@ -23,7 +23,7 @@ export const manualsApi = {
     ),
   delete: (id: string) => api<void>(`/manuals/${id}`, json("DELETE")),
 };
-export async function resolveManual(document_number: string, edition: string) {
+export async function resolveManuals(document_number: string, edition: string) {
   let page = 1;
   const matches: Manual[] = [];
   while (true) {
@@ -36,11 +36,15 @@ export async function resolveManual(document_number: string, edition: string) {
       (item) =>
         item.document_number === document_number && (!edition || item.edition === edition),
     ));
-    if (edition && matches.length) return matches[0];
     if (page * result.page_size >= result.total) {
-      if (matches.length > 1 && !edition) throw new Error("此文档有多个可见版次，请在知识库确认引用版次后预览。");
-      return matches[0] ?? null;
+      const ready = matches.filter((item) => item.status === "ready");
+      return ready.length ? ready : matches;
     }
     page++;
   }
+}
+export async function resolveManual(document_number: string, edition: string) {
+  const matches = await resolveManuals(document_number, edition);
+  if (matches.length > 1 && !edition) throw new Error("此文档有多个可见版次，请选择引用版次后预览。");
+  return matches[0] ?? null;
 }

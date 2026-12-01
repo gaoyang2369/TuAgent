@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Database, ChevronDown } from "lucide-react";
 import type { Session, SessionChanges, Source } from "../api/types";
 import { deviceDisplayName } from "../lib/devices";
@@ -8,6 +8,7 @@ export default function SessionContext({ session, sources, disabled, onChange }:
   session: Session; sources: Source[]; disabled: boolean; onChange: (data: SessionChanges) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   const select = (source: string | null) => { onChange({ default_source: source }); setOpen(false); };
   return <div className="context-pill-bar" aria-label="诊断上下文">
     <Popover open={!disabled && open} onOpenChange={setOpen} className="context-popover"

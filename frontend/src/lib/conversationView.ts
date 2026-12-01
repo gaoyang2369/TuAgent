@@ -1,5 +1,5 @@
 import type { AnalysisPlan, Message, PlanStep } from "../api/types";
-import type { ToolState } from "../components/ToolCallTimeline";
+import type { ToolState } from "./toolState";
 import { toolDisplayName } from "./liveEvidence";
 
 export interface RunProcess extends AnalysisPlan {
@@ -12,6 +12,24 @@ export interface RunProcess extends AnalysisPlan {
 export interface ConversationView {
   messages: { message: Message; processId?: string }[];
   processes: RunProcess[];
+  timeline: { message?: Message; processId?: string; interrupted?: RunProcess }[];
+}
+
+export function toolErrorText(code?: string | null): string {
+  return ({ invalid_arguments: "参数校验未通过", tool_reported_error: "数据核验未通过",
+    timeout: "查询超时", tool_timeout: "查询超时", cancelled: "已停止执行" } as Record<string, string>)[code?.toLowerCase() ?? ""]
+    ?? "执行未完成，请重试";
+}
+
+export function processLabel(process: RunProcess): string {
+  const done = process.steps.filter((step) => step.status === "done" || step.status === "skipped").length;
+  return `${process.status === "completed" ? `已完成 ${done}` : `共 ${process.steps.length}`} 步分析 · 查看过程`;
+}
+
+/** Hold short tool narration while letting substantive answers stream. */
+export function visibleAnswer(text: string, settled: boolean): string {
+  return settled || text.length >= 160 || /^(?:#{1,6}\s|最终结论[：:]|结论[：:])/.test(text.trimStart()) ||
+    (text.length >= 24 && !/^(?:我(?:先|将|会)|先|接下来|正在|让我|需要先)/.test(text.trimStart())) ? text : "";
 }
 
 export function readPlan(value: unknown): AnalysisPlan | undefined {
@@ -47,23 +65,39 @@ export function runProcess(runId: string, goal: string, tools: ToolState[], note
   const states: Record<ToolState["state"], PlanStep["status"]> = {
     pending: "pending", running: "in_progress", success: "done", error: "failed",
   };
-  return { runId, goal: plan?.goal ?? goal, steps: plan?.steps ?? tools.map((tool, index) => ({
+  const visibleTools = tools.filter((tool) => tool.name !== "update_plan");
+  const fallback: { tool: ToolState; index: number }[] = [];
+  visibleTools.forEach((tool, index) => {
+    const failed = tool.state === "success" ? fallback.findIndex((item) => item.tool.name === tool.name && item.tool.state === "error") : -1;
+    if (failed >= 0) {
+      fallback[failed] = { tool, index };
+      for (let i = fallback.length - 1; i > failed; i--) {
+        if (fallback[i].tool.name === tool.name && fallback[i].tool.state === "error") fallback.splice(i, 1);
+      }
+    } else fallback.push({ tool, index });
+  });
+  const steps = (plan?.steps ?? fallback.map(({ tool, index }) => ({
     id: `${tool.turn}:${tool.id}:${index}`, title: toolDisplayName(tool.name), status: states[tool.state],
-    detail: tool.error_code ? `执行失败（${tool.error_code}）` : undefined,
-  })), tools, notes, status, durationMs };
+    detail: tool.error_code ? toolErrorText(tool.error_code) : undefined,
+  }))).map((step) => ({ ...step, status: status === "completed" && step.status === "in_progress" ? "done" as const : step.status }));
+  return { runId, goal: plan?.goal ?? goal, steps, tools: visibleTools, notes, status, durationMs };
 }
 
 /** Sequential pairing also handles reused call IDs in later turns and legacy null run IDs. */
 export function conversationView(messages: Message[]): ConversationView {
-  const view: ConversationView = { messages: [], processes: [] };
+  const view: ConversationView = { messages: [], processes: [], timeline: [] };
+  const ordered = [...messages].sort((a, b) => a.seq_no - b.seq_no || a.id - b.id).filter((m) => m.role !== "system");
+  const markers: { anchor: Message; interrupted: RunProcess }[] = [];
   const groups = new Map<string, { messages: Message[]; goal: string }>();
   let goal = "分析设备问题", legacyId = "legacy:0";
-  for (const message of messages) {
-    if (message.role === "system") continue;
+  for (const [index, message] of ordered.entries()) {
     if (message.role === "user") {
       goal = message.content;
       legacyId = `legacy:${message.id}`;
       view.messages.push({ message });
+      if (!ordered[index + 1] || ordered[index + 1].role === "user") {
+        markers.push({ anchor: message, interrupted: runProcess(message.run_id ?? legacyId, goal, [], [], "interrupted") });
+      }
       continue;
     }
     const id = message.run_id ?? legacyId;
@@ -90,10 +124,16 @@ export function conversationView(messages: Message[]): ConversationView {
         if (tool.name === "update_plan") plan = receiptPlan(message) ?? plan;
       }
     }
-    view.processes.push(runProcess(id, group.goal, tools, notes, final ? "completed" : "interrupted", plan));
+    const process = runProcess(id, group.goal, tools, notes, final ? "completed" : "interrupted", plan);
+    view.processes.push(process);
     if (final) view.messages.push({ message: final, processId: id });
+    else markers.push({ anchor: group.messages.at(-1)!, interrupted: process });
   }
   // Preserve original order; seq_no is authoritative even if IDs are non-contiguous.
-  view.messages.sort((a, b) => a.message.seq_no - b.message.seq_no || messages.indexOf(a.message) - messages.indexOf(b.message));
+  view.messages.sort((a, b) => a.message.seq_no - b.message.seq_no || a.message.id - b.message.id);
+  view.timeline = [...view.messages.map((entry) => ({ anchor: entry.message, entry })),
+    ...markers.map(({ anchor, interrupted }) => ({ anchor, entry: { interrupted } }))]
+    .sort((a, b) => a.anchor.seq_no - b.anchor.seq_no || a.anchor.id - b.anchor.id)
+    .map(({ entry }) => entry);
   return view;
 }
