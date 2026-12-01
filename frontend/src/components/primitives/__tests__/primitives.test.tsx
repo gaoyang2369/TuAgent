@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ActionMenu, EvidenceReference, Popover, ProseTable, ResizablePane, Select } from "..";
+import { ActionMenu, CommandPalette, EvidenceReference, Popover, ProseTable, ResizablePane, Select } from "..";
 
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 const options = [
@@ -14,6 +14,60 @@ function Selector() {
   return <Select aria-label="设备源" options={options} value={value} onChange={setValue} placeholder="选择设备" />;
 }
 describe("UI v2 primitives", () => {
+  it("ignores stale StrictMode close events but synchronizes an external dialog.close()", async () => {
+    const prototype = HTMLDialogElement.prototype;
+    const originals = Object.getOwnPropertyDescriptors(prototype);
+    const change = vi.fn();
+    // jsdom lacks dialog methods. Native close queues its event after clearing open.
+    const showModal = vi.fn(function (this: HTMLDialogElement) { this.open = true; });
+    const close = vi.fn(function (this: HTMLDialogElement) {
+      if (!this.open) return;
+      this.open = false;
+      setTimeout(() => this.dispatchEvent(new Event("close")), 0);
+    });
+    Object.defineProperties(prototype, {
+      showModal: { configurable: true, value: showModal },
+      close: { configurable: true, value: close },
+    });
+    function Palette() {
+      const [open, setOpen] = useState(false);
+      return <CommandPalette open={open} onOpenChange={(next) => { change(next); setOpen(next); }}
+        items={[{ id: "workspace", label: "诊断工作台", onSelect: vi.fn() }]} />;
+    }
+    vi.useFakeTimers();
+    const view = render(<StrictMode><Palette /></StrictMode>);
+    try {
+      fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+      const dialog = screen.getByRole("dialog", { name: "快捷命令" }) as HTMLDialogElement;
+      expect(showModal).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledOnce();
+      await act(async () => { await vi.runAllTimersAsync(); });
+      expect(dialog).toBeInTheDocument();
+      expect(dialog.open).toBe(true);
+      expect(change).not.toHaveBeenCalledWith(false);
+      const input = screen.getByRole("combobox", { name: "搜索命令或会话" });
+      expect(input).toBeEnabled();
+      expect(input).toHaveFocus();
+      fireEvent.change(input, { target: { value: "工作台" } });
+      expect(input).toHaveValue("工作台");
+      expect(screen.getByRole("option", { name: "诊断工作台" })).toBeInTheDocument();
+
+      dialog.close();
+      await act(async () => { await vi.runAllTimersAsync(); });
+      expect(change.mock.calls.filter(([open]) => open === false)).toEqual([[false]]);
+      expect(dialog.open).toBe(false);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(close).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      for (const name of ["showModal", "close"]) {
+        if (originals[name]) Object.defineProperty(prototype, name, originals[name]);
+        else Reflect.deleteProperty(prototype, name);
+      }
+    }
+  });
   it("mounts Popover inside its anchor dialog and Escape only dismisses the popover", () => {
     render(<dialog open aria-label="上传手册"><Popover trigger={(props) => <button {...props}>范围</button>}>
       <span>浮层内容</span></Popover></dialog>);

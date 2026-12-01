@@ -49,11 +49,11 @@ function PaletteDialog({ items, onOpenChange, loading, error }: CommandPalettePr
     const element = dialog.current!;
     const previous = document.activeElement;
     mounted.current = true;
-    element.showModal();
+    if (!element.open) element.showModal();
     input.current?.focus();
     return () => {
       mounted.current = false;
-      element.close();
+      if (element.open) element.close();
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
@@ -77,7 +77,7 @@ function PaletteDialog({ items, onOpenChange, loading, error }: CommandPalettePr
   }
   return <dialog ref={dialog} className="command-palette" aria-label="快捷命令" aria-modal="true"
     onCancel={(event) => { event.preventDefault(); onOpenChange(false); }}
-    onClose={() => onOpenChange(false)}
+    onClose={(event) => { if (!event.currentTarget.open) onOpenChange(false); }}
     onClick={(event) => {
       if (event.target !== event.currentTarget) return;
       const rect = event.currentTarget.getBoundingClientRect();

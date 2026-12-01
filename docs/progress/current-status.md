@@ -21,6 +21,7 @@
 
 ## 2. 最近完成项
 
+- Stage 4 实机问题修复：CommandPalette 的打开/清理增加幂等守卫，原生 close 事件仅在 dialog 实际关闭时同步外部状态，避免 StrictMode 重放 effect 后被过期事件自动关闭。仅修改一个组件并新增一项回归测试，覆盖异步过期事件、输入可用及外部 dialog.close()；五项验证全部通过，现为 **94 项 Vitest、11 项 E2E**（排除 real FastAPI）。详见 [Stage 4 验收补记](../evidence/frontend-redesign-stage-4.md#strictmode-实机问题修复补记2026-12-01)。
 - UI v2 Stage 4：零/未知故障与告警采用中性徽章；北京时间区间合并日期、保留原串 title；数组参数显示前两项及总数。波形时间窗按归档 > 会话 > 工具推断回退，包括显式设备源配「不限时间」的场景；采样胶囊与首图间距增大。
 - 新增原生 dialog 命令面板与导航轨入口：Ctrl+K / ⌘K、即时多关键词过滤、上下键/Enter 执行、Esc/遮罩关闭与焦点恢复；支持按角色导航、新建会话和打开时拉取第一页最近会话，加载/执行失败可见，执行中防重复触发。
 - Stage 4 验证：typecheck / lint / test / build / E2E 全部通过，**93 项 Vitest（原有 76 + 新增 17）、11 项 E2E（原有 10 + 新增 1，排除 real FastAPI）**；仅按新需求更新旧「不限时间不借用推断窗口」断言。记录及桌面/移动截图见 [Stage 4 验收](../evidence/frontend-redesign-stage-4.md)。后端、SDK、API 契约与 npm 依赖均未改动。
