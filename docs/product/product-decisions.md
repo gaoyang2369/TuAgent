@@ -58,3 +58,19 @@
   3. **空间与交互瘦身**：全局导航收窄为 `56px` 图标轨、移除常驻 `103px` 顶栏、将会话上下文表单浓缩为输入框上方单行 3 枚微胶囊、对话顶栏 5 个图标按钮合并为 `···` 溢出菜单 + 右侧面板开关。
   4. **纯前端实时证据投影（不改后端契约）**：前端新增 `extractLiveEvidence` 纯函数解析层，实时消费 SSE 工具流与历史 `tool_result`（含 `details_json`），在对话进行中与普通问答后立即在右侧展示工具进度、设备健康快照卡（`summarize_device_health`）、事件检索卡（`find_code_events`）与手册命中卡，并自动向「波形」Tab 推断设备源与时间窗；当存在正式归档 `DiagnosisRecord` 时无缝置顶。
 - **详细方案与实施计划**：见 [frontend-redesign-spec.md](../architecture/frontend-redesign-spec.md) 与 [frontend-redesign-plan.md](../plans/frontend-redesign-plan.md)。
+
+## ADR-008：v3 产品化升级 — 思考过程分流、规划面板自动显隐、运行报告模板化与交互图表、输入区瘦身及设备抽象
+- **背景**：UI v2（Stage 1～4）仅做纯前端视觉精修，实机全流程诊断测试暴露出 7 项产品级体验痛点与 8 项跨层性能/交互隐患：
+  1. Agent 调用工具前的过渡旁白、校验重试自语及折叠工具步骤堆叠在主对话流中，破坏最终回答的可读性。
+  2. 右侧面板常驻冗长的归档证据字段与低价值的「实时遥测」Tab（切 Tab 并发扫表约 40 万行导致严重卡顿）。
+  3. 运行状态报告（`operational-report`）偏向数据核验罗列、缺少业务解读与可视化趋势图表。
+  4. 设备选择器与全站 UI 直接暴露底层模拟表名（`sim_f30002_overvoltage`）及预设故障标签（“直流母线过压”），向用户剧透故障结论。
+  5. 输入区「时间窗口」与「手册检索范围」选择器增加日常操作负担，权限与默认时间策略应交由后端与 Agent 决策。
+  6. 全栈还存在 `summarize_device_health` 重复 5 次扫表、`submit_diagnosis_record` 漏索引 `mean` 引发重试、`LiveAnalysisPanel` 后台全量分页拉取 Trace、停止按钮假死与流式自动滚动劫持等问题。
+- **决策**：
+  1. **思考过程与最终回答严格分流**：Core SDK 引入 `update_plan` 规划工具并强化 Prompt 输出纪律（工具轮次不输出闲聊旁白或重试自语）；主对话流仅呈现最终回答，右侧面板重构为单一职责的「思考与规划面板」——开始分析时自动展开，回答完成后延迟 ~1s 自动收起（支持按需点击回看）；下线右侧「实时遥测」Tab 与常驻归档证据大卡（正式归档保留在 `/reports`，手册原文引用改为点击按需弹出 PDF 预览）。
+  2. **运行状态报告 6 章节标准模板 + 真实数据驱动的 ECharts 交互图表**：重写 `operational-report/SKILL.md` 为“综合健康结论 / 运行状态与可用率 / 故障与报警态势 / 关键运行参数评估 / 运维排查与整改建议 / 数据说明与核验附注”六大章节；在 `summarize_device_health` 单次扫表中顺带产出轻量 `trend_buckets` 与 `event_buckets`，通过受控 Markdown ```` ```chart ```` 声明式块（`donut` / `bar` / `line`）在正文与报告库中渲染可悬停看数的 ECharts 交互图，杜绝模型编造数据点。
+  3. **设备台账抽象**：保持 `src/tuagent/telemetry/contracts.py` 的 `TableName` 兼容核心测试，新增设备映射层将 4 张模拟表封装为 `1# 变频电机` ～ `4# 变频电机`（`DEV-01` ～ `DEV-04` · `SINAMICS G120`），全站前端、API 展示名及 Agent 回答一律使用设备名称，严禁透出 `sim_*` 与故障剧透文案。
+  4. **输入区瘦身与智能默认策略**：输入区移除时间窗与手册范围胶囊，仅保留「目标设备」选择；后端新建会话默认 `default_window_mode="none"`、`manual_scope="all"`（手册权限由后台 RBAC 统一控制）；Agent Prompt 注入当前北京时间，固化默认窗策略（日常查询默认最近 1 小时、运行报告默认最近 24 小时），设备或时段存在歧义时主动向用户简短澄清。
+  5. **全栈性能与交互缺陷同步收口**：`health.py` 三扫合一、`record.py` 补全 `mean` 与放宽无害格式校验、Web Agent 加 `max_run_seconds` 超时保护、`/api/v1/traces` 支持服务端 `session_id` 过滤、前端修复停止按钮/吸底滚动/搜索防抖/重命名取消/自研确认弹窗/`ErrorBoundary` 等问题。
+- **详细规范与实施计划**：见 [product-v3-upgrade-spec.md](../architecture/product-v3-upgrade-spec.md) 与 [product-v3-upgrade-plan.md](../plans/product-v3-upgrade-plan.md)。

@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端 UI v2 的 Stage 1～4 全部收官**：基础原语与证据解析、极简登录/导航/二级页、工作台与实时检查器、细节抛光及 Ctrl+K / ⌘K 快捷命令面板均已交付。
+> **当前阶段**：Phase 0～5 与 UI v2（Stage 1～4）已完成；**v3 产品体验与核心流程重构（ADR-008）技术规范与 5 阶段实施计划已冻结**，下一步进入 **v3 Stage A**（核心 SDK 规划工具、健康汇总单次扫表与趋势桶、校验修复及运行报告 Skill 重构）。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -18,8 +18,11 @@
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
 | UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1～4 全部收官 | OKLCH Token、自研原语、实时证据解析、登录/导航/二级页、实时检查器与快捷命令；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1](../evidence/frontend-redesign-stage-1.md)、[Stage 2](../evidence/frontend-redesign-stage-2.md)、[Stage 3](../evidence/frontend-redesign-stage-3.md)、[Stage 4](../evidence/frontend-redesign-stage-4.md) |
+| v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ⏳ 规划已冻结（待 Stage A） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | 待各阶段验收留档 |
 
 ## 2. 最近完成项
+
+- **v3 产品体验与核心流程重构规划冻结**：基于实机 7 项产品批注与全栈源码深挖，完成 [ADR-008](../product/product-decisions.md) 决策记录、[v3 技术规范](../architecture/product-v3-upgrade-spec.md) 与 [v3 实施计划](../plans/product-v3-upgrade-plan.md)（Stage A～E），涵盖思考过程与最终回答分流、右侧自动显隐规划面板、下线实时遥测/时间窗/手册范围胶囊、4 台设备抽象命名、6 章节运行报告模板 + ECharts 交互图表及 8 项性能与交互修复。
 
 - Stage 4 实机问题修复：CommandPalette 的打开/清理增加幂等守卫，原生 close 事件仅在 dialog 实际关闭时同步外部状态，避免 StrictMode 重放 effect 后被过期事件自动关闭。仅修改一个组件并新增一项回归测试，覆盖异步过期事件、输入可用及外部 dialog.close()；五项验证全部通过，现为 **94 项 Vitest、11 项 E2E**（排除 real FastAPI）。详见 [Stage 4 验收补记](../evidence/frontend-redesign-stage-4.md#strictmode-实机问题修复补记2026-12-01)。
 - UI v2 Stage 4：零/未知故障与告警采用中性徽章；北京时间区间合并日期、保留原串 title；数组参数显示前两项及总数。波形时间窗按归档 > 会话 > 工具推断回退，包括显式设备源配「不限时间」的场景；采样胶囊与首图间距增大。
