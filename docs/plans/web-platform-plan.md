@@ -131,3 +131,5 @@
 ## v3 后续专项
 
 - [x] Stage C（2026-12-01）：工作台最终回答/过程分流、自动显隐规划面板、单设备胶囊及按需引用预览；四项前端检查通过，118 项 Vitest、11 项模拟 E2E 通过。阶段依赖与剩余工作以 [v3 实施计划](product-v3-upgrade-plan.md) 为准，详见 [Stage C 验收](../evidence/product-v3-stage-c-verification.md)。
+
+- [x] Stage D（2026-12-01）：受控 Markdown 图表（环图/柱图/单双轴趋势）、流式骨架与图表实例保留、最终回答复制/导出；四项前端检查通过，154 项 Vitest、12 项模拟 E2E 通过。详见 [v3 实施计划](product-v3-upgrade-plan.md) 与 [Stage D 验收](../evidence/product-v3-stage-d-verification.md)。

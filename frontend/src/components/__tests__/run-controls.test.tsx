@@ -61,6 +61,20 @@ async function send() {
   fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
 }
 describe("run controls", () => {
+  it("offers copy/export only for final assistant answers, not user messages or tool narration", async () => {
+    vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [
+      message({ id: 1, role: "user", content: "生成报告" }),
+      message({ id: 2, content: "内部查询过程", tool_calls_json: [{ id: "h", name: "summarize_device_health", arguments: "{}" }] }),
+      message({ id: 3, role: "tool_result", tool_call_id: "h", content: "{}" }),
+      message({ id: 4, content: "# 最终报告\n\n数据已核对。" }),
+    ] });
+    render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
+    const copy = await screen.findByRole("button", { name: "复制回答" });
+    expect(copy.closest("article")).toHaveClass("assistant");
+    expect(screen.getAllByRole("button", { name: "导出 Markdown" })).toHaveLength(1);
+    expect(document.querySelector(".message.user .answer-actions")).toBeNull();
+    expect(document.querySelector(".chat-messages")).not.toHaveTextContent("内部查询过程");
+  });
   it("starts closed and respects manual collapse through tools, plans and archive events", async () => {
     let emit!: (event: RunEvent) => void;
     let settle!: () => void;

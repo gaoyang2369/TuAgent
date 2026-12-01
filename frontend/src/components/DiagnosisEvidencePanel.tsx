@@ -64,9 +64,7 @@ export default function DiagnosisEvidencePanel({
       </div>
       <ErrorNotice error={action.error} />
       {raw ? (
-        <pre className="raw-report">
-          {displayDeviceText(diagnosis.markdown_report || "暂无 Markdown 报告")}
-        </pre>
+        <Markdown onCitation={onCitation}>{diagnosis.markdown_report || "暂无 Markdown 报告"}</Markdown>
       ) : (
         <>
           <h2>{displayDeviceText(record.title)}</h2>

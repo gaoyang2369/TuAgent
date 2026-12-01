@@ -2,6 +2,63 @@ import { test, expect, type Page } from "@playwright/test";
 import { diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
+test("Stage D report figures support hover, legends, responsive layout, citations and Markdown download", async ({ page, context }) => {
+  const specs = [
+    { type: "donut", title: "运行状态分布", items: [{ name: "运行", value: 3600.125, unit: "s" }, { name: "停机", value: 600, unit: "s" }] },
+    { type: "bar", title: "故障与报警分布", xAxis: ["10:00", "11:00", "12:00"], series: [{ name: "故障", data: [2, 0, 1] }, { name: "报警", data: [1, 3, 0] }] },
+    { type: "line", title: "关键参数趋势", xAxis: ["10:00", "11:00", "12:00"], yAxes: [{ name: "V", min: 0, max: 900 }, { name: "°C", min: 0, max: 100 }],
+      series: [{ name: "母线电压", data: [562.43, 720, 563.1], unit: "V" }, { name: "温度", data: [42, 48, 43], unit: "°C", yAxisIndex: 1 }],
+      markLines: [{ yAxis: 800, label: "参考限值" }] },
+  ];
+  const report = "# 3# 变频电机 · 运行报告\n\n" + specs.map((spec) => "```chart\n" + JSON.stringify(spec) + "\n```").join("\n\n") + "\n\n[A5E03379753 · P2]";
+  const audit = await fixtures(page, false, { ...session, messages: [
+    message({ id: 1, role: "user", content: "生成运行报告" }), message({ id: 2, content: report }),
+  ] });
+  await page.route("**/api/v1/diagnoses/record-1", (route) => route.fulfill({ json: { ...diagnosis, markdown_report: report } }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/workspace?session=session-1");
+  await expect(page.locator(".report-chart canvas")).toHaveCount(3);
+  const line = page.getByRole("img", { name: "关键参数趋势" });
+  await line.scrollIntoViewIfNeeded();
+  const before = await line.screenshot();
+  await line.hover({ position: { x: 180, y: 120 } });
+  await expect.poll(async () => (await line.screenshot()).equals(before)).toBe(false);
+  // Canvas legend toggles an actual plotted series (not a synthetic DOM control).
+  await page.mouse.move(0, 0);
+  const bounds = (await line.boundingBox())!;
+  const legend = () => page.screenshot({ clip: { x: bounds.x + bounds.width / 2 - 90, y: bounds.y + 292, width: 180, height: 28 } });
+  const unselected = await legend();
+  await line.click({ position: { x: bounds.width / 2 - 40, y: 308 } });
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await legend()).equals(unselected)).toBe(false);
+  await line.click({ position: { x: bounds.width / 2 - 40, y: 308 } });
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await legend()).equals(unselected)).toBe(true);
+  await page.getByRole("button", { name: "复制回答", exact: true }).click();
+  await expect(page.getByRole("button", { name: "已复制", exact: true })).toBeVisible();
+  // Windows clipboard normalizes LF to CRLF; the Markdown content is unchanged.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n")).toBe(report);
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 Markdown", exact: true }).click();
+  expect((await downloaded).suggestedFilename()).toBe("TuAgent-回答.md");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await line.scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: ".smoke/stage-d-charts-mobile.png" });
+  await page.getByRole("button", { name: "[A5E03379753 · P2]" }).click();
+  await expect(page.getByRole("dialog", { name: "手册原文溯源" })).toBeVisible();
+  await expect(page.getByLabel("PDF 页码")).toHaveValue("2");
+  await page.goto("/reports");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".report-main").first().click();
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  await expect(page.getByRole("dialog").locator(".report-chart canvas")).toHaveCount(3);
+  await page.getByRole("img", { name: "运行状态分布" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ".smoke/stage-d-report-desktop.png" });
+  expect(audit.errors).toEqual([]);
+});
+
 test("Stage 4 command palette supports shortcuts, keyboard navigation and native dialog dismissal", async ({ page }) => {
   const audit = await fixtures(page, true);
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -1,6 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import Markdown from "../Markdown";
+import { useEffect } from "react";
+const lifecycle = vi.hoisted(() => ({ mount: vi.fn(), unmount: vi.fn() }));
+vi.mock("../Chart", () => ({ default: function MockChart({ label }: { label: string }) {
+  useEffect(() => { lifecycle.mount(); return () => lifecycle.unmount(); }, []);
+  return <div role="img" aria-label={label} />;
+} }));
 it("highlights fault codes without altering code blocks or enabling raw HTML", () => {
   const { container } = render(
     <Markdown>
@@ -13,6 +19,35 @@ it("highlights fault codes without altering code blocks or enabling raw HTML", (
   expect(container.querySelector("pre code")?.textContent).toBe("F30002\n");
   expect(container.querySelector("script")).toBeNull();
   expect(screen.getByRole("table")).toBeInTheDocument();
+});
+
+it("keeps open chart fences as skeletons even after JSON completes, then renders a figure outside pre", () => {
+  const code = '```chart\n{"type":"donut","title":"状态分布","items":[{"name":"运行","value":60,"unit":"min"}]}';
+  const { rerender, container } = render(<Markdown isStreaming>{code}</Markdown>);
+  expect(screen.getByRole("status")).toHaveTextContent("正在生成交互图表…");
+  expect(container).not.toHaveTextContent('"items"');
+  rerender(<Markdown isStreaming>{`${code}\n\x60\x60\x60`}</Markdown>);
+  expect(screen.getByRole("img", { name: "状态分布" })).toBeInTheDocument();
+  expect(container.querySelector("pre figure")).toBeNull();
+  rerender(<Markdown>{'```chart\n{"type":'}</Markdown>);
+  expect(screen.getByRole("status")).toHaveTextContent("图表数据格式不完整");
+});
+
+it("supports tilde chart fences while leaving ordinary JSON code blocks intact", () => {
+  const raw = '{"type":"donut","title":"状态分布","items":[{"name":"运行","value":1}]}';
+  const { container } = render(<Markdown isStreaming>{`~~~chart\n${raw}\n~~~\n\n\x60\x60\x60json\n${raw}\n\x60\x60\x60`}</Markdown>);
+  expect(screen.getByRole("img", { name: "状态分布" })).toBeInTheDocument();
+  expect(container.querySelector("pre code.language-json")).toHaveTextContent(raw);
+});
+
+it("preserves completed chart instances while later answer tokens stream and when streaming ends", () => {
+  lifecycle.mount.mockClear(); lifecycle.unmount.mockClear();
+  const block = '```chart\n{"type":"donut","title":"状态分布","items":[{"name":"运行","value":1}]}\n```';
+  const { rerender } = render(<Markdown isStreaming>{block}</Markdown>);
+  rerender(<Markdown isStreaming>{`${block}\n\n正在追加结论`}</Markdown>);
+  rerender(<Markdown>{`${block}\n\n结论已完成。`}</Markdown>);
+  expect(lifecycle.mount).toHaveBeenCalledTimes(1);
+  expect(lifecycle.unmount).not.toHaveBeenCalled();
 });
 
 it("opens inline page citations and authenticated PDF links through the preview callback", () => {

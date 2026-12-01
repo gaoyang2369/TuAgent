@@ -36,6 +36,7 @@ import {
   useAsync,
 } from "../components/ui";
 import Markdown from "../components/Markdown";
+import AnswerActions from "../components/AnswerActions";
 import type { ToolState } from "../components/ToolCallTimeline";
 import ThinkingPlanPanel from "../components/ThinkingPlanPanel";
 import { conversationView, readPlan, runProcess, type RunProcess } from "../lib/conversationView";
@@ -547,6 +548,7 @@ function ActiveConversation({
             <article className={`message ${message.role}`} key={message.id}>
               {processId && <button className="process-link" onClick={() => openProcess(processId)}>查看分析过程</button>}
               <Markdown onCitation={onCitation}>{message.content}</Markdown>
+              {message.role === "assistant" && <AnswerActions content={message.content} />}
             </article>
           ))}
           {view.processes.filter((item) => item.status === "interrupted").map((item) =>
@@ -556,7 +558,8 @@ function ActiveConversation({
           {livePrompt && <article className="message user"><Markdown>{display(livePrompt)}</Markdown></article>}
           {liveAnswer && <article className="message assistant">
             <button className="process-link" onClick={() => openProcess(activeRun || "live")}>查看分析过程</button>
-            <Markdown onCitation={onCitation}>{liveAnswer}</Markdown>
+            <Markdown onCitation={onCitation} isStreaming={running}>{liveAnswer}</Markdown>
+            {!running && runStatus === "completed" && <AnswerActions content={liveAnswer} />}
           </article>}
           {running && !liveAnswer && <Loading text={display(plan?.steps.find((step) => step.status === "in_progress")?.title || "正在分析设备问题…")} />}
           <ErrorNotice error={runError} />

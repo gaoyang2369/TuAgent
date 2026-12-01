@@ -1,0 +1,25 @@
+import { act, render } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import Chart from "../Chart";
+const mocks = vi.hoisted(() => ({ init: vi.fn(), setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }));
+vi.mock("echarts/core", () => ({ use: vi.fn(), init: mocks.init }));
+afterEach(() => vi.unstubAllGlobals());
+it("initializes once, replaces options without reinitializing, resizes and disposes on unmount", () => {
+  let resize!: ResizeObserverCallback;
+  const disconnect = vi.fn(), observe = vi.fn();
+  vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { resize = callback; } observe = observe; disconnect = disconnect; });
+  mocks.init.mockReturnValue(mocks);
+  const first = { series: [{ type: "line" as const, data: [1, 2] }] };
+  const second = { series: [{ type: "pie" as const, data: [{ value: 3 }] }] };
+  const { rerender, unmount } = render(<Chart option={first} label="图表" />);
+  rerender(<Chart option={second} label="图表" />);
+  expect(mocks.init).toHaveBeenCalledTimes(1);
+  expect(mocks.setOption).toHaveBeenNthCalledWith(1, first, true);
+  expect(mocks.setOption).toHaveBeenNthCalledWith(2, second, true);
+  expect(mocks.dispose).not.toHaveBeenCalled();
+  act(() => resize([], {} as ResizeObserver));
+  expect(mocks.resize).toHaveBeenCalledOnce();
+  unmount();
+  expect(disconnect).toHaveBeenCalledOnce();
+  expect(mocks.dispose).toHaveBeenCalledOnce();
+});

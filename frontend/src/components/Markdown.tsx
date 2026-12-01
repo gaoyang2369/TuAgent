@@ -1,8 +1,27 @@
 import { displayDeviceText } from "../lib/devices";
+import { createContext, useContext, type ComponentProps } from "react";
 import type { CitationHandler } from "./DiagnosisEvidencePanel";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import ReportChart from "./ReportChart";
 import { EvidenceReference, isEvidenceReference, ProseTable } from "./primitives";
+const MarkdownStream = createContext({ source: "", isStreaming: false });
+// Stable renderer identity preserves mounted charts as later Markdown tokens arrive.
+function MarkdownPre({ children, node }: ComponentProps<"pre"> & ExtraProps) {
+  const { source, isStreaming } = useContext(MarkdownStream);
+  const code = node?.children[0];
+  if (code?.type === "element" && code.tagName === "code" &&
+    Array.isArray(code.properties.className) && code.properties.className.includes("language-chart")) {
+    const raw = code.children.map((child) => child.type === "text" ? child.value : "").join("");
+    const block = source.slice(node?.position?.start.offset, node?.position?.end.offset);
+    const lines = block.trimEnd().split("\n");
+    const opening = lines[0].match(/^\s*(`{3,}|~{3,})chart\s*$/)?.[1];
+    const closing = lines.at(-1)?.trim() ?? "";
+    const fenceClosed = !!opening && lines.length > 1 && new RegExp(`^${opening[0]}{${opening.length},}$`).test(closing);
+    return <ReportChart raw={raw} streaming={isStreaming} fenceClosed={fenceClosed} />;
+  }
+  return <pre>{children}</pre>;
+}
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[]; data?: { hProperties: Record<string, boolean> } };
 function remarkFaultCodes() {
   return (tree: MarkdownNode) => {
@@ -42,12 +61,14 @@ function remarkFaultCodes() {
     walk(tree);
   };
 }
-export default function Markdown({ children, onCitation }: { children: string; onCitation?: CitationHandler }) {
+export default function Markdown({ children, onCitation, isStreaming = false }: { children: string; onCitation?: CitationHandler; isStreaming?: boolean }) {
   return (
+    <MarkdownStream.Provider value={{ source: children, isStreaming }}>
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkFaultCodes]}
         components={{
+          pre: MarkdownPre,
           a: ({ children, href, ...props }) => {
             const pdfLink = href?.match(/^\/api\/v1\/manuals\/([A-Za-z0-9-]+)\/file(?:#page=([1-9]\d*))?$/);
             if (pdfLink && onCitation) return <button className="citation-link" onClick={() =>
@@ -67,5 +88,6 @@ export default function Markdown({ children, onCitation }: { children: string; o
         {children}
       </ReactMarkdown>
     </div>
+    </MarkdownStream.Provider>
   );
 }

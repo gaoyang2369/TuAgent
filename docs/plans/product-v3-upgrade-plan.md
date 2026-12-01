@@ -15,7 +15,7 @@
 | **Stage A** | 核心 SDK 规划工具、健康汇总三扫合一与趋势桶、校验修复及报告 Skill 模板重构 | `src/tuagent/diagnosis/plan.py`、`runner.py`、`record.py`、`skills/*/SKILL.md`、`src/tuagent/telemetry/health.py`、`tests/` | ✅ 已完成（2026-12-01） |
 | **Stage B** | 后端设备台账抽象、会话默认策略、SSE `plan_update` 与 Trace 过滤 | `backend/app/services/device_registry.py`、`agent_factory.py`、`session_service.py`、`run_events.py`、`telemetry_service.py`、`diagnosis_service.py`、`api/v1/traces.py`、`backend/tests/` | ✅ 已完成（2026-12-01） |
 | **Stage C** | 工作台思考过程分流、右侧规划面板自动显隐、下线实时遥测与输入区瘦身 | `frontend/src/lib/conversationView.ts`、`devices.ts`、`components/ThinkingPlanPanel.tsx`、`SessionContext.tsx`、`pages/WorkspacePage.tsx`、`ReportsPage.tsx`、`styles.css` | ✅ 已完成（2026-12-01） |
-| **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ⏳ 待执行 |
+| **Stage D** | Markdown 内嵌 ECharts 交互图表组件与回答复制/导出 | `frontend/src/components/Chart.tsx`、`ReportChart.tsx`、`Markdown.tsx`、`DiagnosisEvidencePanel.tsx`、`styles.css` | ✅ 已完成（2026-12-01） |
 | **Stage E** | 高价值交互细节打磨、全栈实机联调验收与文档留档 | `WorkspacePage.tsx`、`AppLayout.tsx`、`ManualsPage.tsx`、`AdminPage.tsx`、`main.tsx`、`docs/evidence/`、`docs/progress/current-status.md` | ⏳ 待执行 |
 
 ---
@@ -133,7 +133,7 @@ npm run build
 - 四项命令全部退出 0，无类型、Lint、测试与构建错误。
 - 完成原子提交：`feat(frontend): 重构工作台思考过程分流、自动显隐规划面板并精简上下文栏`。
 
-验收结果（2026-12-01）：前端四项必验命令全部通过，118 项 Vitest（原 94 + 新增 24）、11 项模拟 Chromium E2E（排除 real FastAPI）通过；没有新增 npm 依赖。详见 [Stage C 验收记录](../evidence/product-v3-stage-c-verification.md)。Stage D/E 待执行。
+验收结果（2026-12-01）：前端四项必验命令全部通过，118 项 Vitest（原 94 + 新增 24）、11 项模拟 Chromium E2E（排除 real FastAPI）通过；没有新增 npm 依赖。详见 [Stage C 验收记录](../evidence/product-v3-stage-c-verification.md)。后续阶段状态见下方。
 
 ---
 
@@ -143,17 +143,17 @@ npm run build
 让运行状态报告和诊断报告正文中的 ```` ```chart ```` 声明式块无缝渲染为可悬停查看实时数据的 ECharts 交互图表，并完善回答复制与导出体验。
 
 ### D.2 任务拆解
-- [ ] **升级 `frontend/src/components/Chart.tsx`**：
+- [x] **升级 `frontend/src/components/Chart.tsx`**：
   - 注册 `PieChart`、`MarkPointComponent`、`TitleComponent`；
   - 改为增量 `chart.setOption(option, true)` 更新，避免重建闪烁。
-- [ ] **新建 `frontend/src/components/ReportChart.tsx`**：
+- [x] **新建 `frontend/src/components/ReportChart.tsx`**：
   - 实现受控声明式白名单校验与 3 种模板渲染：`donut`（运行状态分布环图）、`bar`（故障/报警分布柱状图）、`line`（多信号单/双 Y 轴趋势折线图 + 警戒参考线 + 悬停十字准星 Tooltip）；
   - 处理流式未闭合状态（骨架占位 `正在生成交互图表…`）与异常 JSON 安全降级。
-- [ ] **集成进 `frontend/src/components/Markdown.tsx`**：
+- [x] **集成进 `frontend/src/components/Markdown.tsx`**：
   - 拦截 `language-chart` 代码块渲染 `<ReportChart>`；
   - 复用 Stage C 已交付的手册页码引用（如 `[A5E33839529 · P905]`）与按需 PDF 溯源弹窗；
   - 在工作台最终回答底部提供「复制回答」（可见“已复制”反馈）与「导出 Markdown」操作按钮。
-- [ ] **补充图表组件单测**：覆盖 3 类图表配置解析、非法输入降级、流式未闭合骨架态。
+- [x] **补充图表组件单测**：覆盖 3 类图表配置解析、非法输入降级、流式未闭合骨架态。
 
 ### D.3 验收标准
 ```powershell
@@ -165,6 +165,8 @@ npm run build
 ```
 - 四项命令全部退出 0。
 - 完成原子提交：`feat(frontend): 支持报告内嵌 ECharts 交互图表及一键复制导出`。
+
+验收结果（2026-12-01）：前端四项必验命令通过，154 项 Vitest（原 118 + 新增 36）、12 项模拟 Chromium E2E（排除 real FastAPI）通过；复用 ECharts 6.0，未增加 npm 依赖。三类图表安全校验、流式实例保留、引用预览与回答复制/导出已交付。详见 [Stage D 验收记录](../evidence/product-v3-stage-d-verification.md)。Stage E 待执行。
 
 ---
 

@@ -21,7 +21,7 @@ describe("diagnosis evidence", () => {
     );
     expect(navigate).toHaveBeenCalledWith("A5E03379753", "04/2018", 317);
     fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
-    expect(screen.getByText("# 诊断报告")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "诊断报告" })).toBeInTheDocument();
   });
   it("provides an intentional empty state", () => {
     render(<DiagnosisEvidencePanel onCitation={() => {}} />);

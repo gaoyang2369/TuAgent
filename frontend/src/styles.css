@@ -1745,3 +1745,19 @@
 .process-note { white-space: pre-wrap; line-height: 1.7; }
 @media (max-width: 1100px) { .thinking-panel { max-height: 65vh; min-height: 240px; } }
 @media (prefers-reduced-motion: reduce) { .thinking-panel .spin { animation: none; } }
+
+/* v3 report figures: bounded canvas, plain-text hover values, quiet answer actions. */
+.report-chart { margin: 20px 0; padding: 16px 12px 10px; min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); }
+.report-chart figcaption { padding: 0 4px 8px; overflow-wrap: anywhere; }
+.report-chart figcaption strong { font-size: 13px; color: var(--text-primary); }
+.report-chart figcaption small { display: block; margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+.report-chart .chart { width: 100%; min-width: 0; }
+.report-chart-skeleton { margin: 20px 0; padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-secondary); font-size: 12px; }
+.report-chart-skeleton > div { height: 270px; margin-top: 16px; border-radius: var(--radius-sm); background: linear-gradient(110deg, var(--bg-canvas) 25%, var(--border-subtle) 50%, var(--bg-canvas) 75%); background-size: 200% 100%; animation: chart-loading 2s ease-in-out infinite; }
+.report-chart-fallback { padding: 12px 16px; border-left: 2px solid var(--border-subtle); color: var(--text-secondary); font-size: 12px; }
+.answer-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 16px; }
+.answer-actions button { border: 0; background: transparent; color: var(--text-secondary); font-size: 11px; padding: 5px 8px; }
+.answer-actions button:hover { color: var(--accent); background: var(--accent-soft); }
+.answer-actions small { color: var(--status-fault); font-size: 11px; }
+@keyframes chart-loading { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .report-chart-skeleton > div { animation: none; } }

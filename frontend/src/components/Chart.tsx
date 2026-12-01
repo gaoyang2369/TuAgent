@@ -1,23 +1,28 @@
 import { useEffect, useRef } from "react";
 import * as echarts from "echarts/core";
-import { LineChart, BarChart } from "echarts/charts";
+import { LineChart, BarChart, PieChart } from "echarts/charts";
 import {
   GridComponent,
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
   MarkLineComponent,
+  MarkPointComponent,
+  TitleComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
 echarts.use([
   LineChart,
   BarChart,
+  PieChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
   MarkLineComponent,
+  MarkPointComponent,
+  TitleComponent,
   CanvasRenderer,
 ]);
 export default function Chart({
@@ -30,15 +35,20 @@ export default function Chart({
   height?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const instance = useRef<echarts.EChartsType | null>(null);
   useEffect(() => {
     const chart = echarts.init(ref.current!);
-    chart.setOption(option);
+    instance.current = chart;
     const observer = new ResizeObserver(() => chart.resize());
     observer.observe(ref.current!);
     return () => {
       observer.disconnect();
+      instance.current = null;
       chart.dispose();
     };
+  }, []);
+  useEffect(() => {
+    instance.current?.setOption(option, true);
   }, [option]);
   return (
     <div
