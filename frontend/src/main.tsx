@@ -1,0 +1,33 @@
+import { StrictMode, Suspense, lazy } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import AppLayout, { AuthGuard } from "./components/AppLayout";
+import { Loading } from "./components/ui";
+import "./styles.css";
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const WorkspacePage = lazy(() => import("./pages/WorkspacePage"));
+const ManualsPage = lazy(() => import("./pages/ManualsPage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <Suspense fallback={<Loading text="正在打开工作台…" />}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<AuthGuard />}>
+            <Route element={<AppLayout />}>
+              <Route path="/workspace" element={<WorkspacePage />} />
+              <Route path="/manuals" element={<ManualsPage />} />
+              <Route path="/reports" element={<ReportsPage />} />
+              <Route element={<AuthGuard admin />}>
+                <Route path="/admin" element={<AdminPage />} />
+              </Route>
+            </Route>
+          </Route>
+          <Route path="*" element={<Navigate to="/workspace" replace />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  </StrictMode>,
+);

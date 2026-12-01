@@ -1,0 +1,14 @@
+import { api, json, query } from "./client";
+import type { Page, Session, SessionChanges, SessionDetail } from "./types";
+export const sessionsApi = {
+  list: (q = "", page = 1) =>
+    api<Page<Session>>("/sessions" + query({ q, page })),
+  get: (id: string) => api<SessionDetail>(`/sessions/${id}`),
+  create: (data: SessionChanges = {}) =>
+    api<Session>("/sessions", json("POST", data)),
+  update: (id: string, data: SessionChanges) =>
+    api<Session>(`/sessions/${id}`, json("PATCH", data)),
+  reset: (id: string) => api<Session>(`/sessions/${id}/reset`, json("POST")),
+  delete: (id: string) => api<void>(`/sessions/${id}`, json("DELETE")),
+  abort: (id: string) => api<unknown>(`/runs/${id}/abort`, json("POST")),
+};

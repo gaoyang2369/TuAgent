@@ -82,27 +82,29 @@
 
 ---
 
-## Phase 4：React + TypeScript 企业级诊断工作台（预计 7～10 天）
+## Phase 4：React + TypeScript 企业级诊断工作台（已完成）
 **前置依赖**：Phase 2（核心对话）与 Phase 3（遥测与手册 API）完成。
 
 ### 任务清单
-- [ ] 初始化 `frontend/`（Vite + React + TypeScript + Tailwind CSS + shadcn/ui + Zustand + React Router）
-- [ ] 封装 `api/` 客户端：Bearer Token 注入、401 自动无感 Refresh 队列重试、`fetch` + `ReadableStream` 通用 SSE 消费器
-- [ ] 完成登录/注册页与路由守卫，以及企业级应用主壳（侧边栏切换：工作台 / 知识库 / 报告库 / 管理后台）
-- [ ] 完成**三栏核心诊断工作台（`WorkspacePage`）**：
+- [x] 初始化 `frontend/`（Vite + React + TypeScript strict + Tailwind CSS + 原生语义组件 + Zustand + React Router；按本次实施要求使用 Lucide 与轻量 PDF.js Canvas）
+- [x] 封装 `api/` 客户端：Bearer Token 注入、401 单飞 Refresh 与失效请求重放、`fetch` + `ReadableStream` 通用 SSE 消费器
+- [x] 完成登录/注册页与路由守卫，以及企业级应用主壳（侧边栏切换：工作台 / 知识库 / 报告库 / 管理后台）
+- [x] 完成**三栏核心诊断工作台（`WorkspacePage`）**：
   - 左栏：会话列表、搜索、新建/重命名/删除、设备源与时间窗/手册范围设置
   - 中栏：流式 Markdown 渲染（GFM 表格+代码）、快捷诊断模板、停止生成/继续生成按钮、**工具调用折叠时间线卡片**
   - 右栏（四标签证据工作台）：
     1. **诊断证据卡**：结构化展示 `DiagnosisRecord` + 一键导出 Markdown
     2. **遥测波形图（ECharts）**：多信号切换 + 缩放联动 + 故障触发点 `markLine`
-    3. **PDF 原文溯源（react-pdf / PDF.js）**：点击手册引用 `[文档号 · Pxx]` 自动跳转对应 PDF 页
+    3. **PDF 原文溯源（PDF.js）**：点击手册引用 `[文档号 · Pxx]` 自动跳转对应 PDF 页
     4. **Trace 瀑布图**：展示各 Turn 与并行 Tool 耗时区间及 Token 统计
-- [ ] 完成 **PDF 手册管理页（`ManualsPage`）**：拖拽上传表单（填文档号/版次/系列等元数据）、任务进度轮询、预览与删除
-- [ ] 完成 **历史诊断报告库（`ReportsPage`）** 与 **管理员后台（`AdminPage`）**
-- [ ] 运行 `npm run typecheck`、`npm run lint`、`npm run build` 并进行端到端手工验收
+- [x] 完成 **PDF 手册管理页（`ManualsPage`）**：拖拽上传表单、2 秒任务进度轮询、任务历史、重建、预览与按权限删除
+- [x] 完成 **历史诊断报告库（`ReportsPage`）** 与 **管理员后台（`AdminPage`）**
+- [x] 运行 `npm run typecheck`、`npm run lint`、`npm run test`、`npm run build`，通过 23 项单元/组件测试及 6 项 Playwright 验收，检查桌面与移动端截图
 
 ### 验收标准
 - 完整演示闭环零报错：登录 → 上传手册 → 选设备提问 → 实时看工具并发执行 → 右侧同步展示诊断证据卡 + ECharts 波形 + PDF 页码定位。
+
+验证结果见 [Phase 4 验证记录](../evidence/phase-4-verification.md)。业务 UI 使用契约测试数据完成浏览器验收，真实 FastAPI 与应用业务库通过 `/api/v1/health` 代理联调；本阶段未执行真实模型诊断或真实 PDF 建库。Phase 5 展示录制前补做真实业务演示。
 
 ---
 
