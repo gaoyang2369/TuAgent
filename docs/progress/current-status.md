@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-01
 >
-> **当前阶段**：Phase 0～5 主体全栈交付已完成；当前已启动 **前端样式、布局与实时分析体验优化专项（v2 UI Redesign）**，技术方案与 3 阶段实施计划已冻结，**待执行 Stage 1（设计令牌、自研原语与实时证据解析层）**。
+> **当前阶段**：Phase 0～5 主体全栈交付已完成；**前端样式、布局与实时分析体验优化专项（v2 UI Redesign）的 Stage 1 已完成**（设计令牌、自研原语与实时证据解析层），下一阶段为 Stage 2。Stage 2/3 页面布局与实时分析面板接入尚未实施。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -17,10 +17,13 @@
 | Phase 3 | PDF 异步知识库与只读遥测 | ✅ 已完成 | 上传、索引、Range、series/events/health | [Phase 3](../evidence/phase-3-verification.md) |
 | Phase 4 | React 三栏工作台及管理页 | ✅ 已完成 | 工作台、知识库、报告库、管理员 | [Phase 4](../evidence/phase-4-verification.md) |
 | Phase 5 | 部署配置、安全复查与展示收尾 | ✅ 已完成 | Docker/Compose/Nginx、真实验收脚本、README/展示资料 | [终期验收](../evidence/phase-5-final-acceptance.md) |
-| UI v2 | 前端精密极简风重构与实时分析盘活 | ⏳ 规划完成，待执行 Stage 1 | [技术方案](../architecture/frontend-redesign-spec.md)、[实施计划](../plans/frontend-redesign-plan.md)、[ADR-007](../product/product-decisions.md) | 待 Stage 1~3 分步验收 |
+| UI v2 | 前端精密极简风重构与实时分析盘活 | ✅ Stage 1 完成；Stage 2/3 待执行 | OKLCH Token、5 个原语、实时证据纯函数；[实施计划](../plans/frontend-redesign-plan.md) | [Stage 1 验收](../evidence/frontend-redesign-stage-1.md) |
 
 ## 2. 最近完成项
 
+- UI v2 Stage 1：完整 OKLCH 语义令牌、兼容旧变量、`@layer base` 与原生 select 单箭头；新增 Popover / Select / ActionMenu / ResizablePane / ProseTable，尚未接入业务页面。
+- `extractLiveEvidence` 按运行与调用 ID 配对回执，提取健康/事件/手册快照、归一化步骤及 `inferredTelemetry: { tableName, window }`；完整历史回执优先，截断 SSE 安全降级，同一运行同设备可借用相邻时间窗。
+- Stage 1 验证：typecheck / lint / test / build 全部通过，前端 **56 项单测（原有 23 + 新增 33）**；5 项现有页面 Chromium 回归与原语独立浏览器交互检查通过。未修改后端、SDK、API 契约、页面布局或 npm 依赖。证据及截图见 [Stage 1 验收](../evidence/frontend-redesign-stage-1.md)。
 - 容器配置已具备独立业务 MySQL、外部只读 dcma、文件持久卷、非 root 后端、单 worker、启动迁移与健康检查。Nginx 配置 SSE 无缓冲、Range、大 PDF 上传、SPA 和安全响应头；20 个后端配置字段静态核对通过。
 - CORS 暴露 `Content-Disposition` 并拒绝通配符。36 个业务操作中 4 个公开、32 个需要鉴权，3 个管理员操作额外验证 RBAC；既有 IDOR、密码/Token、上传与隔离回归通过。
 - 全仓验证：核心 125、后端 44、前端 23 项测试通过；全仓/后端 Ruff、TypeScript、ESLint、Vite 构建通过。全仓 Ruff 使用 0.15.21，后端使用 0.17.6。
@@ -39,6 +42,7 @@
 
 ## 4. 已知限制与下一步
 
+- UI v2 下一步仅在新任务授权后推进 Stage 2（登录、导航、管理页），再进行 Stage 3（工作台与分析面板接入）；使用 `inferredTelemetry.tableName/window`，不要将缺失统计值 `null` 当作零。基础原语与投影内核现已就绪，但当前业务页面仍保持 Stage 1 之前的布局。
 - **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。

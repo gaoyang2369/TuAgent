@@ -120,3 +120,9 @@
 - [x] 全仓回归并归档 [终期验收证据](../evidence/phase-5-final-acceptance.md)，同步更新进度看板
 
 运行态外部跟进：在装有 Docker 的主机执行 `docker compose --env-file .env.docker up --build`，验证 `nginx -t`、代理 SSE、SPA、Range、重启持久化；该环境验证尚未执行。Phase 5 完成范围是本次授权的配置交付、静态核验和本机真实全栈验收。
+
+## UI v2 后续专项
+
+- [x] Stage 1（2026-12-01）：设计令牌、5 个自研原语、实时证据纯函数与单测；前端四项验证通过，56 项单测、5 项既有页面浏览器回归通过。详见 [专项计划](frontend-redesign-plan.md) 与 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。
+- [ ] Stage 2：登录页、导航壳层与二级管理页布局。
+- [ ] Stage 3：工作台重构与实时分析面板接入。
