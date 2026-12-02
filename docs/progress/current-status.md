@@ -1,6 +1,6 @@
 # 项目进度与交接看板（Progress & Handoff）
 
-> **最后更新**：2026-12-01
+> **最后更新**：2026-12-02
 >
 > **当前阶段**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。本轮核心 147、后端 115、前端 191 项单测与 24 项模拟 E2E 全通过，Ruff、TypeScript、ESLint 和构建全部退出 0。真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -23,6 +23,8 @@
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-02 · 源码学习文档**：新增[诊断产品 Harness 六个工程问题详解](../architecture/agent-harness-walkthrough.md)，以 F30002 取证、核验和归档串联工具调用、上下文、规划恢复、检索盲测、Trace 与部署边界。复跑核心 147 项及后端会话/规划事件测试 22 项通过；文中盲测与真实全栈数据引用既有记录。
 
 - **v3.2 P0/P1 精修**：MySQL 增加可走现有时间索引的等价字面量范围，保留数值过滤、前导零和重复时间戳排序；最新单点使用向后扩展窗口，overview 复用 600 秒元数据缓存。5/6/15 秒轮询改为请求结束后计时，慢响应不再被定时器反复取消；切预设只刷新 series，保留主图和 health/events。自定义支持 1～6 项及紧凑双列滚动浮层，图表仅底部显示时间、首图显示水平事件徽章；已降采样短窗事件定位重新拉取前后 120 秒高清范围，运行时长单位与设备编号细节同步修复。
 - 新增核心 2、后端 1、前端 4 项回归及桌面/移动 2 项 E2E；五张截图已刷新并检查，无页面横向溢出。真实库只读基准包含连接/事务启动时间及全部样本；现有 `uq_sim_timestamp` 命中 `range`，一次 5368.70ms 事件请求的连接/事务启动耗时 5336.46ms。未改依赖、环境配置、数据库表结构或向 dcma 写入；性能长尾保留为待复验项。
