@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypeAlias
 
-from .messages import AssistantMessage, Message, ToolResultMessage, UserMessage
+from .messages import AssistantMessage, Message, ToolCall, ToolResultMessage, UserMessage
 from .tools.registry import ToolDeclaration
 
 
@@ -59,6 +59,24 @@ class ModelTextDelta:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class ModelExchange:
+    run_id: str
+    turn: int
+    system_prompt_sha256: str
+    request_messages: tuple[ModelMessage, ...]
+    tools_count: int
+    reply_text: str | None
+    tool_calls: tuple[ToolCall, ...]
+    finish_reason: str | None
+    usage: ModelUsage | None
+    ttft_ms: float | None
+    model_duration_ms: float
+    stream_chunks: int
+    error_detail: str | None
+
+
+ModelExchangeHook: TypeAlias = Callable[[ModelExchange], Awaitable[None] | None]
 ModelEvent: TypeAlias = ModelReply | ModelTextDelta
 
 

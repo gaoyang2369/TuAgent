@@ -45,6 +45,12 @@ def main():
     }
     environment = services["backend"]["environment"]
     assert set(environment) <= fields, set(environment) - fields
+    assert environment["ENABLE_RUN_FLIGHT_RECORDER"] == "${ENABLE_RUN_FLIGHT_RECORDER:-false}"
+    rules = yaml.safe_load(read("deploy/alerts.yml"))["groups"][0]["rules"]
+    assert {rule["alert"] for rule in rules} == {
+        "TuAgentHighRunFailureRate", "TuAgentSlowModelTurns",
+        "TuAgentTelemetryQueryTimeouts", "TuAgentDailyEstimatedCost",
+    }
     assert environment["STORAGE_DIR"] == "/app/storage"
     assert environment["DEFAULT_MANUAL_INDEX_DIR"].startswith("/app/storage/")
     assert environment["CORS_ORIGINS"] == "${CORS_ORIGINS:-[]}"
@@ -63,6 +69,7 @@ def main():
             "MYSQL_PASSWORD",
             "MYSQL_ROOT_PASSWORD",
             "LLM_API_KEY",
+            "METRICS_TOKEN",
             "TELEMETRY_MYSQL_PASSWORD",
         )
     )

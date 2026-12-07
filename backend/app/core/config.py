@@ -89,7 +89,23 @@ class Settings(DatabaseSettings):
     jwt_access_minutes: PositiveInt = 30
     jwt_refresh_days: PositiveInt = 7
     cors_origins: list[str] = ["http://localhost:5173"]
+    enable_run_flight_recorder: bool = False
+    flight_recorder_retention_days: PositiveInt = 7
+    metrics_token: SecretStr = SecretStr("")
     storage_dir: Path = BACKEND_DIR.parent / "storage"
+
+    def observation_secrets(self):
+        values = (
+            self.app_database_url,
+            self.jwt_secret_key,
+            self.llm_api_key,
+            self.metrics_token,
+            self.telemetry_mysql_password,
+        )
+        secrets = {value.get_secret_value() for value in values}
+        if self.business_url.password:
+            secrets.add(self.business_url.password)
+        return tuple(sorted(filter(None, secrets), key=len, reverse=True))
 
     @model_validator(mode="after")
     def reject_wildcard_cors(self) -> Self:

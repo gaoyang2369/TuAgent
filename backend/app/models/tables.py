@@ -288,6 +288,9 @@ class RunTrace(Base):
         Numeric(12, 6), server_default="0"
     )
 
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    trace_id: Mapped[str | None] = mapped_column(String(64))
+
     __table_args__ = (
         Index("idx_traces_user_time", "user_id", started_at.desc()),
         Index("idx_traces_session_time", "session_id", started_at.desc()),

@@ -8,7 +8,7 @@ from .context import TokenBudgetCompactor
 from .events import EventHandler
 from .loop import TurnCheckpointHook, _RunLoop, _can_continue
 from .messages import Message, RunResult, UserMessage, _validate_history
-from .model import ContextTransform, ModelProvider
+from .model import ContextTransform, ModelExchangeHook, ModelProvider
 from .tools import ToolExecutor, ToolRegistry
 
 
@@ -80,9 +80,10 @@ class Agent:
         *,
         on_event: EventHandler | None = None,
         on_checkpoint: TurnCheckpointHook | None = None,
+        on_model_exchange: ModelExchangeHook | None = None,
     ) -> RunResult:
         """Append a user message and run, optionally notifying a synchronous observer."""
-        return await self._run(UserMessage(text), on_event, on_checkpoint)
+        return await self._run(UserMessage(text), on_event, on_checkpoint, on_model_exchange)
 
     def abort(self) -> None:
         """Request cancellation of the active run from the agent's event loop."""
@@ -94,15 +95,17 @@ class Agent:
         *,
         on_event: EventHandler | None = None,
         on_checkpoint: TurnCheckpointHook | None = None,
+        on_model_exchange: ModelExchangeHook | None = None,
     ) -> RunResult:
         """Resume after a user message or a settled batch of tool results."""
-        return await self._run(None, on_event, on_checkpoint)
+        return await self._run(None, on_event, on_checkpoint, on_model_exchange)
 
     async def _run(
         self,
         user_message: UserMessage | None,
         on_event: EventHandler | None,
         on_checkpoint: TurnCheckpointHook | None,
+        on_model_exchange: ModelExchangeHook | None,
     ) -> RunResult:
         if self._active_run is not None:
             raise RuntimeError("This agent already has a run in progress")
@@ -121,6 +124,7 @@ class Agent:
             max_parallel_tools=self._max_parallel_tools,
             on_event=on_event,
             on_checkpoint=on_checkpoint,
+            on_model_exchange=on_model_exchange,
             max_run_seconds=self._max_run_seconds,
             max_tool_calls=self._max_tool_calls,
             max_total_tokens=self._max_total_tokens,

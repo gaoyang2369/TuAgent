@@ -57,6 +57,9 @@ class _Tool(_Span):
 class _Turn(_Span):
     turn: int
     model_name: str | None = None
+    ttft_ms: float | None = None
+    model_duration_ms: float | None = None
+    stream_chunks: int = 0
     tools: list[_Tool] = field(default_factory=list)
 
 
@@ -96,7 +99,11 @@ class TraceRecorder:
             self._tools[key].clear()
         elif event.kind == "turn_end":
             run.turns[-1].finish(event, now)
-            run.turns[-1].model_name = event.model_name
+            turn = run.turns[-1]
+            turn.model_name = event.model_name
+            turn.ttft_ms = event.ttft_ms
+            turn.model_duration_ms = event.model_duration_ms
+            turn.stream_chunks = event.stream_chunks
         elif event.kind == "message" and isinstance(event.message, AssistantMessage):
             for call in event.message.tool_calls:
                 tool = _Tool(tool_call_id=call.id, name=call.name)

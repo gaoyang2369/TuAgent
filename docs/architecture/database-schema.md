@@ -148,6 +148,9 @@ CREATE TABLE run_traces (
     last_checkpoint_at  DATETIME(3)  NULL,
     heartbeat_at        DATETIME(3)  NULL,
     worker_id           VARCHAR(64)  NULL,
+    estimated_cost_usd  DECIMAL(12,6) NOT NULL DEFAULT 0,
+    request_id          VARCHAR(64)  NULL,
+    trace_id            VARCHAR(64)  NULL,
     PRIMARY KEY (run_id),
     UNIQUE KEY uk_traces_user_session_idem (user_id, session_id, idempotency_key),
     KEY idx_traces_status_heartbeat (status, heartbeat_at),
@@ -158,6 +161,8 @@ CREATE TABLE run_traces (
     CONSTRAINT fk_traces_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent 运行 Trace 与用量表';
 ```
+
+业务库迁移 `0004_observability_trace_ids` 从 `0003` 升级，仅追加两个可空关联字段。历史记录保持 NULL。新运行保存实际请求 ID 和可选 W3C Trace ID。降级至 `0003` 移除两列并保留运行、检查点和费用数据。已脱敏的模型往返正文按保留期存放在受限文件目录。
 
 ### 3.6 `diagnosis_records` — 结构化诊断记录归档表
 ```sql

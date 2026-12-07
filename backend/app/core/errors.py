@@ -1,5 +1,4 @@
 import logging
-from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -28,6 +27,7 @@ def not_found():
 
 
 def error_response(request, status, code, message, headers=None, details=None):
+    request.state.error_code = code
     request_id = request.state.request_id
     error = {"code": code, "message": message, "request_id": request_id}
     if details is not None:
@@ -41,8 +41,7 @@ def error_response(request, status, code, message, headers=None, details=None):
 
 def install_error_handlers(app: FastAPI):
     @app.middleware("http")
-    async def trace_request(request: Request, call_next):
-        request.state.request_id = "req_" + uuid4().hex
+    async def cors_error(request: Request, call_next):
         response = await call_next(request)
         # Starlette answers rejected CORS preflights directly, outside exception handlers.
         if (
@@ -59,7 +58,6 @@ def install_error_handlers(app: FastAPI):
             return error_response(
                 request, 400, "VALIDATION_ERROR", "跨域预检请求无效", headers
             )
-        response.headers["X-Request-Id"] = request.state.request_id
         return response
 
     @app.exception_handler(AppError)

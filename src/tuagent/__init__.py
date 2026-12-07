@@ -14,6 +14,8 @@ from .messages import (
 from .model import (
     ContextTransform,
     ModelEvent,
+    ModelExchange,
+    ModelExchangeHook,
     ModelMessage,
     ModelProvider,
     ModelReply,
@@ -35,6 +37,8 @@ __all__ = [
     "JsonlSessionStore",
     "Message",
     "ModelEvent",
+    "ModelExchange",
+    "ModelExchangeHook",
     "ModelMessage",
     "ModelProvider",
     "ModelReply",

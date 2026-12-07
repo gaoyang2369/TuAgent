@@ -7,7 +7,7 @@ def business_engine(url: URL) -> AsyncEngine:
     options = {}
     if url.drivername == "mysql+aiomysql":
         options = {"charset": "utf8mb4", "init_command": "SET time_zone = '+00:00'"}
-    engine = create_async_engine(url, pool_pre_ping=True, connect_args=options)
+    engine = create_async_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args=options)
     if url.drivername == "sqlite+aiosqlite":
 
         @event.listens_for(engine.sync_engine, "connect")

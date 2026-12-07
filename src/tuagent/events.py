@@ -34,6 +34,9 @@ class RunEvent:
     tool_interval: tuple[float, float] | None = field(default=None, kw_only=True)
     usage: ModelUsage | None = None
     model_name: str | None = None
+    ttft_ms: float | None = None
+    model_duration_ms: float | None = None
+    stream_chunks: int = 0
 
 
 EventHandler: TypeAlias = Callable[[RunEvent], None]

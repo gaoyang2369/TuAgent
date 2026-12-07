@@ -1,8 +1,8 @@
 # 项目进度与交接看板（Progress & Handoff）
 
-> **最后更新**：2026-12-07
+> **最后更新**：2026-12-08
 >
-> **当前阶段**：v4.0 Harness **Stage J～M 已验收**。Web 运行已接入首包前退避、有界 SSE、并发与速率限制、每日 Token 和费用准入。下一阶段为 Stage N。详见 [Stage M 验收](../evidence/harness-stage-m-verification.md)。
+> **当前阶段**：v4.0 Harness **Stage J～N 已验收**。Web 运行已接入请求关联、模型与遥测耗时、受鉴权保护的指标和可选脱敏回放。下一阶段为 Stage O。[Stage N 验收](../evidence/harness-stage-n-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -23,9 +23,11 @@
 | v3 升级 | 思考分流、规划面板、报告图表与全栈瘦身 | ✅ Stage A～E（本轮回归验收） | [ADR-008](../product/product-decisions.md)、[v3 技术规范](../architecture/product-v3-upgrade-spec.md)、[v3 实施计划](../plans/product-v3-upgrade-plan.md) | [Stage A 验收](../evidence/product-v3-stage-a-verification.md)、[Stage B 验收](../evidence/product-v3-stage-b-verification.md)、[Stage C 验收](../evidence/product-v3-stage-c-verification.md)、[Stage D 验收](../evidence/product-v3-stage-d-verification.md)、[v3 完整验收](../evidence/product-v3-upgrade-verification.md) |
 | v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F～G 已完成 | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)、[v3.1 完整验收](../evidence/product-v3-1-refinement-verification.md) |
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
-| v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～M 已验收，待启动 Stage N | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md) |
+| v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已验收，待启动 Stage O | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md)、[Stage N 验收](../evidence/harness-stage-n-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · Stage N 运行可观测性**。业务库修订 `0004` 保存请求与 Trace ID。Trace 按轮记录 TTFT、模型耗时和分片数，可选 gzip 回放仅归属人和管理员可读。`/api/v1/metrics` 支持独立抓取令牌或管理员 JWT。[Stage N 验收记录](../evidence/harness-stage-n-verification.md)
 
 - **2026-12-07 · Stage M 运行治理**。模型退避遵守 Retry-After、取消与截止时间。业务库修订 `0003` 支持按用户覆盖配额，在轮次检查点累计估算费用。慢连接、幂等重放、运行中配额及管理员权限检查已通过。[Stage M 验收记录](../evidence/harness-stage-m-verification.md)
 
@@ -118,7 +120,7 @@
 
 ## 3. 再次启动与演示
 
-1. 本地从 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动，另从 `frontend/` 使用 `npm run dev`。部署 Stage M 前先对目标应用业务库运行 `alembic upgrade head`，确认修订为 `0003`。启用金额限额前须为运行模型配置 `MODEL_PRICING_JSON`。本轮仅迁移临时测试库。
+1. 本地从 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动，另从 `frontend/` 使用 `npm run dev`。部署 Stage N 前先对目标应用业务库运行 `alembic upgrade head`，确认修订为 `0004`。启用金额限额前须为运行模型配置 `MODEL_PRICING_JSON`。本轮仅迁移临时测试库。
 2. Docker 从 `.env.docker.example` 创建私有配置，按 [部署手册](../architecture/deployment.md) 填写参数；自托管业务库默认 `COMPOSE_PROFILES=mysql`，外部业务库清空此值。首启自动迁移，当前只允许一个实例与一个 ASGI worker。
 3. 原演示账号和测试手册已删除，复演应新建账号、上传正式且版本适配的手册并选有故障的模拟窗口。截图中的合成 PDF 不是厂家手册，不能作为现场处置依据。
 4. 真实验收复现：先构建前端并安装 Playwright Chromium，再执行 `backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run`。它会真实创建临时数据并调用已配置模型，用量并非免费；退出时按精确账号与受限路径清理。
@@ -126,7 +128,7 @@
 
 ## 4. 已知限制与下一步
 
-- **v4.0 Harness 下一步为 Stage N**。计划实施脱敏回放、请求追踪与运行指标。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。多 Worker 协调安排在 Stage O。详见 [Harness 实施计划](../plans/harness-engineering-plan.md)。
+- **v4.0 Harness 下一步为 Stage O**。当前运行指标为单 Worker 进程内统计，重启后重新累计。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。多 Worker 协调安排在 Stage O。详见 [Harness 实施计划](../plans/harness-engineering-plan.md)。
 - **v3.2 真实库常态性能已验证，长尾仍需收敛**：热缓存 overview 最大 96.00ms，四设备 1h all_events 中位数均低于 100ms，但部分请求超过阈值，最大 5368.70ms（其中连接/事务启动 5336.46ms）。尚不能宣称逐次 `<100ms`；后续复验连接启动抖动、数据库负载、长窗及持续采集下的端到端表现。本轮浏览器使用模拟 API，数据库基准直接调用 MySQLTelemetrySource，只读访问 dcma，未调用真实模型。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。
 - **v3 本轮回归验收完成，下一步为真实环境复验**：三种真实模型场景（未选设备澄清、近一周六章节图表报告、默认最近一小时排查）本轮未执行。图表只校验声明结构，数据来源真实性仍依赖核心工具证据与报告规程；本次浏览器验收使用离线契约数据，不能据此宣称真实模型始终遵守输出纪律。

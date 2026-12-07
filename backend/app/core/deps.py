@@ -9,6 +9,7 @@ from app.models.tables import User
 
 from .config import Settings
 from .errors import AppError, unauthorized
+from .logging import context
 from .security import access_subject
 
 
@@ -36,6 +37,8 @@ async def get_current_user(
     user = await db.get(User, access_subject(auth.credentials, settings))
     if user is None or not user.is_active:
         raise unauthorized()
+    if ctx := context.get():
+        ctx.user_id = user.id
     return user
 
 

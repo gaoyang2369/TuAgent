@@ -91,7 +91,7 @@ Authorization: Bearer <access_token>
 
 ### 2.1 Phase 1 调用约定
 
-- 每个响应都携带 `X-Request-Id`。错误响应体中的 `error.request_id` 与响应头一致。
+- 每个响应均回传 `X-Request-Id`，错误体的 `error.request_id` 与其一致。客户端可传 1～64 字符的 ASCII 字母、数字、点、下划线或连字符。缺失、非法或命中凭证过滤时，服务端生成 `req_` 加 UUIDv4 十六进制串。有效的 W3C v00 `traceparent` 提供 32 位十六进制 Trace ID，缺失或非法时记录为 `null`。
 - 跨域允许列表必须使用明确 origin，不允许通配符。CORS 暴露 `X-Request-Id`、`Accept-Ranges`、`Content-Range`、`Content-Length` 与 `Content-Disposition`，供鉴权 PDF 和 Markdown 导出读取。
 - 注册返回 `201` 和用户信息。用户名最长 64 字符，不能包含空白或 `@`，密码长度为 8 至 256 字符。`display_name` 省略时使用用户名。登录请求在 `username` 字段中填写用户名或邮箱。
 - 刷新和登出的请求体均为 `{"refresh_token":"..."}`。同一刷新令牌并发提交时只有一个请求能成功。登出成功返回 `204`，已签发的 Access Token 在有效期内仍需通过账号启用状态检查。
@@ -298,6 +298,27 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | `GET` | `/api/v1/traces` | 登录用户 | 查看当前用户的运行 Trace 列表与累计 Token 统计 |
+| `GET` | `/api/v1/runs/{run_id}/replay` | 归属人或管理员 JWT | 逐轮脱敏回放 |
+| `GET` | `/api/v1/metrics` | 抓取令牌或管理员 JWT | Prometheus 文本指标 |
 | `GET` | `/api/v1/admin/overview` | `admin` | 全局总览统计（用户数、会话数、诊断数、手册数、近 7 日 Token 与平均耗时趋势） |
 
 总量字段为 `user_count`、`session_count`（含归档会话）、`diagnosis_count` 和 `manual_count`。`last_7_days` 包含运行数 `run_count`、用量 `total_tokens` 和七项 `daily`。按运行开始的 UTC 自然日归组，含当天，升序排列。每日返回日期、运行数、Token 数与已结束运行的平均耗时 `avg_duration_ms`；当天无已结束运行时平均耗时为 `null`。
+
+### 8.1 模型回放与请求关联
+
+`GET /api/v1/runs/{run_id}/trace` 的详情含 `request_id`、`trace_id`。每个 `spans_json.turns[]` 记录从发起模型调用至首个文本分片或终态回复的 `ttft_ms`、到流关闭的 `model_duration_ms`，以及两种事件合计的 `stream_chunks`。模型未产生首包时 TTFT 为 null，未发起调用时模型耗时也为 null。只有终态回复的调用计一个分片。幂等重放回传本次 HTTP 请求 ID，已有 Trace 仍关联原始请求。
+
+部署时设置 `ENABLE_RUN_FLIGHT_RECORDER=true` 可录制新运行，默认关闭。成功读取返回 `{"run_id":"…","turns":[…]}`，每轮包含轮号、系统提示 SHA-256、压缩后消息及角色、工具数、回复文本与工具调用、结束原因、供应商用量、模型时间、分片数和错误详情。记录会遮盖配置凭证、常见密钥格式及敏感字段。系统提示仅保存摘要。关闭、未录制、过期或其他工程师访问均返回 404，未登录返回 401。
+
+回放文件位于 `STORAGE_DIR/traces/{user_id}/{run_id}.jsonl.gz`，保留期 `FLIGHT_RECORDER_RETENTION_DAYS` 默认 7 天，按文件最后写入时间计算。录制开启时启动清理并每小时复查，读取时也检查有效期。
+
+### 8.2 Prometheus 抓取
+
+使用 `Authorization: Bearer <METRICS_TOKEN>` 或管理员访问令牌。空配置仅允许管理员。无有效凭据返回 401，普通用户 JWT 返回 403。进程级活跃运行数随注册表实时变化，完成计数、用量、已定价费用和模型/工具直方图在运行结算时发布，同键重放不重复计数。模型标签使用默认模型名或价目表条目，其余归入 `other`。
+
+- `tuagent_active_runs`、`tuagent_runs_total{status,error_code,model}`。
+- `tuagent_llm_ttft_seconds{model}`、`tuagent_llm_turn_duration_seconds{model}`、`tuagent_tool_duration_seconds{tool_name,is_error}`。
+- `tuagent_telemetry_db_connect_seconds` 含只读快照启动，`tuagent_telemetry_query_seconds{op}` 记录 metadata、samples、history_page 的读取，`tuagent_telemetry_query_timeouts_total` 统计查询超时。
+- `tuagent_tokens_total{model,direction}` 按 input/output 累加，`tuagent_estimated_cost_usd_total{model}` 以美元计。
+
+参考规则涵盖运行失败率、模型轮次 P95、遥测查询超时和滚动 24 小时费用。部署时按实际业务预算调整美元阈值。[告警模板](../../deploy/alerts.yml)

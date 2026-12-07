@@ -1,0 +1,22 @@
+groups:
+  - name: tuagent
+    rules:
+      - alert: TuAgentHighRunFailureRate
+        expr: sum(rate(tuagent_runs_total{status="failed"}[10m])) / sum(rate(tuagent_runs_total[10m])) > 0.10
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "诊断运行失败率超过 10%"}
+      - alert: TuAgentSlowModelTurns
+        expr: histogram_quantile(0.95, sum by (le, model) (rate(tuagent_llm_turn_duration_seconds_bucket[10m]))) > 30
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "模型轮次 P95 超过 30 秒"}
+      - alert: TuAgentTelemetryQueryTimeouts
+        expr: sum(increase(tuagent_telemetry_query_timeouts_total[5m])) >= 3
+        labels: {severity: warning}
+        annotations: {summary: "五分钟内至少三次遥测查询超时"}
+      # Example daily USD budget. Adjust to the deployment's contracted prices.
+      - alert: TuAgentDailyEstimatedCost
+        expr: sum(increase(tuagent_estimated_cost_usd_total[24h])) > 100
+        labels: {severity: warning}
+        annotations: {summary: "过去 24 小时的估算费用超过 100 美元"}

@@ -16,6 +16,7 @@ from tuagent.trace import TraceRecorder, compose_event_handlers
 
 from app.core.config import ModelPrice
 from app.core.errors import AppError, not_found
+from app.core.logging import context
 from app.core.security import utc_now
 from app.models.tables import DiagnosisRecord, Message, RunTrace, Session, User
 from app.services import session_service
@@ -39,6 +40,7 @@ class ActiveRun:
     events: RunEvents
     previous_count: int
     price: ModelPrice | None = None
+    metric_model: str = "other"
     persisted_count: int = field(init=False)
     task: asyncio.Task | None = None
     abort_requested: bool = False
@@ -200,6 +202,9 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
     async with registry.guard(sid):
         await db.commit()
         session = await session_service.active_session(db, user, sid)
+        ctx = context.get()
+        if ctx:
+            ctx.session_id = sid
         fingerprint = None
         if idempotency_key is not None:
             if not re.fullmatch(r"[!-~]{1,128}", idempotency_key):
@@ -227,6 +232,8 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
                         "原诊断任务正在运行",
                         details={"run_id": saved.run_id},
                     )
+                if ctx:
+                    ctx.run_id = saved.run_id
                 return await replay(db, user, saved, state.settings.sse_queue_maxsize)
         registry.require_idle(sid)
         options = RunOptions.resolve(
@@ -254,6 +261,13 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
                 RunEvents(rid, state.settings.sse_queue_maxsize),
                 len(history),
                 state.settings.model_pricing_json.get(options.model_name),
+                metric_model=options.model_name
+                if options.model_name
+                in (
+                    state.settings.llm_default_model,
+                    *state.settings.model_pricing_json,
+                )
+                else "other",
             )
             await create_run_trace(
                 db, run, options, idempotency_key, fingerprint, registry
@@ -261,6 +275,8 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
         except BaseException:
             await limiter.release(rid, started=False)
             raise
+        if ctx:
+            ctx.run_id = rid
         registry.add(run)
         run.task = asyncio.create_task(
             execute(run, request, state), name=f"diagnosis-{rid}"
@@ -270,6 +286,7 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
 
 async def create_run_trace(db, run, options, idempotency_key, fingerprint, registry):
     now = utc_now()
+    ctx = context.get()
     db.add(
         RunTrace(
             run_id=run.id,
@@ -282,6 +299,8 @@ async def create_run_trace(db, run, options, idempotency_key, fingerprint, regis
             request_fingerprint=fingerprint,
             heartbeat_at=now,
             worker_id=registry.worker_id,
+            request_id=ctx.request_id if ctx else None,
+            trace_id=ctx.trace_id if ctx else None,
         )
     )
     await db.commit()
@@ -403,16 +422,19 @@ async def execute(run, request, state):
                 saved.last_checkpoint_at = saved.heartbeat_at
             run.persisted_count = point.total_history_len
 
+    trace = {}
+    usage = token_usage(None)
+    status, error_code = "failed", "persistence_error"
     try:
         try:
+            hooks = {"on_event": on_event, "on_checkpoint": checkpoint}
+            observer = state.flight_recorder.observer(run.user.id, run.id)
+            if observer is not None:
+                hooks["on_model_exchange"] = observer
             if request is None:
-                result = await run.agent.continue_run(
-                    on_event=on_event, on_checkpoint=checkpoint
-                )
+                result = await run.agent.continue_run(**hooks)
             else:
-                result = await run.agent.run(
-                    request.prompt, on_event=on_event, on_checkpoint=checkpoint
-                )
+                result = await run.agent.run(request.prompt, **hooks)
         except Exception as exc:  # noqa: BLE001 -- providers can raise arbitrary exceptions.
             logger.error("Agent failed in run %s (%s)", run.id, type(exc).__name__)
             result = RunResult("failed", (), 0, error_code="agent_error")
@@ -424,10 +446,12 @@ async def execute(run, request, state):
             records, usage = await settle(
                 run, result, trace, duration, usage, state.sessions
             )
+        status, error_code = result.status, result.error_code
         error = None
         if result.status == "failed":
             error = {
-                "code": result.error_code or "AGENT_ERROR", "message": "诊断运行失败"
+                "code": result.error_code or "AGENT_ERROR",
+                "message": "诊断运行失败",
             }
         run.events.finish(
             records,
@@ -442,7 +466,8 @@ async def execute(run, request, state):
         )
     except Exception as exc:  # noqa: BLE001 -- terminate the stream even on serialization errors.
         logger.error("Could not settle run %s (%s)", run.id, type(exc).__name__)
-        durable_usage = token_usage(None)
+        status, error_code = "failed", "persistence_error"
+        usage = token_usage(None)
         can_continue = False
         try:
             async with state.sessions.begin() as db:
@@ -452,7 +477,7 @@ async def execute(run, request, state):
                     "persistence_error",
                     utc_now(),
                 )
-                durable_usage = trace_usage(saved)
+                usage = trace_usage(saved)
                 can_continue = await can_resume_session(db, run.user, run.session_id)
         finally:
             run.events.finish(
@@ -461,7 +486,7 @@ async def execute(run, request, state):
                     "status": "failed",
                     "error_code": "persistence_error",
                     "duration_ms": (monotonic() - run.started) * 1000,
-                    "usage": durable_usage,
+                    "usage": usage,
                     "can_continue": can_continue,
                 },
                 {"code": "PERSISTENCE_ERROR", "message": "诊断运行结算失败"},
@@ -469,3 +494,12 @@ async def execute(run, request, state):
     finally:
         state.runs.release(run)
         await state.rate_limiter.release(run.id)
+        state.metrics.finished(run, status, error_code, usage, trace)
+        logger.info(
+            "run_finished",
+            extra={
+                "event": "run_finished",
+                "error_code": error_code,
+                "duration_ms": (monotonic() - run.started) * 1000,
+            },
+        )

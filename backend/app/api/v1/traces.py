@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 
 from app.core.deps import CurrentUser, Db
 from app.models.tables import RunTrace
@@ -14,6 +14,14 @@ router = APIRouter(tags=["traces"])
 @router.get("/runs/{run_id}/trace", response_model=TraceDetail)
 async def trace(run_id: str, db: Db, user: CurrentUser):
     return await require_owner(db, RunTrace, run_id, user)
+
+
+@router.get("/runs/{run_id}/replay")
+async def replay(
+    run_id: str, db: Db, user: CurrentUser, request: Request, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await request.app.state.flight_recorder.replay(db, user, run_id)
 
 
 @router.get("/traces", response_model=TracePage)

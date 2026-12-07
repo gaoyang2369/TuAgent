@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import inspect
 import logging
 from dataclasses import dataclass, replace
@@ -22,6 +23,8 @@ from .messages import (
 )
 from .model import (
     ContextTransform,
+    ModelExchange,
+    ModelExchangeHook,
     ModelMessage,
     ModelProvider,
     ModelReply,
@@ -31,6 +34,7 @@ from .model import (
     ModelUsage,
     _project_message,
 )
+from .redaction import redact_message, redact_text
 from .tools.executor import ToolExecutor, _tool_error
 
 _logger = logging.getLogger(__name__)
@@ -72,6 +76,7 @@ class _RunLoop:
         transform_context: ContextTransform | TokenBudgetCompactor | None,
         max_parallel_tools: int,
         on_event: EventHandler | None,
+        on_model_exchange: ModelExchangeHook | None = None,
         on_checkpoint: TurnCheckpointHook | None = None,
         max_run_seconds: float | None = None,
         max_tool_calls: int | None = None,
@@ -86,6 +91,7 @@ class _RunLoop:
         self._transform_context = transform_context
         self._max_parallel_tools = max_parallel_tools
         self._on_event = on_event
+        self._on_model_exchange = on_model_exchange
         self._on_checkpoint = on_checkpoint
         self._checkpoint_offset = len(history)
         self._max_run_seconds = max_run_seconds
@@ -189,6 +195,9 @@ class _RunLoop:
             self._check_abort()
             self._turn_usage = None
             self._turn_model = None
+            self._ttft_ms = None
+            self._model_duration_ms = None
+            self._stream_chunks = 0
             outcome = None
             self._emit("turn_start", turn=turn)
             try:
@@ -253,10 +262,10 @@ class _RunLoop:
         self._check_abort()
         try:
             reply = await self._read_reply(request, turn)
-        except Exception:
+        except Exception as exc:
             self._check_abort()
-            _logger.exception(
-                "Model call failed on turn %d of run %s", turn, self._run_id
+            _logger.error(
+                "Model call failed on turn %d of run %s (%s)", turn, self._run_id, type(exc).__name__
             )
             return _Outcome("failed", error_code="model_error")
 
@@ -268,26 +277,12 @@ class _RunLoop:
             and reply.usage is not None
         ):
             self._transform_context.calibrate(estimate, reply.usage.prompt_tokens)
+        error = _reply_error(reply)
+        if error is not None:
+            return _Outcome("failed", error_code=error)
         stop_reason = reply.stop_reason
-        if not isinstance(stop_reason, str) or stop_reason not in (
-            "stop",
-            "tool_calls",
-            "length",
-        ):
-            return _Outcome("failed", error_code="invalid_stop_reason")
-
         message = reply.message
-        if not isinstance(message, AssistantMessage) or not isinstance(
-            message.content, str
-        ):
-            return _Outcome("failed", error_code="invalid_assistant_message")
         calls = message.tool_calls
-        if stop_reason == "tool_calls" and not calls:
-            return _Outcome("failed", error_code="invalid_stop_reason")
-        call_error = _tool_call_error(calls)
-        if call_error is not None:
-            return _Outcome("failed", error_code=call_error)
-
         self._commit(message, turn=turn)
         outcome = None
         if (
@@ -365,30 +360,91 @@ class _RunLoop:
 
     async def _read_reply(self, request: ModelRequest, turn: int) -> ModelReply | None:
         reply = None
-        stream = self._provider.stream(request)
+        started = monotonic()
+        error = None
         try:
-            async for event in stream:
-                self._check_abort()
-                if reply is not None:
-                    raise ValueError("A model event followed the terminal reply")
-                if isinstance(event, ModelTextDelta):
-                    self._emit("text_delta", turn=turn, delta=event.text)
+            stream = self._provider.stream(request)
+            try:
+                async for event in stream:
+                    if isinstance(event, (ModelTextDelta, ModelReply)):
+                        if self._ttft_ms is None:
+                            self._ttft_ms = (monotonic() - started) * 1000
+                        self._stream_chunks += 1
                     self._check_abort()
-                elif isinstance(event, ModelReply):
-                    reply = event
-                    self._turn_model = event.model_name
-                    if event.usage is not None:
-                        self._turn_usage = event.usage
-                        self._usage = (
-                            self._usage + event.usage if self._usage else event.usage
-                        )
-                else:
-                    raise ValueError("Unexpected model event")
+                    if reply is not None:
+                        raise ValueError("A model event followed the terminal reply")
+                    if isinstance(event, ModelTextDelta):
+                        self._emit("text_delta", turn=turn, delta=event.text)
+                        self._check_abort()
+                    elif isinstance(event, ModelReply):
+                        reply = event
+                        self._turn_model = event.model_name
+                        if event.usage is not None:
+                            self._turn_usage = event.usage
+                            self._usage = (
+                                self._usage + event.usage
+                                if self._usage
+                                else event.usage
+                            )
+                    else:
+                        raise ValueError("Unexpected model event")
+            finally:
+                close = getattr(stream, "aclose", None)
+                if close is not None:
+                    await close()
+        except (Exception, asyncio.CancelledError) as exc:
+            if self._on_model_exchange is not None:
+                error = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
-            close = getattr(stream, "aclose", None)
-            if close is not None:
-                await close()
+            self._model_duration_ms = (monotonic() - started) * 1000
+            if self._on_model_exchange is not None:
+                await self._observe_exchange(request, turn, reply, error)
         return reply
+
+    async def _observe_exchange(
+        self,
+        request: ModelRequest,
+        turn: int,
+        reply: ModelReply | None,
+        error: str | None,
+    ) -> None:
+        try:
+            protocol_error = _reply_error(reply) if reply else "model_stream_incomplete"
+            message = (
+                redact_message(reply.message) if reply and not protocol_error else None
+            )
+            observed = self._on_model_exchange(
+                ModelExchange(
+                    run_id=self._run_id,
+                    turn=turn,
+                    system_prompt_sha256=hashlib.sha256(
+                        request.system_prompt.encode()
+                    ).hexdigest(),
+                    request_messages=tuple(
+                        redact_message(msg) for msg in request.messages
+                    ),
+                    tools_count=len(request.tools),
+                    reply_text=message.content if message else None,
+                    tool_calls=message.tool_calls if message else (),
+                    finish_reason=redact_text(reply.stop_reason)
+                    if reply and isinstance(reply.stop_reason, str)
+                    else None,
+                    usage=self._turn_usage,
+                    ttft_ms=self._ttft_ms,
+                    model_duration_ms=self._model_duration_ms,
+                    stream_chunks=self._stream_chunks,
+                    error_detail=redact_text(error) if error else protocol_error,
+                )
+            )
+            if inspect.isawaitable(observed):
+                await observed
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            _logger.warning("Model exchange observer cancelled")
+        except Exception:
+            _logger.warning("Model exchange observer failed")
 
     def _reserve_call(self, call: ToolCall) -> ToolResultMessage | None:
         if (
@@ -585,11 +641,25 @@ class _RunLoop:
             usage,
             tool_interval=tool_interval,
             model_name=self._turn_model if kind == "turn_end" else None,
+            ttft_ms=self._ttft_ms if kind == "turn_end" else None,
+            model_duration_ms=self._model_duration_ms if kind == "turn_end" else None,
+            stream_chunks=self._stream_chunks if kind == "turn_end" else 0,
         )
         try:
             self._on_event(event)
         except (Exception, asyncio.CancelledError):
             _logger.exception("Run event observer failed for %s", kind)
+
+
+def _reply_error(reply: ModelReply) -> str | None:
+    if reply.stop_reason not in ("stop", "tool_calls", "length"):
+        return "invalid_stop_reason"
+    message = reply.message
+    if not isinstance(message, AssistantMessage) or not isinstance(message.content, str):
+        return "invalid_assistant_message"
+    if reply.stop_reason == "tool_calls" and not message.tool_calls:
+        return "invalid_stop_reason"
+    return _tool_call_error(message.tool_calls)
 
 
 def _valid_model_message(message: ModelMessage) -> bool:

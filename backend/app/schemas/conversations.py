@@ -159,6 +159,8 @@ class TraceSummary(Resource):
 
 
 class TraceDetail(TraceSummary):
+    request_id: str | None
+    trace_id: str | None
     spans_json: dict | list | None
 
 

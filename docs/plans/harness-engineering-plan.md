@@ -16,8 +16,8 @@
 | **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ✅ 已验收 |
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/users.py` | 第 2 批交付 | ✅ 已验收 |
-| **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`observability.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ⬜ 待开始 |
-| **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0004_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⬜ 待开始 |
+| **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`services/metrics.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ✅ 已验收 |
+| **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0005_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⬜ 待开始 |
 
 > **收敛建议**：如果时间和精力有限，优先完成 **Stage J + Stage K + Stage L + Stage M**（P0 + 核心 P1），即可覆盖评估闭环、崩溃自愈、幂等、长会话 Token 控制与费用限流 80%+ 的工程价值；Stage N 与 Stage O 按上线与面试展示需求顺序推进。
 
@@ -150,17 +150,19 @@ cd backend
 打通 `X-Request-Id` / `traceparent` 与结构化 JSON 日志、补充 LLM 首字延迟（TTFT）与可选脱敏请求回放、暴露 `/metrics` 与 Prometheus 告警规则模板。
 
 ### N.2 任务拆解
-- [ ] **SDK TTFT 与 `on_model_exchange` 钩子（`src/tuagent/trace.py`、`loop.py`、`agent.py`）**：
+- [x] **SDK TTFT 与 `on_model_exchange` 钩子（`src/tuagent/trace.py`、`loop.py`、`agent.py`）**：
   - `_Turn` 新增 `ttft_ms`、`model_duration_ms`、`stream_chunks`；新增默认关闭的 `on_model_exchange` 回调以捕获每轮压缩后精确 `ModelRequest` 与终态摘要。
-- [ ] **后端结构化日志、请求追踪与 Flight Recorder（`backend/app/core/logging.py`、`flight_recorder.py`、`main.py`、`api/v1/traces.py`）**：
+- [x] **后端结构化日志、请求追踪与 Flight Recorder（`backend/app/core/logging.py`、`flight_recorder.py`、`main.py`、`api/v1/traces.py`）**：
   - 增加 `RequestContextMiddleware`（生成/透传 `X-Request-Id` 与 `traceparent`，绑定 `contextvars`）；`run_traces` 落库 `request_id`、`trace_id`。
   - 实现 `ENABLE_RUN_FLIGHT_RECORDER` 控制的 gzip JSONL 脱敏快照写入（`storage/traces/{user_id}/{run_id}.jsonl.gz`）与 `GET /api/v1/runs/{run_id}/replay`（严格 owner/admin 权限）。
-- [ ] **Prometheus `/metrics` 与告警规则（`backend/app/services/metrics.py`、`api/v1/metrics.py`、`deploy/alerts.yml`）**：
+- [x] **Prometheus `/metrics` 与告警规则（`backend/app/services/metrics.py`、`api/v1/metrics.py`、`deploy/alerts.yml`）**：
   - 记录活跃 run、状态/错误码分布、LLM TTFT/耗时、工具耗时、遥测建连/查询耗时、Token 与估算费用；鉴权保护 `GET /api/v1/metrics`。
   - 编写 `deploy/alerts.yml` 告警规则模板与 `backend/tests/test_observability.py`。
 
 ### N.3 验收标准
 核心与后端全套测试和 Ruff 通过；确认默认关闭 Flight Recorder 时无额外磁盘写入、开启后回放内容无明文密钥且非归属普通用户访问返回 404/403；证据写入 `docs/evidence/harness-stage-n-verification.md` 并原子提交。
+
+2026-12-08 已完成，见 [Stage N 验收记录](../evidence/harness-stage-n-verification.md)。
 
 ---
 
@@ -170,7 +172,7 @@ cd backend
 解除多实例扩容的架构紧耦合，提供面向 Prompt/模型迭代的配置级灰度与自动回退，并交付可复现的多用户压测与灾备恢复演练脚本。
 
 ### O.2 任务拆解
-- [ ] **协调与队列抽象（`backend/alembic/versions/0004_worker_leases_and_canary.py`、`backend/app/services/coordination.py`、`manual_jobs.py`）**：
+- [ ] **协调与队列抽象（`backend/alembic/versions/0005_worker_leases_and_canary.py`、`backend/app/services/coordination.py`、`manual_jobs.py`）**：
   - 抽离 `SessionLockBackend`（内置 `InProcessSessionLock`、`MySQLSessionLeaseLock`，可选 `RedisSessionLock` 扩展位）。
   - 为 `manual_jobs` 增加 `worker_id`、`locked_until`、`attempt_count`，支持基于数据库租约的任务认领与超时重试（MySQL 8 使用 `SKIP LOCKED`，SQLite 测试环境平滑兼容）。
 - [ ] **Prompt/模型配置级灰度（`backend/app/services/canary.py`、`agent_factory.py`）**：
