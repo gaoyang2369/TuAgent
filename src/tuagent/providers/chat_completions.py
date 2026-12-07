@@ -66,6 +66,10 @@ class ChatCompletionsProvider:
         self._client = client
         self._extra_body = dict(extra_body) if extra_body is not None else None
 
+    @property
+    def model_name(self) -> str:
+        return self._model
+
     async def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         messages: list[ChatCompletionMessageParam] = []
         if request.system_prompt:

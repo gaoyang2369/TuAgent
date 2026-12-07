@@ -1,7 +1,15 @@
+from decimal import Decimal
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, PositiveInt, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 
@@ -48,6 +56,17 @@ class DatabaseSettings(BaseSettings):
         return self
 
 
+class ModelPrice(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
+
+    def estimate(self, inputs: int, outputs: int) -> Decimal:
+        return ((inputs * self.input + outputs * self.output) / 1_000_000).quantize(
+            Decimal("0.000001")
+        )
+
+
 class Settings(DatabaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_base_url: str = "https://api.deepseek.com"
@@ -58,6 +77,13 @@ class Settings(DatabaseSettings):
     ollama_base_url: str = ""
     embedding_model: str = "qwen3-embedding:8b"
     sse_ping_seconds: PositiveInt = 15
+    sse_queue_maxsize: PositiveInt = 512
+    max_concurrent_runs: PositiveInt = 20
+    max_user_concurrent_runs: PositiveInt = 2
+    runs_per_minute_per_user: PositiveInt = 10
+    model_pricing_json: dict[str, ModelPrice] = Field(default_factory=dict)
+    default_user_daily_tokens: int = Field(default=500_000, ge=0)
+    default_user_daily_cost_usd: Decimal = Field(default=Decimal(0), ge=0)
     agent_max_run_seconds: float = Field(default=180.0, gt=0, allow_inf_nan=False)
     jwt_secret_key: SecretStr = Field(min_length=32)
     jwt_access_minutes: PositiveInt = 30

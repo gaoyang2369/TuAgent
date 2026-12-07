@@ -56,6 +56,7 @@ class _Tool(_Span):
 @dataclass(kw_only=True)
 class _Turn(_Span):
     turn: int
+    model_name: str | None = None
     tools: list[_Tool] = field(default_factory=list)
 
 
@@ -95,6 +96,7 @@ class TraceRecorder:
             self._tools[key].clear()
         elif event.kind == "turn_end":
             run.turns[-1].finish(event, now)
+            run.turns[-1].model_name = event.model_name
         elif event.kind == "message" and isinstance(event.message, AssistantMessage):
             for call in event.message.tool_calls:
                 tool = _Tool(tool_call_id=call.id, name=call.name)

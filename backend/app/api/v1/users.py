@@ -1,12 +1,34 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.core.deps import Admin, CurrentUser, Db
+from app.core.deps import Admin, Config, CurrentUser, Db
 from app.schemas.users import Profile, PublicUser, UpdateUser, UserPage
-from app.services import user_service
+from app.services import quota_service, user_service
 
 router = APIRouter(tags=["users"])
+
+
+@router.get("/users/me/quota")
+async def my_quota(db: Db, user: CurrentUser, settings: Config):
+    return await quota_service.current_quota(db, user, settings)
+
+
+@router.get("/admin/usage/summary")
+async def usage_summary(db: Db, admin: Admin, day: date | None = None):
+    return await quota_service.usage_summary(db, admin, day)
+
+
+@router.patch("/admin/users/{user_id}/quota")
+async def update_quota(
+    user_id: str,
+    changes: quota_service.QuotaPatch,
+    db: Db,
+    admin: Admin,
+    settings: Config,
+):
+    return await quota_service.update_quota(db, admin, user_id, changes, settings)
 
 
 @router.get("/admin/overview")

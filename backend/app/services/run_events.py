@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 from dataclasses import asdict
 
@@ -37,21 +38,71 @@ def completed_plan(result):
         return None
 
 
+class EventQueue(asyncio.Queue):
+    """On overflow discard lower-priority frames while retaining chronological order."""
+
+    @staticmethod
+    def priority(chunk):
+        if chunk.startswith("event: run_start\n"):
+            return 3
+        if chunk.startswith(("event: tool_end\n", "event: plan_update\n")):
+            return 2
+        return 0 if chunk.startswith("event: text_delta\n") else 1
+
+    def offer(self, chunk):
+        if not self.full():
+            self.put_nowait(chunk)
+            return True
+        priority = self.priority(chunk)
+        if priority:
+            victim = min(self._queue, key=self.priority)
+            if self.priority(victim) <= priority:
+                self._queue.remove(victim)
+                self.task_done()
+                self.put_nowait(chunk)
+        return False
+
+
 class RunEvents:
-    def __init__(self, run_id):
+    def __init__(self, run_id, maxsize=512):
         self.run_id = run_id
-        self.queue = asyncio.Queue()
+        self.queue = EventQueue(maxsize=maxsize)
+        self.final_events = None
+        self.overflow_logged = False
         self.sequence = 0
         self.names = {}
         self.results = {}
         self.started = {}
         self.received_delta = False
 
-    def send(self, kind, **fields):
+    def _frame(self, kind, fields):
         self.sequence += 1
-        self.queue.put_nowait(
-            frame(kind, dict(run_id=self.run_id, sequence=self.sequence, **fields))
-        )
+        return frame(kind, dict(run_id=self.run_id, sequence=self.sequence, **fields))
+
+    def send(self, kind, **fields):
+        if not self.queue.offer(self._frame(kind, fields)) and not self.overflow_logged:
+            self.overflow_logged = True
+            logging.getLogger(__name__).warning(
+                "SSE buffer full for run %s", self.run_id
+            )
+
+    def finish(self, records, end, error=None, *, replay_text=None):
+        # Pull terminal frames from the settled archive snapshot as the reader drains.
+        # No blocked producer or extra encoded copies, even on disconnect.
+        def terminal():
+            if replay_text:
+                yield self._frame("text_delta", replay_text)
+            for rid, record in records:
+                yield self._frame(
+                    "diagnosis_record", {"record_id": rid, "record": record}
+                )
+            if error:
+                yield self._frame("error", error)
+            yield self._frame("run_end", end)
+
+        self.final_events = terminal()
+        if self.queue.empty():
+            self.queue.put_nowait(None)
 
     def observe(self, event):
         if event.kind in ("run_start", "run_end"):
@@ -111,12 +162,14 @@ class RunEvents:
             self.send(event.kind, turn=event.turn)
 
     async def stream(self, ping_seconds):
-        while True:
+        while self.final_events is None or not self.queue.empty():
             try:
                 chunk = await asyncio.wait_for(self.queue.get(), ping_seconds)
             except TimeoutError:
                 yield frame("ping", {"ts": time.time()})
                 continue
             if chunk is None:
-                return
+                break
+            yield chunk
+        for chunk in self.final_events:
             yield chunk

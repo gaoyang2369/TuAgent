@@ -12,6 +12,7 @@ from app.core.database import business_engine
 from app.core.errors import install_error_handlers
 from app.services.agent_factory import AgentFactory
 from app.services.manual_jobs import ManualJobRunner
+from app.services.rate_limit import MemoryRateLimiter
 from app.services.runtime_service import ActiveRunRegistry
 
 
@@ -43,6 +44,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="TuAgent", lifespan=lifespan)
     app.state.settings = settings
+    app.state.rate_limiter = MemoryRateLimiter(
+        settings.max_concurrent_runs, settings.runs_per_minute_per_user
+    )
     app.state.runs = ActiveRunRegistry()
     app.state.agent_factory = factory
     app.state.telemetry_source = factory.source
@@ -59,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ],
         expose_headers=[
             "X-Request-Id",
+            "Retry-After",
             "Accept-Ranges",
             "Content-Range",
             "Content-Length",

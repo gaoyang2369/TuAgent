@@ -10,12 +10,13 @@ logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
-    def __init__(self, status: int, code: str, message: str, *, details=None):
+    def __init__(self, status: int, code: str, message: str, *, details=None, headers=None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.details = details
+        self.headers = headers
 
 
 def unauthorized():
@@ -63,7 +64,7 @@ def install_error_handlers(app: FastAPI):
 
     @app.exception_handler(AppError)
     async def application_error(request, exc):
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else exc.headers
         return error_response(
             request, exc.status, exc.code, exc.message, headers, exc.details
         )

@@ -14,6 +14,7 @@ from tuagent.loop import _can_continue
 from tuagent.messages import RunResult, UserMessage
 from tuagent.trace import TraceRecorder, compose_event_handlers
 
+from app.core.config import ModelPrice
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
 from app.models.tables import DiagnosisRecord, Message, RunTrace, Session, User
@@ -22,6 +23,8 @@ from app.services.agent_factory import RunOptions
 from app.services.diagnosis_service import accepted_record
 from app.services.history_tool import HistorySearch
 from app.services.ownership import require_owner, user_scoped_query
+from app.services.quota_service import check_admission
+from app.services.rate_limit import RateLimiterBackend
 from app.services.run_events import RunEvents, token_usage
 
 logger = logging.getLogger(__name__)
@@ -35,6 +38,7 @@ class ActiveRun:
     agent: Agent
     events: RunEvents
     previous_count: int
+    price: ModelPrice | None = None
     persisted_count: int = field(init=False)
     task: asyncio.Task | None = None
     abort_requested: bool = False
@@ -145,8 +149,8 @@ async def can_resume_session(db, user, sid):
     return tail in ("user", "tool_result")
 
 
-async def replay(db, user, saved):
-    events = RunEvents(saved.run_id)
+async def replay(db, user, saved, maxsize):
+    events = RunEvents(saved.run_id, maxsize)
     events.send(
         "run_start",
         session_id=saved.session_id,
@@ -161,28 +165,30 @@ async def replay(db, user, saved):
         .order_by(Message.seq_no.desc())
         .limit(1)
     )
+    replay_text = None
     if last and last.role == "assistant" and not last.tool_calls_json and last.content:
-        events.send("text_delta", turn=saved.turns_count, delta=last.content)
+        replay_text = {"turn": saved.turns_count, "delta": last.content}
     records = await db.scalars(
         run_records(user, saved.session_id, saved.run_id).order_by(
             DiagnosisRecord.created_at, DiagnosisRecord.id
         )
     )
-    for record in records:
-        events.send("diagnosis_record", record_id=record.id, record=record.record_json)
+    archived = [(record.id, record.record_json) for record in records]
+    error = None
     if saved.status == "failed":
-        events.send(
-            "error", code=saved.error_code or "AGENT_ERROR", message="诊断运行失败"
-        )
-    events.send(
-        "run_end",
-        status=saved.status,
-        error_code=saved.error_code,
-        duration_ms=saved.duration_ms,
-        can_continue=await can_resume_session(db, user, saved.session_id),
-        usage=trace_usage(saved),
+        error = {"code": saved.error_code or "AGENT_ERROR", "message": "诊断运行失败"}
+    events.finish(
+        archived,
+        {
+            "status": saved.status,
+            "error_code": saved.error_code,
+            "duration_ms": saved.duration_ms,
+            "can_continue": await can_resume_session(db, user, saved.session_id),
+            "usage": trace_usage(saved),
+        },
+        error,
+        replay_text=replay_text,
     )
-    events.queue.put_nowait(None)
     await db.commit()
     return ReplayedRun(events)
 
@@ -221,46 +227,69 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
                         "原诊断任务正在运行",
                         details={"run_id": saved.run_id},
                     )
-                return await replay(db, user, saved)
+                return await replay(db, user, saved, state.settings.sse_queue_maxsize)
         registry.require_idle(sid)
-        history = session_service.db_messages_to_tuagent(
-            await session_service.history(db, user, sid)
-        )
-        if request is None and not _can_continue(history):
-            raise AppError(400, "VALIDATION_ERROR", "当前会话历史无法续跑")
         options = RunOptions.resolve(
-            session, request, state.settings,
+            session,
+            request,
+            state.settings,
             history_search=HistorySearch(user.id, state.sessions),
         )
-        agent = state.agent_factory(options, history)
+        user_limit = await check_admission(db, user, state.settings, options.model_name)
         rid = str(uuid4())
-        run = ActiveRun(rid, sid, user, agent, RunEvents(rid), len(history))
-        now = utc_now()
-        db.add(
-            RunTrace(
-                run_id=rid,
-                user_id=user.id,
-                session_id=sid,
-                started_at=now,
-                model_name=options.model_name,
-                status="running",
-                idempotency_key=idempotency_key,
-                request_fingerprint=fingerprint,
-                heartbeat_at=now,
-                worker_id=registry.worker_id,
+        limiter: RateLimiterBackend = state.rate_limiter
+        await limiter.acquire(user.id, rid, user_limit)
+        try:
+            history = session_service.db_messages_to_tuagent(
+                await session_service.history(db, user, sid)
             )
-        )
-        await db.commit()
+            if request is None and not _can_continue(history):
+                raise AppError(400, "VALIDATION_ERROR", "当前会话历史无法续跑")
+            agent = state.agent_factory(options, history)
+            run = ActiveRun(
+                rid,
+                sid,
+                user,
+                agent,
+                RunEvents(rid, state.settings.sse_queue_maxsize),
+                len(history),
+                state.settings.model_pricing_json.get(options.model_name),
+            )
+            await create_run_trace(
+                db, run, options, idempotency_key, fingerprint, registry
+            )
+        except BaseException:
+            await limiter.release(rid, started=False)
+            raise
         registry.add(run)
-        run.events.send(
-            "run_start",
-            session_id=sid,
-            started_at=now.isoformat(timespec="milliseconds") + "Z",
-        )
         run.task = asyncio.create_task(
             execute(run, request, state), name=f"diagnosis-{rid}"
         )
         return run
+
+
+async def create_run_trace(db, run, options, idempotency_key, fingerprint, registry):
+    now = utc_now()
+    db.add(
+        RunTrace(
+            run_id=run.id,
+            user_id=run.user.id,
+            session_id=run.session_id,
+            started_at=now,
+            model_name=options.model_name,
+            status="running",
+            idempotency_key=idempotency_key,
+            request_fingerprint=fingerprint,
+            heartbeat_at=now,
+            worker_id=registry.worker_id,
+        )
+    )
+    await db.commit()
+    run.events.send(
+        "run_start",
+        session_id=run.session_id,
+        started_at=now.isoformat(timespec="milliseconds") + "Z",
+    )
 
 
 async def abort_run(db, user, rid, registry):
@@ -320,6 +349,10 @@ async def persist_progress(db, run, messages, end, turns, usage):
     saved.input_tokens = max(usage["input_tokens"], saved.input_tokens)
     saved.output_tokens = max(usage["output_tokens"], saved.output_tokens)
     saved.total_tokens = max(usage["total_tokens"], saved.total_tokens)
+    if run.price is not None:
+        saved.estimated_cost_usd = run.price.estimate(
+            saved.input_tokens, saved.output_tokens
+        )
     saved.turns_count = max(turns, saved.turns_count)
     saved.tool_calls_count += sum(len(row.tool_calls_json or ()) for row in rows)
     saved.heartbeat_at = now
@@ -391,19 +424,21 @@ async def execute(run, request, state):
             records, usage = await settle(
                 run, result, trace, duration, usage, state.sessions
             )
-        for rid, record in records:
-            run.events.send("diagnosis_record", record_id=rid, record=record)
+        error = None
         if result.status == "failed":
-            run.events.send(
-                "error", code=result.error_code or "AGENT_ERROR", message="诊断运行失败"
-            )
-        run.events.send(
-            "run_end",
-            status=result.status,
-            error_code=result.error_code,
-            duration_ms=duration,
-            usage=usage,
-            can_continue=_can_continue(run.agent.history),
+            error = {
+                "code": result.error_code or "AGENT_ERROR", "message": "诊断运行失败"
+            }
+        run.events.finish(
+            records,
+            {
+                "status": result.status,
+                "error_code": result.error_code,
+                "duration_ms": duration,
+                "usage": usage,
+                "can_continue": _can_continue(run.agent.history),
+            },
+            error,
         )
     except Exception as exc:  # noqa: BLE001 -- terminate the stream even on serialization errors.
         logger.error("Could not settle run %s (%s)", run.id, type(exc).__name__)
@@ -420,17 +455,17 @@ async def execute(run, request, state):
                 durable_usage = trace_usage(saved)
                 can_continue = await can_resume_session(db, run.user, run.session_id)
         finally:
-            run.events.send(
-                "error", code="PERSISTENCE_ERROR", message="诊断运行结算失败"
-            )
-            run.events.send(
-                "run_end",
-                status="failed",
-                error_code="persistence_error",
-                duration_ms=(monotonic() - run.started) * 1000,
-                usage=durable_usage,
-                can_continue=can_continue,
+            run.events.finish(
+                [],
+                {
+                    "status": "failed",
+                    "error_code": "persistence_error",
+                    "duration_ms": (monotonic() - run.started) * 1000,
+                    "usage": durable_usage,
+                    "can_continue": can_continue,
+                },
+                {"code": "PERSISTENCE_ERROR", "message": "诊断运行结算失败"},
             )
     finally:
         state.runs.release(run)
-        run.events.queue.put_nowait(None)
+        await state.rate_limiter.release(run.id)

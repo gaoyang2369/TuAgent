@@ -49,6 +49,7 @@ class ModelReply:
     message: AssistantMessage
     stop_reason: Literal["stop", "tool_calls", "length"] = "stop"
     usage: ModelUsage | None = None
+    model_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

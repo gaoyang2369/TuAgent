@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from openai import AsyncOpenAI
 from tuagent.diagnosis.runner import build_diagnosis_agent
 from tuagent.providers.chat_completions import ChatCompletionsProvider
+from tuagent.providers.resilient import ResilientModelProvider
 from tuagent.telemetry.contracts import TableName, WindowArgs
 from tuagent.telemetry.mysql import MySQLConfig, MySQLTelemetrySource
 
@@ -87,6 +88,7 @@ class AgentFactory:
             self.client = AsyncOpenAI(
                 api_key=self.settings.llm_api_key.get_secret_value(),
                 base_url=self.settings.llm_base_url,
+                max_retries=0,
             )
         provider = ChatCompletionsProvider(
             options.model_name,
@@ -104,7 +106,7 @@ class AgentFactory:
             )
         aliases = device_aliases()
         agent = build_diagnosis_agent(
-            provider,
+            ResilientModelProvider(provider, model_name=options.model_name),
             options.index_dir,
             source=self.source,
             default_source=options.source,

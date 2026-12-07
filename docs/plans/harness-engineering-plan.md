@@ -15,7 +15,7 @@
 | **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
 | **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ✅ 已验收 |
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ✅ 已验收 |
-| **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/admin.py` | 第 2 批交付 | ⬜ 待开始 |
+| **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/users.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`observability.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ⬜ 待开始 |
 | **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0004_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⬜ 待开始 |
 
@@ -124,19 +124,22 @@ cd backend
 补齐模型 429/5xx 弹性恢复、后端慢连接内存背压、全局/单用户并发与速率护栏，以及模型定价与每日 Token/金额配额管理。
 
 ### M.2 任务拆解
-- [ ] **SDK 弹性模型包装器（`src/tuagent/providers/resilient.py`）**：
+- [x] **SDK 弹性模型包装器（`src/tuagent/providers/resilient.py`）**：
   - 实现 `ResilientModelProvider`：仅在首包 `ModelTextDelta` 之前对 429/5xx/连接超时执行 Full-Jitter 指数退避（遵守 `Retry-After` 与取消信号），支持可选 `fallback_provider`；流已产出分片后禁止透明重试。
   - 补充 `tests/test_resilient_provider.py`。
-- [ ] **有界 SSE 队列与速率/并发限流（`backend/app/services/run_events.py`、`rate_limit.py`、`runtime_service.py`、`core/config.py`）**：
+- [x] **有界 SSE 队列与速率/并发限流（`backend/app/services/run_events.py`、`rate_limit.py`、`runtime_service.py`、`core/config.py`）**：
   - `RunEvents.queue` 改为有界队列（默认 `maxsize=512`），满队保护内存并优先投递终态/归档/错误事件。
   - 落地 `RateLimiterBackend` 协议与默认内存实现（全局并发、单用户并发、单用户 RPM），超限返回 `429 RATE_LIMITED` + `Retry-After`。
-- [ ] **模型定价、配额表与管理 API（`backend/alembic/versions/0003_quotas_and_cost.py`、`quota_service.py`、`api/v1/admin.py`、`api/v1/users.py`）**：
+- [x] **模型定价、配额表与管理 API（`backend/alembic/versions/0003_quotas_and_cost.py`、`quota_service.py`、`api/v1/users.py`）**：
   - `run_traces` 增加 `estimated_cost_usd`；新增 `user_quotas` 表。
   - `start_run` 前核验日 Token/金额配额，超限返回 `429 QUOTA_EXCEEDED`。
   - 新增 `GET /api/v1/users/me/quota`、`GET /api/v1/admin/usage/summary`、`PATCH /api/v1/admin/users/{user_id}/quota`（严格 RBAC 校验）。
   - 补充 `backend/tests/test_rate_limit_and_quota.py`；同步 `backend/.env.example` 与 `docs/architecture/api-contract.md`。
 
 ### M.3 验收标准
+
+2026-12-07 已完成，见 [Stage M 验收记录](../evidence/harness-stage-m-verification.md)。
+
 同 Stage K 验收命令全部通过，新增测试覆盖 429 退避、首包后不重试、背压不卡死、配额超限与管理员 RBAC 拦截；证据写入 `docs/evidence/harness-stage-m-verification.md` 并原子提交。
 
 ---

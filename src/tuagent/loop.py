@@ -98,6 +98,7 @@ class _RunLoop:
         self._errors: dict[str, tuple[str, int]] = {}
         self._usage: ModelUsage | None = None
         self._turn_usage: ModelUsage | None = None
+        self._turn_model: str | None = None
         self._tool_intervals: dict[str, tuple[float, float]] = {}
         self._run_id = uuid4().hex
         self._sequence = 0
@@ -187,6 +188,7 @@ class _RunLoop:
         for turn in range(1, self._max_turns + 1):
             self._check_abort()
             self._turn_usage = None
+            self._turn_model = None
             outcome = None
             self._emit("turn_start", turn=turn)
             try:
@@ -374,6 +376,7 @@ class _RunLoop:
                     self._check_abort()
                 elif isinstance(event, ModelReply):
                     reply = event
+                    self._turn_model = event.model_name
                     if event.usage is not None:
                         self._turn_usage = event.usage
                         self._usage = (
@@ -581,6 +584,7 @@ class _RunLoop:
             error_code,
             usage,
             tool_interval=tool_interval,
+            model_name=self._turn_model if kind == "turn_end" else None,
         )
         try:
             self._on_event(event)

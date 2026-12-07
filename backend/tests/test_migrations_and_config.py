@@ -17,6 +17,7 @@ from app.models.tables import Base
 
 TABLES = {
     "users",
+    "user_quotas",
     "refresh_tokens",
     "sessions",
     "messages",
@@ -62,7 +63,7 @@ def test_migration_round_trip(db_url, migration_config):
             ("updated_at", 1),
         ]
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0002",
+            "0003",
         )
         command.downgrade(migration_config, "base")
         assert tables() == {"alembic_version"}
@@ -88,7 +89,7 @@ def test_mysql_offline_ddl(monkeypatch, migration_config):
         "ON DELETE CASCADE",
     ):
         assert clause in sql
-    command.downgrade(migration_config, "0001:base", sql=True)
+    command.downgrade(migration_config, "head:base", sql=True)
     sql = migration_config.output_buffer.getvalue()
     assert all(f"DROP TABLE {name};" in sql for name in TABLES)
 

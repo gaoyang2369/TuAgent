@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -282,6 +284,9 @@ class RunTrace(Base):
     last_checkpoint_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME)
     heartbeat_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME)
     worker_id: Mapped[str | None] = mapped_column(String(64))
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), server_default="0"
+    )
 
     __table_args__ = (
         Index("idx_traces_user_time", "user_id", started_at.desc()),
@@ -297,6 +302,22 @@ class RunTrace(Base):
         Index("idx_traces_status_heartbeat", "status", "heartbeat_at"),
         {**MYSQL_OPTIONS, "comment": "Agent 运行 Trace 与用量表"},
     )
+
+
+class UserQuota(Base):
+    __tablename__ = "user_quotas"
+    user_id: Mapped[str] = mapped_column(
+        CHAR(36),
+        ForeignKey("users.id", name="fk_quota_user", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    daily_token_limit: Mapped[int | None] = mapped_column(BIG_UINT)
+    daily_cost_limit_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    max_concurrent_runs: Mapped[int | None] = mapped_column(TINY_UINT)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTC_DATETIME, server_default=TimestampDefault()
+    )
+    __table_args__ = MYSQL_OPTIONS
 
 
 class DiagnosisRecord(Base):

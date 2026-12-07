@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
@@ -152,6 +153,7 @@ class TraceSummary(Resource):
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    estimated_cost_usd: Decimal
     started_at: datetime
     finished_at: datetime | None
 

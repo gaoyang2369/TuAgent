@@ -40,6 +40,9 @@ Authorization: Bearer <access_token>
 | 404 | `NOT_FOUND` | 资源不存在或**不属于当前用户**（防 IDOR：统一返回 404 不泄露他人资源是否存在） |
 | 409 | `SESSION_BUSY` / `DUPLICATE_RESOURCE` | 会话正在运行中，或用户名/邮箱/同域 PDF SHA-256 重复 |
 | 422 | `MANUAL_IMPORT_INVALID` | PDF 元数据或页码格式不合法 |
+| 429 | `RATE_LIMITED` | 全局或用户并发已满，或用户滚动 60 秒内启动次数达到上限。响应头 `Retry-After` 给出建议等待秒数 |
+| 429 | `QUOTA_EXCEEDED` | 当前用户当日累计 Token 或估算金额达到配额 |
+| 503 | `MODEL_PRICE_UNAVAILABLE` | 已启用金额限额，请求模型缺少计费单价 |
 | 500 | `INTERNAL_ERROR` | 服务端未预期错误 |
 | 503 | `DATABASE_UNAVAILABLE` | 健康检查无法连接应用业务库 |
 
@@ -57,6 +60,15 @@ Authorization: Bearer <access_token>
 | `GET` | `/api/v1/users/me` | 登录用户 | 获取当前登录用户信息与配额统计 |
 | `GET` | `/api/v1/admin/users` | `admin` | 分页查看用户列表、角色与启停状态 |
 | `PATCH` | `/api/v1/admin/users/{user_id}` | `admin` | 修改用户 `role` 或 `is_active` 状态 |
+| `GET` | `/api/v1/users/me/quota` | 登录用户 | 本人当日用量、有效配额与余额 |
+| `PATCH` | `/api/v1/admin/users/{user_id}/quota` | `admin` | 部分更新指定用户配额，返回更新后的当日用量与有效限额 |
+| `GET` | `/api/v1/admin/usage/summary?day=YYYY-MM-DD` | `admin` | 默认 UTC 当日，按用户及模型聚合 |
+
+配额响应含 `day`、`daily_token_limit`、`daily_cost_limit_usd`、`max_concurrent_runs`、`used_tokens`、`estimated_cost_usd`、`remaining_tokens` 和 `remaining_cost_usd`。PATCH 可提交三个限额字段中的任意组合。省略保留原值，显式 `null` 恢复部署默认值。金额限额为 0 时关闭金额检查，余额返回 `null`。Token 限额为 0 时停止该用户的新运行。并发覆盖范围为 1～255。
+
+管理员汇总返回 `{day, items}`，每项含 `user_id`、`model_name`、`runs`、`failed_runs`、`error_rate`、输入/输出/总 Token（`input_tokens`、`output_tokens`、`total_tokens`）及 `estimated_cost_usd`。错误率为 failed 运行数除以该组运行总数。
+
+用量按 Run 的 UTC 开始日期归属，包含运行中已提交的检查点。检查点与终态以供应商上报的累计输入、输出用量，按启动时配置的每百万 Token 美元单价重算至六位小数。部署可通过 `MODEL_PRICING_JSON` 设置模型对应的 `input`、`output` 单价。缺少价目的旧记录及仅按 Token 准入的未定价运行，估算费用记 0。Trace 详情与列表均返回 `estimated_cost_usd`。
 
 登录成功响应示例：
 ```json
@@ -133,6 +145,10 @@ Authorization: Bearer <access_token>
 Phase 2 使用单个 ASGI worker 管理活跃 Agent。每个运行的 UUID 同时用于 SSE、abort、消息关联及 Trace 查询；除心跳外，事件序号按发送顺序递增。消息、会话统计、终态 Trace 与诊断记录提交后，服务端才发送 `diagnosis_record` 和 `run_end`。断连会触发中止，随后可以通过会话详情和 Trace 查询结算结果。
 
 **Stage K 的轮次持久化与恢复**。每个已完成轮次的助手消息及配对工具回执在下一次模型调用前提交。会话详情可立即读到本轮消息、用量与已接受的归档。流上的归档通知仍按原有结算顺序发送。单 Worker 启动时将遗留 `running` Trace 标记为 `failed / process_interrupted`。历史末尾是用户消息或已结算的工具回执时，客户端可用 `POST /sessions/{session_id}/continue` 创建一次新运行，从已提交历史继续。首轮尚未提交就崩溃时，该轮输入与工具执行结果可能尚未持久化。
+
+**Stage M 的运行准入与慢连接**。运行与续跑共用配额检查及限流器，已完成的同键重放可直接读取。默认全局并发 20、每用户并发 2、每用户每分钟 10 次。新运行检查此时已落库的用量，已获准的运行可在随后结算时跨过日限额。Web 模型在首个可见分片前最多重试两次，分片发出后中断以 `model_stream_incomplete` 收敛。SDK 可注入备用提供者，Trace 的每轮 `model_name` 记录提供者返回或装配时指定的模型名。
+
+实时队列默认容纳 512 帧。慢连接积压时优先保留启动、工具结束和规划更新，序号可能跳号；客户端可在结算后读取会话完整消息。队列耗尽后按序读取持久化归档通知、错误与 `run_end`，这些结算帧不与实时分片争抢容量。
 
 **运行与续跑的幂等请求**。两个 POST 端点均接受可选 `Idempotency-Key`，值为 1～128 个可见 ASCII 字符（区分大小写，排除空格），CORS 允许此头。不传时每次按普通新请求处理。键的作用域为当前用户与会话。指纹覆盖操作类型、去首尾空白并统一 CRLF 的 prompt、显式非空覆盖参数，按键名排序后取 SHA-256。重试时，服务端先校验会话归属，再查原运行。
 

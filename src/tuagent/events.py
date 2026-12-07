@@ -33,6 +33,7 @@ class RunEvent:
     # Actual execution interval, independent of ordered tool-result delivery.
     tool_interval: tuple[float, float] | None = field(default=None, kw_only=True)
     usage: ModelUsage | None = None
+    model_name: str | None = None
 
 
 EventHandler: TypeAlias = Callable[[RunEvent], None]
