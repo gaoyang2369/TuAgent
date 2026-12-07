@@ -12,7 +12,7 @@
 
 | 阶段 | 优先级 | 目标 | 核心改动范围 | 建议节奏 | 状态 |
 |---|---|---|---|---|---|
-| **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ⬜ 待开始 |
+| **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
 | **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ⬜ 待开始 |
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ⬜ 待开始 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/admin.py` | 第 2 批交付 | ⬜ 待开始 |
@@ -29,14 +29,17 @@
 建立面向整次工业诊断的固定冻结任务集与自动化评分流水线，填补当前只有手册检索盲测（`tests/manual_eval/`）而缺少端到端诊断质量与成本定量对照的空白。
 
 ### J.2 任务拆解
-- [ ] 创建 `tests/diagnosis_eval/protocol_v1.json`：冻结协议版本、必选指标口径、A/B 回归门禁阈值（如 `pass_rate` 不得下降、`forbidden_tool_violation_rate` 不得上升、`p95_duration_ms` 与 `estimated_cost_usd` 增幅预警）。
-- [ ] 创建 `tests/diagnosis_eval/fixtures/`：构造确定性离线遥测数据源（覆盖 F30002 母线过压、F07011 超温+A07910 前兆、F07900 堵转、正常平稳设备及缺失时段）与小型冻结手册测试索引，确保离线零外网即可 100% 复现。
-- [ ] 创建 `tests/diagnosis_eval/tasks_v1.json`：编写 18～24 道分层任务（含 `dev` / `holdout` 划分），覆盖单故障取证归档、仅计数查询（禁用 7 天 health 扫表）、6 章节图表报告、正常设备巡检、缺设备澄清、困难负例拒答与纯手册知识问答。
-- [ ] 创建 `tests/diagnosis_eval/pricing.py` 与 `scorer.py`：实现轨迹评分（必选工具召回、禁用工具违例、重复错误率）、证据/数值/页码/归档状态核验、文案净化检查（无内部表名/仿真字样/原始毫秒数）以及 Token 估算费用核算。
-- [ ] 创建 `tests/diagnosis_eval/runner.py`：支持 `--mode offline-smoke`（离线脚本模型烟测，纳入 `unittest` 验证）与 `--mode live --model <name> --trials 3 --compare <baseline>`（真实模型多轮 `pass@1` / `pass^k` 与 A/B 对比输出 JSON + Markdown 汇总）。
-- [ ] 新增单元测试 `tests/test_diagnosis_eval.py`，确保评分器、负例判定、门禁比较与离线烟测全通过。
+- [x] 创建 `tests/diagnosis_eval/protocol_v1.json`：冻结协议版本、必选指标口径、A/B 回归门禁阈值（如 `pass_rate` 不得下降、`forbidden_tool_violation_rate` 不得上升、`p95_duration_ms` 与 `estimated_cost_usd` 增幅预警）。
+- [x] 创建 `tests/diagnosis_eval/fixtures/`：构造确定性离线遥测数据源（覆盖 F30002 母线过压、F07011 超温+A07910 前兆、F07900 堵转、正常平稳设备及缺失时段）与小型冻结手册测试索引，确保离线零外网即可 100% 复现。
+- [x] 创建 `tests/diagnosis_eval/tasks_v1.json`：编写 18～24 道分层任务（含 `dev` / `holdout` 划分），覆盖单故障取证归档、仅计数查询（禁用 7 天 health 扫表）、6 章节图表报告、正常设备巡检、缺设备澄清、困难负例拒答与纯手册知识问答。
+- [x] 创建 `tests/diagnosis_eval/pricing.py` 与 `scorer.py`：实现轨迹评分（必选工具召回、禁用工具违例、重复错误率）、证据/数值/页码/归档状态核验、文案净化检查（无内部表名/仿真字样/原始毫秒数）以及 Token 估算费用核算。
+- [x] 创建 `tests/diagnosis_eval/runner.py`：支持 `--mode offline-smoke`（离线脚本模型烟测，纳入 `unittest` 验证）与 `--mode live --model <name> --trials 3 --compare <baseline>`（真实模型多轮 `pass@1` / `pass^k` 与 A/B 对比输出 JSON + Markdown 汇总）。
+- [x] 新增单元测试 `tests/test_diagnosis_eval.py`，确保评分器、负例判定、门禁比较与离线烟测全通过。
 
 ### J.3 验收标准
+
+2026-12-07 已完成。20/20 道离线诊断任务、160 项核心测试与全仓 Ruff 均通过。详见 [Stage J 验收记录](../evidence/harness-stage-j-verification.md)。
+
 ```powershell
 python -m unittest discover -s tests -v
 python -m tests.diagnosis_eval.runner --mode offline-smoke

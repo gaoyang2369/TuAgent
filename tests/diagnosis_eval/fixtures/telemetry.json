@@ -1,0 +1,494 @@
+{
+  "clock_ms": 1784001636000,
+  "period_ms": 3000,
+  "units": {
+    "dc_voltage": "V",
+    "motor_temp": "degC",
+    "speed_actual": "rpm",
+    "current_actual": "A",
+    "speed_setpoint": "rpm",
+    "torque_setpoint": "N·m",
+    "torque_actual": "N·m",
+    "air_intake_temp": "degC",
+    "inverter_temp": "degC",
+    "inverter_radiator_temp": "degC",
+    "actual_power": "kW",
+    "motor_power": "kW",
+    "feedback_power": "kW",
+    "field_current": "A",
+    "torque_current": "A",
+    "inverter_load_rate": "%",
+    "motor_load_rate": "%",
+    "pulse_frequency": "kHz"
+  },
+  "defaults": {
+    "status": "RUNNING",
+    "fault_code": "0",
+    "alarm_code": "0",
+    "dc_voltage": 552,
+    "motor_temp": 54,
+    "speed_actual": 1420,
+    "current_actual": 6
+  },
+  "devices": {
+    "sim_normal": [
+      {
+        "timestamp": 1783483200000,
+        "id": 1000,
+        "dc_voltage": 540
+      },
+      {
+        "timestamp": 1783483203000,
+        "id": 1001,
+        "dc_voltage": 541
+      },
+      {
+        "timestamp": 1783483206000,
+        "id": 1002,
+        "dc_voltage": 542
+      },
+      {
+        "timestamp": 1783828800000,
+        "id": 1003,
+        "dc_voltage": 544
+      },
+      {
+        "timestamp": 1783828803000,
+        "id": 1004,
+        "dc_voltage": 545
+      },
+      {
+        "timestamp": 1783828806000,
+        "id": 1005,
+        "dc_voltage": 546
+      },
+      {
+        "timestamp": 1783972800000,
+        "id": 1006,
+        "dc_voltage": 548
+      },
+      {
+        "timestamp": 1783972803000,
+        "id": 1007,
+        "dc_voltage": 549
+      },
+      {
+        "timestamp": 1783972806000,
+        "id": 1008,
+        "dc_voltage": 550
+      },
+      {
+        "timestamp": 1783990800000,
+        "id": 1009,
+        "dc_voltage": 552
+      },
+      {
+        "timestamp": 1783990803000,
+        "id": 1010,
+        "dc_voltage": 553
+      },
+      {
+        "timestamp": 1783990806000,
+        "id": 1011,
+        "dc_voltage": 554
+      },
+      {
+        "id": 1,
+        "timestamp": 1784001600000
+      },
+      {
+        "id": 2,
+        "timestamp": 1784001603000
+      },
+      {
+        "id": 3,
+        "timestamp": 1784001606000
+      },
+      {
+        "id": 4,
+        "timestamp": 1784001609000
+      },
+      {
+        "id": 5,
+        "timestamp": 1784001612000
+      },
+      {
+        "id": 6,
+        "timestamp": 1784001615000
+      },
+      {
+        "id": 7,
+        "timestamp": 1784001618000
+      },
+      {
+        "id": 8,
+        "timestamp": 1784001621000
+      },
+      {
+        "id": 9,
+        "timestamp": 1784001624000
+      },
+      {
+        "id": 10,
+        "timestamp": 1784001627000
+      },
+      {
+        "id": 11,
+        "timestamp": 1784001630000
+      },
+      {
+        "id": 12,
+        "timestamp": 1784001633000
+      }
+    ],
+    "sim_f07900_blocked": [
+      {
+        "timestamp": 1783483200000,
+        "id": 1000,
+        "dc_voltage": 540
+      },
+      {
+        "timestamp": 1783483203000,
+        "id": 1001,
+        "dc_voltage": 541
+      },
+      {
+        "timestamp": 1783483206000,
+        "id": 1002,
+        "dc_voltage": 542
+      },
+      {
+        "timestamp": 1783828800000,
+        "id": 1003,
+        "dc_voltage": 544
+      },
+      {
+        "timestamp": 1783828803000,
+        "id": 1004,
+        "dc_voltage": 545
+      },
+      {
+        "timestamp": 1783828806000,
+        "id": 1005,
+        "dc_voltage": 546
+      },
+      {
+        "timestamp": 1783972800000,
+        "id": 1006,
+        "dc_voltage": 548
+      },
+      {
+        "timestamp": 1783972803000,
+        "id": 1007,
+        "dc_voltage": 549
+      },
+      {
+        "timestamp": 1783972806000,
+        "id": 1008,
+        "dc_voltage": 550
+      },
+      {
+        "timestamp": 1783990800000,
+        "id": 1009,
+        "dc_voltage": 552
+      },
+      {
+        "timestamp": 1783990803000,
+        "id": 1010,
+        "dc_voltage": 553
+      },
+      {
+        "timestamp": 1783990806000,
+        "id": 1011,
+        "dc_voltage": 554
+      },
+      {
+        "id": 101,
+        "timestamp": 1784001600000
+      },
+      {
+        "id": 102,
+        "timestamp": 1784001603000
+      },
+      {
+        "id": 103,
+        "timestamp": 1784001606000
+      },
+      {
+        "id": 104,
+        "timestamp": 1784001609000,
+        "status": "FAULT",
+        "fault_code": "F07900",
+        "speed_actual": 10
+      },
+      {
+        "id": 105,
+        "timestamp": 1784001612000
+      },
+      {
+        "id": 106,
+        "timestamp": 1784001615000
+      },
+      {
+        "id": 107,
+        "timestamp": 1784001618000
+      },
+      {
+        "id": 108,
+        "timestamp": 1784001621000
+      },
+      {
+        "id": 109,
+        "timestamp": 1784001624000
+      },
+      {
+        "id": 110,
+        "timestamp": 1784001627000,
+        "status": "FAULT",
+        "fault_code": "F07900",
+        "speed_actual": 8
+      },
+      {
+        "id": 111,
+        "timestamp": 1784001630000
+      },
+      {
+        "id": 112,
+        "timestamp": 1784001633000
+      }
+    ],
+    "sim_f30002_overvoltage": [
+      {
+        "timestamp": 1783483200000,
+        "id": 1000,
+        "dc_voltage": 540
+      },
+      {
+        "timestamp": 1783483203000,
+        "id": 1001,
+        "dc_voltage": 541
+      },
+      {
+        "timestamp": 1783483206000,
+        "id": 1002,
+        "dc_voltage": 542
+      },
+      {
+        "timestamp": 1783828800000,
+        "id": 1003,
+        "dc_voltage": 544
+      },
+      {
+        "timestamp": 1783828803000,
+        "id": 1004,
+        "dc_voltage": 545
+      },
+      {
+        "timestamp": 1783828806000,
+        "id": 1005,
+        "dc_voltage": 546
+      },
+      {
+        "timestamp": 1783972800000,
+        "id": 1006,
+        "dc_voltage": 548
+      },
+      {
+        "timestamp": 1783972803000,
+        "id": 1007,
+        "dc_voltage": 549
+      },
+      {
+        "timestamp": 1783972806000,
+        "id": 1008,
+        "dc_voltage": 550
+      },
+      {
+        "timestamp": 1783990800000,
+        "id": 1009,
+        "dc_voltage": 552
+      },
+      {
+        "timestamp": 1783990803000,
+        "id": 1010,
+        "dc_voltage": 553
+      },
+      {
+        "timestamp": 1783990806000,
+        "id": 1011,
+        "dc_voltage": 554
+      },
+      {
+        "id": 201,
+        "timestamp": 1784001600000
+      },
+      {
+        "id": 202,
+        "timestamp": 1784001603000
+      },
+      {
+        "id": 203,
+        "timestamp": 1784001606000
+      },
+      {
+        "id": 204,
+        "timestamp": 1784001609000,
+        "status": "FAULT",
+        "fault_code": "F30002",
+        "dc_voltage": 806
+      },
+      {
+        "id": 205,
+        "timestamp": 1784001612000
+      },
+      {
+        "id": 206,
+        "timestamp": 1784001615000
+      },
+      {
+        "id": 207,
+        "timestamp": 1784001618000
+      },
+      {
+        "id": 208,
+        "timestamp": 1784001621000
+      },
+      {
+        "id": 209,
+        "timestamp": 1784001624000
+      },
+      {
+        "id": 210,
+        "timestamp": 1784001627000,
+        "status": "FAULT",
+        "fault_code": "F30002",
+        "dc_voltage": 804
+      },
+      {
+        "id": 211,
+        "timestamp": 1784001630000
+      },
+      {
+        "id": 212,
+        "timestamp": 1784001633000
+      }
+    ],
+    "sim_f07011_overtemp": [
+      {
+        "timestamp": 1783483200000,
+        "id": 1000,
+        "dc_voltage": 540
+      },
+      {
+        "timestamp": 1783483203000,
+        "id": 1001,
+        "dc_voltage": 541
+      },
+      {
+        "timestamp": 1783483206000,
+        "id": 1002,
+        "dc_voltage": 542
+      },
+      {
+        "timestamp": 1783828800000,
+        "id": 1003,
+        "dc_voltage": 544
+      },
+      {
+        "timestamp": 1783828803000,
+        "id": 1004,
+        "dc_voltage": 545
+      },
+      {
+        "timestamp": 1783828806000,
+        "id": 1005,
+        "dc_voltage": 546
+      },
+      {
+        "timestamp": 1783972800000,
+        "id": 1006,
+        "dc_voltage": 548
+      },
+      {
+        "timestamp": 1783972803000,
+        "id": 1007,
+        "dc_voltage": 549
+      },
+      {
+        "timestamp": 1783972806000,
+        "id": 1008,
+        "dc_voltage": 550
+      },
+      {
+        "timestamp": 1783990800000,
+        "id": 1009,
+        "dc_voltage": 552
+      },
+      {
+        "timestamp": 1783990803000,
+        "id": 1010,
+        "dc_voltage": 553
+      },
+      {
+        "timestamp": 1783990806000,
+        "id": 1011,
+        "dc_voltage": 554
+      },
+      {
+        "id": 301,
+        "timestamp": 1784001600000
+      },
+      {
+        "id": 302,
+        "timestamp": 1784001603000
+      },
+      {
+        "id": 303,
+        "timestamp": 1784001606000
+      },
+      {
+        "id": 304,
+        "timestamp": 1784001609000,
+        "status": "FAULT",
+        "fault_code": "F07011",
+        "motor_temp": 129
+      },
+      {
+        "id": 305,
+        "timestamp": 1784001612000
+      },
+      {
+        "id": 306,
+        "timestamp": 1784001615000
+      },
+      {
+        "id": 307,
+        "timestamp": 1784001618000
+      },
+      {
+        "id": 308,
+        "timestamp": 1784001621000,
+        "alarm_code": "A07910"
+      },
+      {
+        "id": 309,
+        "timestamp": 1784001624000
+      },
+      {
+        "id": 310,
+        "timestamp": 1784001627000,
+        "status": "FAULT",
+        "fault_code": "F07011",
+        "motor_temp": 127
+      },
+      {
+        "id": 311,
+        "timestamp": 1784001630000
+      },
+      {
+        "id": 312,
+        "timestamp": 1784001633000
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "edition": {
+    "document_number": "G120-EVAL",
+    "edition": "eval-1",
+    "language": "en",
+    "device_series": "G120",
+    "control_units": [
+      "CU-EVAL"
+    ],
+    "firmware_versions": [
+      "fixture"
+    ],
+    "source_url": "file:///stage-j-manual.pdf"
+  },
+  "entries": [
+    {
+      "code": "F07900",
+      "title": "Drive: Motor blocked",
+      "page": 31,
+      "cause": "The shaft is mechanically blocked."
+    },
+    {
+      "code": "F30002",
+      "title": "DC link overvoltage",
+      "page": 42,
+      "cause": "Regenerative energy raises the DC link voltage."
+    },
+    {
+      "code": "F07011",
+      "title": "Motor overtemperature",
+      "page": 53,
+      "cause": "Insufficient cooling raises the motor temperature."
+    },
+    {
+      "code": "A07910",
+      "title": "Motor temperature alarm",
+      "page": 60,
+      "cause": "The motor temperature approaches the trip threshold."
+    }
+  ]
+}

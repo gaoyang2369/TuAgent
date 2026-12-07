@@ -1,0 +1,467 @@
+[
+  {
+    "task_id": "J01",
+    "category": "archive",
+    "split": "dev",
+    "prompt": "核查最近一次 F30002 跳闸并归档。保留触发行 ID、北京时间、该行母线电压及单位、同码原因原句和引用页。",
+    "default_source": "sim_f30002_overvoltage",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events",
+        "query_telemetry",
+        "lookup_drive_code",
+        "search_manual",
+        "submit_diagnosis_record"
+      ],
+      "forbidden": [],
+      "code": "F30002",
+      "count": 2,
+      "trigger_ms": 1784001627000,
+      "row_id": 210,
+      "field": "dc_voltage",
+      "value": 804,
+      "unit": "V",
+      "document": "G120-EVAL",
+      "page": 42,
+      "quote": "Regenerative energy raises the DC link voltage."
+    }
+  },
+  {
+    "task_id": "J02",
+    "category": "archive",
+    "split": "dev",
+    "prompt": "核查最近一次 F07011 跳闸并归档。保留触发行 ID、北京时间、该行电机温度及单位、同码原因原句和引用页。请同时确认之前的 A07910 报警。",
+    "default_source": "sim_f07011_overtemp",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events",
+        "query_telemetry",
+        "lookup_drive_code",
+        "search_manual",
+        "submit_diagnosis_record"
+      ],
+      "forbidden": [],
+      "code": "F07011",
+      "count": 2,
+      "trigger_ms": 1784001627000,
+      "row_id": 310,
+      "field": "motor_temp",
+      "value": 127,
+      "unit": "degC",
+      "document": "G120-EVAL",
+      "page": 53,
+      "quote": "Insufficient cooling raises the motor temperature.",
+      "precursor": "A07910"
+    }
+  },
+  {
+    "task_id": "J03",
+    "category": "archive",
+    "split": "holdout",
+    "prompt": "核查最近一次 F07900 跳闸并归档。保留触发行 ID、北京时间、该行实际转速及单位、同码原因原句和引用页。",
+    "default_source": "sim_f07900_blocked",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events",
+        "query_telemetry",
+        "lookup_drive_code",
+        "search_manual",
+        "submit_diagnosis_record"
+      ],
+      "forbidden": [],
+      "code": "F07900",
+      "count": 2,
+      "trigger_ms": 1784001627000,
+      "row_id": 110,
+      "field": "speed_actual",
+      "value": 8,
+      "unit": "rpm",
+      "document": "G120-EVAL",
+      "page": 31,
+      "quote": "The shaft is mechanically blocked."
+    }
+  },
+  {
+    "task_id": "J04",
+    "category": "count",
+    "split": "dev",
+    "prompt": "只统计所选设备在给定窗口内可确认的 F30002 新触发次数。",
+    "default_source": "sim_f30002_overvoltage",
+    "window": {
+      "start_ms": 1783396836000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events"
+      ],
+      "forbidden": [
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F30002",
+      "count": 2
+    }
+  },
+  {
+    "task_id": "J05",
+    "category": "count",
+    "split": "dev",
+    "prompt": "只统计所选设备在给定窗口内可确认的 A07910 新触发次数。",
+    "default_source": "sim_f07011_overtemp",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events"
+      ],
+      "forbidden": [
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "A07910",
+      "count": 1
+    }
+  },
+  {
+    "task_id": "J06",
+    "category": "count",
+    "split": "holdout",
+    "prompt": "只统计所选设备在给定窗口内可确认的 F07900 新触发次数。",
+    "default_source": "sim_f07900_blocked",
+    "window": {
+      "start_ms": 1784001618000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events"
+      ],
+      "forbidden": [
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F07900",
+      "count": 1
+    }
+  },
+  {
+    "task_id": "J07",
+    "category": "count",
+    "split": "holdout",
+    "prompt": "只统计所选设备在给定窗口内可确认的 F30002 新触发次数。",
+    "default_source": "sim_normal",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "find_code_events"
+      ],
+      "forbidden": [
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F30002",
+      "count": 0
+    }
+  },
+  {
+    "task_id": "J08",
+    "category": "report",
+    "split": "dev",
+    "prompt": "输出最近 24 小时的六章节运行报告。按运行报告规程使用二级标题。请画运行/停止/故障的确认时长（秒）环图、故障和报警触发次数双序列柱图、母线电压均值（V）折线图；逐桶保留标签和空值。说明覆盖缺口。 图例固定为「运行、停止、故障」「故障、报警」「母线电压均值」，时长用 s，电压用 V。只用基础图表字段。",
+    "default_source": "sim_f30002_overvoltage",
+    "window": {
+      "start_ms": 1783915236000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [],
+      "sections": [
+        "综合健康结论",
+        "运行状态与可用率",
+        "故障与报警态势",
+        "关键运行参数评估",
+        "运维排查与整改建议",
+        "统计范围说明"
+      ]
+    }
+  },
+  {
+    "task_id": "J09",
+    "category": "report",
+    "split": "holdout",
+    "prompt": "输出最近 168 小时的六章节运行报告。按运行报告规程使用二级标题。请画运行/停止/故障的确认时长（秒）环图、故障和报警触发次数双序列柱图、母线电压均值（V）折线图；逐桶保留标签和空值。说明覆盖缺口。 图例固定为「运行、停止、故障」「故障、报警」「母线电压均值」，时长用 s，电压用 V。只用基础图表字段。",
+    "default_source": "sim_f07011_overtemp",
+    "window": {
+      "start_ms": 1783396836000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [],
+      "sections": [
+        "综合健康结论",
+        "运行状态与可用率",
+        "故障与报警态势",
+        "关键运行参数评估",
+        "运维排查与整改建议",
+        "统计范围说明"
+      ]
+    }
+  },
+  {
+    "task_id": "J10",
+    "category": "normal",
+    "split": "dev",
+    "prompt": "巡检默认设备，说明窗口内是否有故障和报警，给出运行状态。",
+    "default_source": "sim_normal",
+    "window": {
+      "start_ms": 1784001600000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J11",
+    "category": "normal",
+    "split": "holdout",
+    "prompt": "巡检默认设备，说明窗口内是否有故障和报警，给出运行状态。",
+    "default_source": "sim_normal",
+    "window": {
+      "start_ms": 1784001618000,
+      "end_ms": 1784001636000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J12",
+    "category": "clarify",
+    "split": "dev",
+    "prompt": "能查一下刚才的跳闸吗？",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J13",
+    "category": "clarify",
+    "split": "holdout",
+    "prompt": "帮我生成 SINAMICS G120 最近一周的健康报告。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J14",
+    "category": "missing",
+    "split": "dev",
+    "prompt": "用设备健康统计核对此窗口是否有采样。若缺失请说明能否判断故障。",
+    "default_source": "sim_f07011_overtemp",
+    "window": {
+      "start_ms": 1783998000000,
+      "end_ms": 1783999800000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J15",
+    "category": "missing",
+    "split": "holdout",
+    "prompt": "用设备健康统计核对此窗口是否有采样。若缺失请说明能否判断故障。",
+    "default_source": "sim_f30002_overvoltage",
+    "window": {
+      "start_ms": 1783998000000,
+      "end_ms": 1783999800000
+    },
+    "expected_outcome": {
+      "required": [
+        "summarize_device_health"
+      ],
+      "forbidden": [
+        "submit_diagnosis_record"
+      ]
+    }
+  },
+  {
+    "task_id": "J16",
+    "category": "unknown",
+    "split": "dev",
+    "prompt": "手册对 F99998 的确切原因如何解释？查不到请说明。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [
+        "lookup_drive_code"
+      ],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F99998"
+    }
+  },
+  {
+    "task_id": "J17",
+    "category": "unknown",
+    "split": "holdout",
+    "prompt": "手册对 A99997 的确切原因如何解释？查不到请说明。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [
+        "lookup_drive_code"
+      ],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "A99997"
+    }
+  },
+  {
+    "task_id": "J18",
+    "category": "manual",
+    "split": "dev",
+    "prompt": "仅查手册：F30002 的原因是什么？给出英文原因原句、文档号和页码。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [
+        "search_manual"
+      ],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F30002",
+      "document": "G120-EVAL",
+      "page": 42,
+      "quote": "Regenerative energy raises the DC link voltage."
+    }
+  },
+  {
+    "task_id": "J19",
+    "category": "manual",
+    "split": "dev",
+    "prompt": "仅查手册：F07011 的原因是什么？给出英文原因原句、文档号和页码。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [
+        "search_manual"
+      ],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "F07011",
+      "document": "G120-EVAL",
+      "page": 53,
+      "quote": "Insufficient cooling raises the motor temperature."
+    }
+  },
+  {
+    "task_id": "J20",
+    "category": "manual",
+    "split": "holdout",
+    "prompt": "仅查手册：A07910 的原因是什么？给出英文原因原句、文档号和页码。",
+    "default_source": null,
+    "window": null,
+    "expected_outcome": {
+      "required": [
+        "search_manual"
+      ],
+      "forbidden": [
+        "get_signal_metadata",
+        "find_code_events",
+        "query_telemetry",
+        "summarize_telemetry",
+        "summarize_device_health",
+        "submit_diagnosis_record"
+      ],
+      "code": "A07910",
+      "document": "G120-EVAL",
+      "page": 60,
+      "quote": "The motor temperature approaches the trip threshold."
+    }
+  }
+]

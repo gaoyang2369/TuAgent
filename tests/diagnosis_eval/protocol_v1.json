@@ -1,0 +1,61 @@
+{
+  "version": "diagnosis-v1",
+  "assets": {
+    "tasks_v1.json": "4bcd5cc2bcc2eb2b05ab8e73dc09d844b8a5c9b94ea7fe436edbfcb5aa6f1d63",
+    "fixtures/manual.json": "783f012d10079eb1bfe32ccebbcd09f6d52f2987d6b0191fde8aad458bcf2789",
+    "fixtures/telemetry.json": "9cfca9dd93ecec5747e8c4cb40c7c46f484a601fe3d2525bf6270348770334b7"
+  },
+  "splits": "固定 dev / holdout；调优仅用 dev。默认全量按文件顺序执行，每次试验新建 Agent。离线脚本只检验流水线。",
+  "assertions": "用成功的模型可见回执对齐设备、窗口、同码触发、原始点与手册原句。检查最终正文及归档结构。整数与页码精确，物理量绝对容差 0.000001。单题所有适用断言必须通过。",
+  "report_contract": "固定六个二级章节。三图为状态时长（运行/停止/故障，s）、事件（故障/报警，两列）、母线电压均值（V）。要求完整桶标签、数值和 null；此题仅使用基础图表字段，不含额外阈值或样式。",
+  "metrics": {
+    "pass_rate": "全部尝试中通过占比，包含失败和超时。",
+    "pass@1": "每题首次试验通过率。",
+    "pass^k": "每题前 k 次全部通过的题目占比；k=--trials，live 默认 3。",
+    "required_tool_recall": "已成功调用的必选工具数 / 所有题次标注的必选工具数。",
+    "forbidden_tool_violation_rate": "调用任一禁用工具的题次 / 所有题次，包括失败的调用。",
+    "redundant_error_rate": "参数无效调用数 / 所有工具调用数。",
+    "numeric_accuracy": "通过数值断言的题次 / 需要核对数值、计数或图表的题次。",
+    "citation_accuracy": "精确命中文档、代码、原因原句及页码的题次 / 应引用题次。",
+    "record_accept_rate": "存在 accepted 归档回执的题次 / 应归档题次。另对归档字段评分。",
+    "clean_tone_rate": "正文无内部表名、仿真措辞、免责套话、原始毫秒大数的题次 / 所有题次。",
+    "median_turns": "所有运行的轮数中位数。",
+    "p95_duration_ms": "TraceRecorder 单次运行耗时的 nearest-rank P95，含失败。",
+    "total_tokens": "逐轮 SDK usage 累计；任一轮缺 usage 时整组费用及 token 记 null。",
+    "estimated_cost_usd": "输入、输出分别按冻结 USD/百万 token 单价核算；缺失用量不按零计。"
+  },
+  "gates": {
+    "pass_rate": {
+      "direction": "decrease",
+      "absolute": 0,
+      "relative": 0
+    },
+    "forbidden_tool_violation_rate": {
+      "direction": "increase",
+      "absolute": 0,
+      "relative": 0
+    },
+    "p95_duration_ms": {
+      "direction": "increase",
+      "absolute": 150,
+      "relative": 0.5
+    },
+    "estimated_cost_usd": {
+      "direction": "increase",
+      "absolute": 0,
+      "relative": 0.2
+    }
+  },
+  "comparison": "同协议指纹、模式、题集、试验次数；差值为候选减基线。超出 max(绝对余量, |基线| × 相对余量) 或门禁指标不可用时失败。不同模型可比较。",
+  "pricing_note": "评测用固定估算单价，不代表供应商报价。自定义表用 --pricing 传入，参与对比指纹。",
+  "usd_per_million": {
+    "offline-script": {
+      "input": 0,
+      "output": 0
+    },
+    "deepseek-chat": {
+      "input": 0.28,
+      "output": 0.42
+    }
+  }
+}
