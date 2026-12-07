@@ -1,8 +1,8 @@
 # 项目进度与交接看板（Progress & Handoff）
 
-> **最后更新**：2026-12-02
+> **最后更新**：2026-12-07
 >
-> **当前阶段**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。本轮核心 147、后端 115、前端 191 项单测与 24 项模拟 E2E 全通过，Ruff、TypeScript、ESLint 和构建全部退出 0。真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
+> **当前阶段**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
 > 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
 
@@ -23,6 +23,10 @@
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-07 · 七天健康统计**。采样查询预算 25 秒，套接字读取预算 28 秒。长窗在同一只读快照内确认时间戳宽度一致后，使用原始时间戳与行 ID 排序。前导零混排时保留数值排序。MySQL 3024 单独归类为 `query_timeout`，历史与实时回执共用错误文案。仅询问触发次数或事件明细时，Agent 提示直接使用 `find_code_events`。
+- **工作台与监控**。工作台及快捷新建进入可输入的草稿。首发才创建会话并启动诊断，监控预填继续等待手动发送。侧栏按北京时间分组，支持行内改名、重置与归档。四张推荐卡结合目标设备和活跃故障或报警，输入框最高 160px。小于 1360px 时展开规划自动收起侧栏，监控卡标题和徽标顶端对齐，空触发 KPI 与知识库内置手册提示已更新。
+- **验证**。真实 dcma 的七天并发只读抽测覆盖 201,599 点，健康统计 12.26 秒，事件查询 5.52 秒。核心与后端 Ruff、TypeScript、ESLint、生产构建均通过。浏览器使用模拟 API，验证草稿聚焦与首发、卡片布局、会话操作和面板切换。详见[七天查询与工作台回归记录](../evidence/realtime-monitor-verification.md#七天查询与工作台回归)。
 
 - **2026-12-02 · 源码学习文档**：新增[诊断产品 Harness 六个工程问题详解](../architecture/agent-harness-walkthrough.md)，以 F30002 取证、核验和归档串联工具调用、上下文、规划恢复、检索盲测、Trace 与部署边界。复跑核心 147 项及后端会话/规划事件测试 22 项通过；文中盲测与真实全栈数据引用既有记录。
 
