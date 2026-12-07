@@ -74,7 +74,7 @@ test("Stage E opens a draft from commands and uses cancellable app confirmation 
   await expect(page.getByRole("textbox", { name: "搜索会话" })).toHaveValue("");
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByRole("textbox", { name: "诊断问题" })).toBeFocused();
-  await page.locator(".session-list").getByRole("button", { name: new RegExp(session.title) }).click();
+  await page.locator(".session-item").filter({ hasText: session.title }).click();
   await page.getByRole("button", { name: session.title, exact: true }).click();
   await expect(page.getByRole("textbox", { name: "会话标题" })).toBeFocused();
   await page.getByRole("textbox", { name: "会话标题" }).fill("   ");

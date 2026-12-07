@@ -14,6 +14,8 @@ import { telemetryApi } from "../../api/telemetry";
 import { streamRun } from "../../api/sse";
 import type { SessionDetail } from "../../api/types";
 import type { RunEvent } from "../../api/sse";
+import { TelemetryOverviewProvider } from "../../lib/telemetryOverview";
+import { monitorOverview } from "../../test/monitorFixtures";
 import { diagnosis, message } from "../../test/fixtures";
 vi.mock("../../api/sse", () => ({ streamRun: vi.fn() }));
 vi.mock("../CitationPreview", () => ({ default: () => null }));
@@ -107,6 +109,64 @@ describe("draft conversation", () => {
     expect(create).toHaveBeenCalledExactlyOnceWith({ default_source: null });
     expect(streamRun).toHaveBeenCalledTimes(1);
   });
+});
+it("groups sessions, manages another row in place and returns to draft on archiving the current row", async () => {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86400_000).toISOString();
+  let rows = [{ ...session, updated_at: daysAgo(0) }, { ...session, id: "other", title: "旧报告", total_tokens: 349000, updated_at: daysAgo(3) },
+    { ...session, id: "older", title: "早期检查", updated_at: daysAgo(10) }];
+  vi.mocked(sessionsApi.list).mockImplementation(async () => ({ items: rows, total: rows.length, page: 1, page_size: 20 }));
+  const update = vi.spyOn(sessionsApi, "update").mockImplementation(async (id, data) => {
+    rows = rows.map((row) => row.id === id ? { ...row, ...data } : row);
+    return rows.find((row) => row.id === id)!;
+  });
+  const reset = vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
+  const archive = vi.spyOn(sessionsApi, "delete").mockImplementation(async (id) => { rows = rows.filter((row) => row.id !== id); });
+  render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /><CurrentUrl /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "展开会话侧栏" }));
+  expect(within(screen.getByRole("region", { name: "今天" })).getByText(session.title)).toBeVisible();
+  expect(screen.getByRole("region", { name: "近 7 天" })).toHaveTextContent("349k Token");
+  expect(screen.getByRole("region", { name: "更早" })).toHaveTextContent("早期检查");
+  expect(screen.getByLabelText("会话列表")).not.toHaveTextContent("0 条消息");
+  function menu(title: string, item: string) {
+    fireEvent.click(screen.getByRole("button", { name: title + "的操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: item }));
+  }
+  menu("旧报告", "重命名会话");
+  let input = screen.getByRole("textbox", { name: "侧栏会话标题" });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(update).not.toHaveBeenCalled();
+  menu("旧报告", "重命名会话");
+  input = screen.getByRole("textbox", { name: "侧栏会话标题" });
+  fireEvent.change(input, { target: { value: "整改记录" } });
+  fireEvent.submit(input.closest("form")!);
+  await screen.findByText("整改记录");
+  expect(update).toHaveBeenCalledWith("other", { title: "整改记录" });
+  menu("整改记录", "重置会话");
+  fireEvent.click(screen.getByRole("button", { name: "确认" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(reset).toHaveBeenCalledWith("other");
+  menu("整改记录", "归档会话");
+  fireEvent.click(screen.getByRole("button", { name: "确认" }));
+  await waitFor(() => expect(screen.queryByText("整改记录")).toBeNull());
+  expect(archive).toHaveBeenCalledWith("other");
+  expect(screen.getByText("/workspace?session=s")).toBeVisible();
+  expect(sessionsApi.get).toHaveBeenCalledTimes(1);
+  menu(session.title, "归档会话");
+  fireEvent.click(screen.getByRole("button", { name: "确认" }));
+  await screen.findByText("/workspace");
+  expect(screen.getByRole("textbox", { name: "诊断问题" })).toHaveFocus();
+});
+it("uses the live fault on the first card and the selected device for weekly reports", async () => {
+  const overview = monitorOverview();
+  vi.spyOn(telemetryApi, "overview").mockResolvedValue(overview);
+  vi.mocked(telemetryApi.sources).mockResolvedValue({ items: overview.items.map((item) =>
+    ({ ...item, description: "", profile_version: "1" })) });
+  render(<MemoryRouter><TelemetryOverviewProvider><WorkspacePage /></TelemetryOverviewProvider></MemoryRouter>);
+  expect(await screen.findByRole("button", { name: /排查活跃故障.*3#.*F30002/ })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+  fireEvent.click(await screen.findByRole("button", { name: /2# 变频电机.*DEV-02/ }));
+  expect(screen.getByRole("button", { name: /排查活跃报警.*2#.*A07910/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /运行报告.*2# 变频电机/ })).toBeVisible();
 });
 describe("run controls", () => {
   it("stops immediately before run_start and notifies a late run id", async () => {
@@ -242,10 +302,10 @@ describe("run controls", () => {
     render(<MemoryRouter initialEntries={["/workspace?session=history"]}><WorkspacePage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "展开分析规划" }));
     fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
-    fireEvent.click(screen.getByRole("button", { name: /测试会话 0 条消息/ }));
+    fireEvent.click(within(screen.getByLabelText("会话列表")).getByRole("button", { name: "测试会话" }));
     expect(await screen.findByRole("button", { name: "展开分析规划" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
-    fireEvent.click(screen.getByRole("button", { name: /历史会话 0 条消息/ }));
+    fireEvent.click(within(screen.getByLabelText("会话列表")).getByRole("button", { name: "历史会话" }));
     expect(await screen.findByRole("button", { name: "展开分析规划" })).toBeInTheDocument();
   });
   it("calls abort with the SSE run id, waits for settlement, and continues only when allowed", async () => {

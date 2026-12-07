@@ -12,7 +12,6 @@ import { useSearch } from "../lib/useSearch";
 import { createRunControl } from "../lib/runControl";
 import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
 import {
-  Activity,
   Plus,
   Search,
   PanelLeftClose,
@@ -21,15 +20,12 @@ import {
   PanelRightOpen,
   Square,
   Send,
-  Pencil,
-  RotateCcw,
-  Trash2,
   Sparkles,
 } from "lucide-react";
 import { sessionsApi } from "../api/sessions";
 import { telemetryApi } from "../api/telemetry";
 import { streamRun } from "../api/sse";
-import type { AnalysisPlan, SessionDetail, Source } from "../api/types";
+import type { AnalysisPlan, Session, SessionDetail, Source } from "../api/types";
 import {
   Empty,
   ErrorNotice,
@@ -50,12 +46,9 @@ import { ActionMenu, ResizablePane } from "../components/primitives";
 import CitationPreview, {
   type CitationTarget,
 } from "../components/CitationPreview";
-const suggestions = [
-  "检查 3# 变频电机最近 1 小时运行状态",
-  "生成 3# 变频电机近一周运行状态报告",
-  "查询 F30002 故障原因与排查步骤",
-  "巡检 1#～4# 变频电机今日健康概况",
-];
+import SessionRows, { sessionActions, type SessionAction } from "../components/SessionRows";
+import DiagnosticSuggestions from "../components/DiagnosticSuggestions";
+
 export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
     selected = params.get("session") || "";
@@ -65,6 +58,7 @@ export default function WorkspacePage() {
   const draftKey = location.key;
   const promoted = useRef<{ id: string; key: string } | null>(null);
   useEffect(() => {
+    setRenamed(undefined);
     if (selected !== promoted.current?.id) promoted.current = null;
   }, [selected, location.key]);
   useEffect(() => { if (location.state?.newDraft) reset(); }, [location.key, location.state, reset]);
@@ -88,11 +82,36 @@ export default function WorkspacePage() {
     setParams({}, { state: { newDraft: true } });
     if (window.innerWidth < 1000) setSidebarOpen(false);
   }
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [resetVersion, setResetVersion] = useState(0);
+  const [renamed, setRenamed] = useState<Pick<Session, "id" | "title">>();
+  const currentId = useRef(selected);
+  currentId.current = selected;
+  function manage(item: Pick<Session, "id" | "title">, operation: SessionAction) {
+    const archive = operation === "archive";
+    const name = displayDeviceText(item.title, sources.data?.items);
+    setConfirmation({
+      title: archive ? "归档会话" : "重置会话",
+      message: archive ? `归档「${name}」？报告和运行记录会保留。` : `清空「${name}」的消息？已归档报告和 Trace 会保留。`,
+      action: async () => {
+        if (archive) await sessionsApi.delete(item.id);
+        else await sessionsApi.reset(item.id);
+        if (currentId.current === item.id) {
+          if (archive) newDraft();
+          else {
+            promoted.current = null;
+            setResetVersion((v) => v + 1);
+          }
+        }
+        setRevision((v) => v + 1);
+      },
+    });
+  }
   const common = {
     sidebarOpen, onToggleSidebar: () => setSidebarOpen((value) => !value),
     sources: sources.data?.items || [], sourcesError: sources.error, onRunning: setRunning,
     onChanged: () => setRevision((v) => v + 1),
-    onDeleted: () => { newDraft(); setRevision((v) => v + 1); },
+    onManage: manage, renamed,
   };
   return (
       <div className={`workspace ${sidebarOpen ? "sessions-open" : ""}`}>
@@ -125,23 +144,18 @@ export default function WorkspacePage() {
               最近会话 <span>{list.data?.total || 0}</span>
             </div>
             {list.loading && <Loading />}
-            {list.data?.items.map((item) => (
-              <button
-                disabled={running && item.id !== selected}
-                key={item.id}
-                className={`session-item ${item.id === selected ? "active" : ""}`}
-                onClick={() => select(item.id)}
-              >
-                <Activity size={17} />
-                <div>
-                  <strong>{displayDeviceText(item.title, sources.data?.items)}</strong>
-                  <small>
-                    {item.message_count} 条消息 ·{" "}
-                    {item.total_tokens.toLocaleString()} Token
-                  </small>
-                </div>
-              </button>
-            ))}
+            <SessionRows items={list.data?.items || []} sources={common.sources} selected={selected}
+              running={running} busy={action.busy} onSelect={select} onManage={manage}
+              onRename={async (id, title) => {
+                let saved = false;
+                await action.run(async () => {
+                  const result = await sessionsApi.update(id, { title });
+                  if (id === currentId.current) setRenamed(result);
+                  saved = true;
+                  common.onChanged();
+                });
+                return saved;
+              }} />
             {!list.loading && !list.data?.items.length && (
               <Empty title="暂无会话">新建会话，开始设备诊断。</Empty>
             )}
@@ -155,7 +169,7 @@ export default function WorkspacePage() {
           )}
         </aside>}
         {selected && selected !== promoted.current?.id
-          ? <Conversation key={selected} id={selected} {...common} />
+          ? <Conversation key={`${selected}:${resetVersion}`} id={selected} {...common} />
           : <ActiveConversation key={selected ? promoted.current?.key : draftKey} {...common}
               onCreated={(id) => {
                 promoted.current = { id, key: draftKey };
@@ -163,6 +177,7 @@ export default function WorkspacePage() {
                 reset();
                 common.onChanged();
               }} />}
+        {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
       </div>
   );
 }
@@ -173,7 +188,8 @@ interface ConversationProps {
   onToggleSidebar: () => void;
   onRunning: (value: boolean) => void;
   onChanged: () => void;
-  onDeleted: () => void;
+  onManage: (item: Pick<Session, "id" | "title">, action: SessionAction) => void;
+  renamed?: Pick<Session, "id" | "title">;
 }
 function Conversation({ id, ...props }: ConversationProps & { id: string }) {
   const detail = useAsync(useCallback(() => sessionsApi.get(id), [id]));
@@ -196,7 +212,7 @@ function Conversation({ id, ...props }: ConversationProps & { id: string }) {
 type ChatSession = Pick<SessionDetail, "id" | "title" | "default_source" | "messages">;
 const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [] };
 function ActiveConversation({
-  initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, onToggleSidebar, onRunning, onChanged, onDeleted,
+  initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, onToggleSidebar, onRunning, onChanged, onManage, renamed,
 }: ConversationProps & { initial?: ChatSession; onCreated?: (id: string) => void }) {
   const location = useLocation(), navigate = useNavigate();
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -238,7 +254,15 @@ function ActiveConversation({
     [runError, setRunError] = useState<unknown>();
   const activeControl = useRef<ReturnType<typeof createRunControl> | null>(null);
   const followBottom = useRef(true);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  useEffect(() => {
+    if (renamed?.id === session.id) setSession((value) => ({ ...value, title: renamed.title }));
+  }, [renamed, session.id]);
+  useLayoutEffect(() => {
+    const input = composer.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  }, [prompt, sidebarOpen, inspectorVisible]);
   function beginRename() { setTitle(displayDeviceText(session.title, sources)); setRenaming(true); }
   const manualPanel = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -515,26 +539,8 @@ function ActiveConversation({
         ) : !session.id ? <h2>新对话</h2> : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
           </div>
           <div className="icon-actions">
-            {session.id && <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
-              { label: "重命名会话", icon: <Pencil size={15} />, onSelect: beginRename },
-              { label: "重置会话", icon: <RotateCcw size={15} />, onSelect: () => {
-                setConfirmation({ title: "重置会话", message: "清空当前会话消息？已归档报告和 Trace 会保留。", action: async () => {
-                    await sessionsApi.reset(session.id);
-                    setSession(await sessionsApi.get(session.id));
-                    setCanContinue(false); setLivePrompt(""); setTurns({}); setTools([]);
-                    clearCloseTimer(); setLive(false); setActiveRun(undefined); setPlan(undefined);
-                    setSelectedProcess(null); setInspectorVisible(false); manualPanel.current = false;
-                    setToolTurns([]); setRunError(undefined); setDurationMs(undefined); setCitation(null);
-                    setPrompt(""); setLiveGoal(""); setRunStatus("running"); activeControl.current = null;
-                    onChanged();
-                  } });
-              } },
-              { type: "separator" },
-              { label: "归档会话", icon: <Trash2 size={15} />, danger: true, onSelect: () => {
-                setConfirmation({ title: "归档会话", message: "归档此会话？报告和运行记录会保留。",
-                  action: async () => { await sessionsApi.delete(session.id); onDeleted(); } });
-              } },
-            ]} />}
+            {session.id && <ActionMenu aria-label="更多操作" disabled={running || action.busy}
+              items={sessionActions((operation) => onManage(session, operation))} />}
             <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
               aria-expanded={rightVisible} onClick={() => manualVisibility(!rightVisible)}>
               {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
@@ -554,17 +560,8 @@ function ActiveConversation({
               </span>
               <h2>从设备现象开始诊断</h2>
               <p>描述故障、指定时间窗，或从以下问题开始。</p>
-              <div className="suggestions">
-                {suggestions.map((text) => (
-                  <button
-                    key={text}
-                    disabled={running || action.busy}
-                    onClick={() => { setPrompt(text); void run(text); }}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
+              <DiagnosticSuggestions target={session.default_source} sources={sources} disabled={running || action.busy}
+                onSend={(text) => { setPrompt(text); void run(text); }} />
             </div>
           )}
           {view.timeline.map(({ message, processId, interrupted }) => {
@@ -678,7 +675,6 @@ function ActiveConversation({
 
       </ResizablePane>
       {citation && <Modal title="手册原文溯源" wide onClose={() => setCitation(null)}><CitationPreview target={citation} /></Modal>}
-      {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
     </div>
   );
 }
