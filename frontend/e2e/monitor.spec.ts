@@ -42,6 +42,13 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     const wave = page.getByRole("img", { name: "实时双联波形" });
     await expect(wave.locator("canvas")).toBeVisible();
     await expect(page.getByRole("button", { name: "选择 3# 变频电机" })).toHaveAttribute("aria-pressed", "true");
+    if (viewport.width === 1280) {
+      for (const selector of [".monitor-device-heading strong", ".monitor-device-heading .monitor-state"]) {
+        const tops = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+        expect(tops).toHaveLength(4);
+        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      }
+    }
     await expect(page.getByLabel("设备有活跃故障")).toBeVisible();
     await expect(page.locator("body")).not.toContainText(/sim_|模拟|仿真/);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

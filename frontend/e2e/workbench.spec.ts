@@ -60,6 +60,26 @@ test("Stage E cancels before run_start, follows only near the bottom and aborts 
   expect(audit.errors).toEqual([]);
 });
 
+test("draft centers its cards and grows the composer within its height limit", async ({ page }) => {
+  await fixtures(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/workspace");
+  const input = page.getByRole("textbox", { name: "诊断问题" });
+  await expect(input).toBeFocused();
+  await expect(page.locator(".suggestions button")).toHaveCount(4);
+  const card = (await page.locator(".chat-empty").boundingBox())!;
+  const area = (await page.locator(".chat-messages").boundingBox())!;
+  expect(Math.abs((card.y + card.height / 2) - (area.y + area.height / 2))).toBeLessThan(2);
+  const short = (await input.boundingBox())!.height;
+  await input.fill(Array(18).fill("设备状态").join("\n"));
+  expect((await input.boundingBox())!.height).toBe(160);
+  await input.fill("检查设备");
+  expect((await input.boundingBox())!.height).toBe(short);
+  await page.getByRole("button", { name: "展开分析规划" }).click();
+  await expect(page.getByLabel("会话列表")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "分析规划" })).toBeVisible();
+});
+
 test("Stage E opens a draft from commands and uses cancellable app confirmation dialogs", async ({ page }) => {
   const audit = await fixtures(page);
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -717,8 +737,8 @@ test("register, logout and email login use the authentication contract", async (
   await page.getByLabel("确认密码", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "注册并进入工作台" }).click();
   await expect(
-    page.getByRole("heading", { name: "诊断工作台", exact: true }),
-  ).toBeVisible();
+    page.getByRole("textbox", { name: "诊断问题" }),
+  ).toBeFocused();
   expect(calls[0]).toMatchObject({
     path: "/auth/register",
     body: {
@@ -736,8 +756,8 @@ test("register, logout and email login use the authentication contract", async (
   await page.getByLabel("密码", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "登录工作台" }).click();
   await expect(
-    page.getByRole("heading", { name: "诊断工作台", exact: true }),
-  ).toBeVisible();
+    page.getByRole("textbox", { name: "诊断问题" }),
+  ).toBeFocused();
   expect(calls.at(-1)).toMatchObject({
     path: "/auth/login",
     body: { username: "engineer@example.test" },

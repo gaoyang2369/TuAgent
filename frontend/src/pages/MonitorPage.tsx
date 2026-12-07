@@ -107,6 +107,6 @@ function MonitorKpis({ snapshot, health, now }: { snapshot?: TelemetrySnapshot; 
     <div className="monitor-kpi"><span>直流母线电压</span><strong>{formatNumber(signals?.dc_voltage)}<small>V</small></strong><small>均 {formatNumber(stats?.dc_voltage?.mean)} / 峰 {formatNumber(stats?.dc_voltage?.max?.value)} V</small></div>
     <div className="monitor-kpi"><span>实际转速与电流</span><strong>{formatNumber(signals?.speed_actual, 0)}<small>rpm</small></strong><small>{formatNumber(signals?.current_actual)} A · 负载 {formatNumber(signals?.motor_load_rate)}%</small></div>
     <div className="monitor-kpi"><span>电机温度</span><strong>{formatNumber(signals?.motor_temp)}<small>°C</small></strong><small>变频器 {formatNumber(signals?.inverter_temp)}°C · 进风 {formatNumber(signals?.air_intake_temp === -200 ? null : signals?.air_intake_temp)}°C</small></div>
-    <div className="monitor-kpi"><span>故障与报警态势</span><strong><b className="fault-text">{health?.fault_summary.new_trigger_count ?? "—"}</b><small>故障</small><b className="warn-text">{health?.alarm_summary.new_trigger_count ?? "—"}</b><small>报警</small></strong><small>{latest?.code ?? "暂无确认触发"} · {relativeTime(latest?.trigger.timestamp_ms, now)}</small></div>
+    <div className="monitor-kpi"><span>故障与报警态势</span><strong><b className="fault-text">{health?.fault_summary.new_trigger_count ?? "—"}</b><small>故障</small><b className="warn-text">{health?.alarm_summary.new_trigger_count ?? "—"}</b><small>报警</small></strong><small>{latest ? `${latest.code} · ${relativeTime(latest.trigger.timestamp_ms, now)}` : "暂无确认触发"}</small></div>
   </div>;
 }

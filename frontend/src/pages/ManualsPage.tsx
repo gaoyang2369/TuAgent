@@ -83,6 +83,9 @@ export default function ManualsPage() {
         </button>
       </header>
       <div className="page-content">
+        <p className="manual-index-note"><BookOpen size={15} aria-hidden="true" />
+          系统已内置 SINAMICS G120 默认手册索引。上传 PDF 可扩展个人或团队知识库。
+        </p>
         <div className="filter-bar">
           <div className="search-input">
             <Search size={17} />

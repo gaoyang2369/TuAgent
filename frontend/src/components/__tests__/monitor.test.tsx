@@ -39,6 +39,14 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
+it("shows only the empty trigger label when neither summary has a confirmed trigger", async () => {
+  const health = monitorHealth();
+  health.fault_summary.latest_confirmed_trigger = null;
+  health.alarm_summary.latest_confirmed_trigger = null;
+  vi.mocked(telemetryApi.health).mockResolvedValue(health);
+  await mount();
+  expect(screen.getByText("暂无确认触发", { exact: true })).toBeVisible();
+});
 it("shares the monitor's 5s overview with navigation and polls short data every 6s", async () => {
   await mount();
   expect(telemetryApi.overview).toHaveBeenCalledTimes(1);

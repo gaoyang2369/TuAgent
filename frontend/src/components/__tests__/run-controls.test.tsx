@@ -168,6 +168,26 @@ it("uses the live fault on the first card and the selected device for weekly rep
   expect(screen.getByRole("button", { name: /排查活跃报警.*2#.*A07910/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /运行报告.*2# 变频电机/ })).toBeVisible();
 });
+it("makes room for the plan below 1360px on open and resize", async () => {
+  const width = window.innerWidth;
+  const resize = (value: number) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value });
+    fireEvent(window, new Event("resize"));
+  };
+  try {
+    resize(1360);
+    render(<MemoryRouter><WorkspacePage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "展开分析规划" }));
+    expect(screen.getByLabelText("会话列表")).toBeVisible();
+    resize(1359);
+    expect(screen.queryByLabelText("会话列表")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+    expect(screen.getByLabelText("会话列表")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "展开分析规划" }));
+    expect(screen.queryByLabelText("会话列表")).toBeNull();
+    await waitFor(() => expect(telemetryApi.sources).toHaveBeenCalled());
+  } finally { resize(width); }
+});
 describe("run controls", () => {
   it("stops immediately before run_start and notifies a late run id", async () => {
     let emit!: (event: RunEvent) => void, signal!: AbortSignal;

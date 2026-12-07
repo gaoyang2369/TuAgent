@@ -54,6 +54,11 @@ export default function WorkspacePage() {
     selected = params.get("session") || "";
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= (selected ? 1440 : 1000));
   const { q, setQ, query, page, setPage, reset } = useSearch();
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [resetVersion, setResetVersion] = useState(0);
+  const [renamed, setRenamed] = useState<Pick<Session, "id" | "title">>();
+  const currentId = useRef(selected);
+  currentId.current = selected;
   const location = useLocation();
   const draftKey = location.key;
   const promoted = useRef<{ id: string; key: string } | null>(null);
@@ -82,11 +87,6 @@ export default function WorkspacePage() {
     setParams({}, { state: { newDraft: true } });
     if (window.innerWidth < 1000) setSidebarOpen(false);
   }
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [resetVersion, setResetVersion] = useState(0);
-  const [renamed, setRenamed] = useState<Pick<Session, "id" | "title">>();
-  const currentId = useRef(selected);
-  currentId.current = selected;
   function manage(item: Pick<Session, "id" | "title">, operation: SessionAction) {
     const archive = operation === "archive";
     const name = displayDeviceText(item.title, sources.data?.items);
@@ -107,8 +107,9 @@ export default function WorkspacePage() {
       },
     });
   }
+  const collapseSidebar = useCallback(() => setSidebarOpen(false), []);
   const common = {
-    sidebarOpen, onToggleSidebar: () => setSidebarOpen((value) => !value),
+    sidebarOpen, collapseSidebar, onToggleSidebar: () => setSidebarOpen((value) => !value),
     sources: sources.data?.items || [], sourcesError: sources.error, onRunning: setRunning,
     onChanged: () => setRevision((v) => v + 1),
     onManage: manage, renamed,
@@ -185,6 +186,7 @@ interface ConversationProps {
   sources: Source[];
   sourcesError: unknown;
   sidebarOpen: boolean;
+  collapseSidebar: () => void;
   onToggleSidebar: () => void;
   onRunning: (value: boolean) => void;
   onChanged: () => void;
@@ -212,7 +214,7 @@ function Conversation({ id, ...props }: ConversationProps & { id: string }) {
 type ChatSession = Pick<SessionDetail, "id" | "title" | "default_source" | "messages">;
 const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [] };
 function ActiveConversation({
-  initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, onToggleSidebar, onRunning, onChanged, onManage, renamed,
+  initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, collapseSidebar, onToggleSidebar, onRunning, onChanged, onManage, renamed,
 }: ConversationProps & { initial?: ChatSession; onCreated?: (id: string) => void }) {
   const location = useLocation(), navigate = useNavigate();
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -257,6 +259,13 @@ function ActiveConversation({
   useEffect(() => {
     if (renamed?.id === session.id) setSession((value) => ({ ...value, title: renamed.title }));
   }, [renamed, session.id]);
+  useLayoutEffect(() => {
+    if (!inspectorVisible) return;
+    const fitPanels = () => { if (window.innerWidth < 1360) collapseSidebar(); };
+    fitPanels();
+    window.addEventListener("resize", fitPanels);
+    return () => window.removeEventListener("resize", fitPanels);
+  }, [inspectorVisible, collapseSidebar]);
   useLayoutEffect(() => {
     const input = composer.current;
     if (!input) return;
@@ -503,7 +512,10 @@ function ActiveConversation({
       <div className="chat-column">
         <div className="chat-header">
           <div className="chat-heading">
-            <button className="sidebar-toggle" aria-label={sidebarOpen ? "折叠会话侧栏" : "展开会话侧栏"} onClick={onToggleSidebar}>
+            <button className="sidebar-toggle" aria-label={sidebarOpen ? "折叠会话侧栏" : "展开会话侧栏"} onClick={() => {
+              if (!sidebarOpen && inspectorVisible && window.innerWidth < 1360) manualVisibility(false);
+              onToggleSidebar();
+            }}>
               {sidebarOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
             </button>
         {renaming ? (
