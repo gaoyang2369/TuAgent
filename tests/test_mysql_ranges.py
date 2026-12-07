@@ -13,6 +13,7 @@ class Connection:
         self.db = sqlite3.connect(":memory:")
         self.db.create_function("regexp", 2, lambda pattern, value: bool(re.fullmatch(pattern, value)))
         self.db.execute("CREATE TABLE sim_normal (id INTEGER, timestamp TEXT)")
+        self.db.execute("CREATE INDEX uq_sim_timestamp ON sim_normal(timestamp, id)")
         self.queries = []
 
     @contextmanager
@@ -25,7 +26,13 @@ class Connection:
         class Cursor:
             def execute(self, sql, params):
                 connection.queries.append((sql, params))
-                cursor.execute(sql.replace("%s", "?"), params)
+                sql = sql.replace("FORCE INDEX (`uq_sim_timestamp`)", "INDEXED BY uq_sim_timestamp")
+                try:
+                    cursor.execute(sql.replace("%s", "?"), params)
+                except sqlite3.OperationalError as exc:
+                    if "no such index" in str(exc):
+                        raise sqlite3.OperationalError(1176, "missing index") from exc
+                    raise
 
             def fetchone(self):
                 return cursor.fetchone()
@@ -84,6 +91,16 @@ class IndexedRangeTests(unittest.TestCase):
             self.assertIn("MAX_EXECUTION_TIME(25000)", sql)
             order = "CAST(`timestamp` AS UNSIGNED)" if padded else "`timestamp`"
             self.assertIn(f"ORDER BY {order} ASC, `id` ASC", sql)
+            self.assertEqual("FORCE INDEX" in sql, not padded)
+
+    def test_missing_index_falls_back_before_streaming(self):
+        self.connection.db.execute("DROP INDEX uq_sim_timestamp")
+        start = 1796130000000
+        self.connection.db.execute("INSERT INTO sim_normal VALUES (1, ?)", (str(start),))
+        rows = list(self.reader.samples("sim_normal", (), start, start + 7 * 86400_000))
+        self.assertEqual([row["id"] for row in rows], [1])
+        self.assertIn("FORCE INDEX", self.connection.queries[-2][0])
+        self.assertNotIn("FORCE INDEX", self.connection.queries[-1][0])
 
     def test_latest_lookup_widens_without_losing_duplicates_or_cursor_order(self):
         start = 1796130000000

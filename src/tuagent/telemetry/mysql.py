@@ -217,7 +217,8 @@ class _MySQLReader:
         ranges = _literal_ranges(start_ms, end_ms)
         # In this read-only snapshot, an empty padded range proves that every
         # matching timestamp has the same width. Lexical order is then numeric.
-        if len(ranges) > 1 and end_ms - start_ms >= 86_400_000:
+        long_window = end_ms - start_ms >= 86_400_000
+        if len(ranges) > 1 and long_window:
             clause, bounds = _range_clause(ranges[1:])
             with self._connection.cursor() as probe:
                 probe.execute(
@@ -235,11 +236,23 @@ class _MySQLReader:
             predicate += f" AND ({_TIMESTAMP}, `id`) > (%s, %s)"
             params.extend(after)
         params.append(limit or MAX_WINDOW_ROWS + 1)
+        index_hint = ""
+        if len(ranges) == 1 and long_window:
+            # MySQL 5.7 otherwise chooses ALL + filesort for a near-retention scan.
+            index_hint = " FORCE INDEX (`uq_sim_timestamp`)"
+        query = (
+            f"SELECT /*+ MAX_EXECUTION_TIME(25000) */ {columns} FROM `{table}`"
+            f"{index_hint} WHERE {predicate} ORDER BY {sort_key} {order}, `id` {order} LIMIT %s"
+        )
         with self._connection.cursor(self._cursors.SSDictCursor) as cursor:
-            cursor.execute(
-                f"SELECT /*+ MAX_EXECUTION_TIME(25000) */ {columns} FROM `{table}` "
-                f"WHERE {predicate} ORDER BY {sort_key} {order}, `id` {order} LIMIT %s", params,
-            )
+            try:
+                cursor.execute(query, params)
+            except Exception as exc:
+                # Older telemetry deployments may not have the named index (1176).
+                # Retry only that prepare-time failure, before yielding any rows.
+                if not index_hint or exc.args[:1] != (1176,):
+                    raise
+                cursor.execute(query.replace(index_hint, "", 1), params)
             yield from cursor
 
     def history_page(
