@@ -1,10 +1,14 @@
 import asyncio
+import hashlib
+import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from time import monotonic
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+from sqlalchemy import update
 from tuagent.agent import Agent
 from tuagent.loop import _can_continue
 from tuagent.messages import RunResult, UserMessage
@@ -12,11 +16,11 @@ from tuagent.trace import TraceRecorder, compose_event_handlers
 
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
-from app.models.tables import RunTrace, Session, User
+from app.models.tables import DiagnosisRecord, Message, RunTrace, Session, User
 from app.services import session_service
 from app.services.agent_factory import RunOptions
 from app.services.diagnosis_service import accepted_record
-from app.services.ownership import require_owner
+from app.services.ownership import require_owner, user_scoped_query
 from app.services.run_events import RunEvents, token_usage
 
 logger = logging.getLogger(__name__)
@@ -30,9 +34,13 @@ class ActiveRun:
     agent: Agent
     events: RunEvents
     previous_count: int
+    persisted_count: int = field(init=False)
     task: asyncio.Task | None = None
     abort_requested: bool = False
     started: float = field(default_factory=monotonic)
+
+    def __post_init__(self):
+        self.persisted_count = self.previous_count
 
     def abort(self):
         self.abort_requested = True
@@ -46,6 +54,16 @@ class ActiveRunRegistry:
         self.by_session = {}
         self.by_id = {}
         self._guards = WeakValueDictionary()
+        self.worker_id = str(uuid4())
+        self._recovery_lock = asyncio.Lock()
+        self.reconciled = False
+
+    async def recover(self, sessions):
+        if not self.reconciled:
+            async with self._recovery_lock:
+                if not self.reconciled:
+                    await reconcile_orphaned_runs(sessions)
+                    self.reconciled = True
 
     def guard(self, sid):
         return self._guards.setdefault(sid, asyncio.Lock())
@@ -72,12 +90,137 @@ class ActiveRunRegistry:
         await asyncio.gather(*(run.task for run in runs))
 
 
-async def start_run(db, user, sid, request, state):
+async def reconcile_orphaned_runs(sessions):
+    """Single-worker startup maintenance, before this worker admits any runs."""
+    async with sessions.begin() as db:
+        await db.execute(
+            update(RunTrace)
+            .where(RunTrace.status == "running")
+            .values(
+                status="failed", error_code="process_interrupted", finished_at=utc_now()
+            )
+        )
+
+
+def request_fingerprint(request):
+    payload = {"operation": "continue" if request is None else "run"}
+    if request is not None:
+        payload.update(request.model_dump(mode="json", exclude_none=True))
+        payload["prompt"] = request.prompt.strip().replace("\r\n", "\n")
+    canonical = json.dumps(
+        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass
+class ReplayedRun:
+    events: RunEvents
+    task: None = None
+
+
+def run_records(user, sid, rid):
+    return user_scoped_query(DiagnosisRecord, user).where(
+        DiagnosisRecord.session_id == sid, DiagnosisRecord.run_id == rid
+    )
+
+
+def trace_usage(saved):
+    return {
+        "input_tokens": saved.input_tokens,
+        "output_tokens": saved.output_tokens,
+        "total_tokens": saved.total_tokens,
+    }
+
+
+async def can_resume_session(db, user, sid):
+    tail = await db.scalar(
+        user_scoped_query(Message, user)
+        .where(Message.session_id == sid)
+        .with_only_columns(Message.role)
+        .order_by(Message.seq_no.desc())
+        .limit(1)
+    )
+    return tail in ("user", "tool_result")
+
+
+async def replay(db, user, saved):
+    events = RunEvents(saved.run_id)
+    events.send(
+        "run_start",
+        session_id=saved.session_id,
+        replayed=True,
+        started_at=saved.started_at.isoformat(timespec="milliseconds") + "Z",
+    )
+    session_messages = user_scoped_query(Message, user).where(
+        Message.session_id == saved.session_id
+    )
+    last = await db.scalar(
+        session_messages.where(Message.run_id == saved.run_id)
+        .order_by(Message.seq_no.desc())
+        .limit(1)
+    )
+    if last and last.role == "assistant" and not last.tool_calls_json and last.content:
+        events.send("text_delta", turn=saved.turns_count, delta=last.content)
+    records = await db.scalars(
+        run_records(user, saved.session_id, saved.run_id).order_by(
+            DiagnosisRecord.created_at, DiagnosisRecord.id
+        )
+    )
+    for record in records:
+        events.send("diagnosis_record", record_id=record.id, record=record.record_json)
+    if saved.status == "failed":
+        events.send(
+            "error", code=saved.error_code or "AGENT_ERROR", message="诊断运行失败"
+        )
+    events.send(
+        "run_end",
+        status=saved.status,
+        error_code=saved.error_code,
+        duration_ms=saved.duration_ms,
+        can_continue=await can_resume_session(db, user, saved.session_id),
+        usage=trace_usage(saved),
+    )
+    events.queue.put_nowait(None)
+    await db.commit()
+    return ReplayedRun(events)
+
+
+async def start_run(db, user, sid, request, state, idempotency_key=None):
     sid = session_service.session_key(sid)
     registry = state.runs
+    await registry.recover(state.sessions)
     async with registry.guard(sid):
         await db.commit()
         session = await session_service.active_session(db, user, sid)
+        fingerprint = None
+        if idempotency_key is not None:
+            if not re.fullmatch(r"[!-~]{1,128}", idempotency_key):
+                raise AppError(
+                    400,
+                    "VALIDATION_ERROR",
+                    "Idempotency-Key 需为 1 至 128 个可见 ASCII 字符",
+                )
+            fingerprint = request_fingerprint(request)
+            saved = await db.scalar(
+                user_scoped_query(RunTrace, user).where(
+                    RunTrace.session_id == sid,
+                    RunTrace.idempotency_key == idempotency_key,
+                )
+            )
+            if saved:
+                if saved.request_fingerprint != fingerprint:
+                    raise AppError(
+                        409, "IDEMPOTENCY_CONFLICT", "该幂等键已用于其他请求"
+                    )
+                if saved.status == "running":
+                    raise AppError(
+                        409,
+                        "SESSION_BUSY",
+                        "原诊断任务正在运行",
+                        details={"run_id": saved.run_id},
+                    )
+                return await replay(db, user, saved)
         registry.require_idle(sid)
         history = session_service.db_messages_to_tuagent(
             await session_service.history(db, user, sid)
@@ -97,6 +240,10 @@ async def start_run(db, user, sid, request, state):
                 started_at=now,
                 model_name=options.model_name,
                 status="running",
+                idempotency_key=idempotency_key,
+                request_fingerprint=fingerprint,
+                heartbeat_at=now,
+                worker_id=registry.worker_id,
             )
         )
         await db.commit()
@@ -121,47 +268,79 @@ async def abort_run(db, user, rid, registry):
     return {"run_id": rid, "status": "aborting"}
 
 
-async def settle(run, result, trace, duration_ms, usage, sessions):
-    messages = run.agent.history[run.previous_count :]
-    async with sessions.begin() as db:
-        session = await require_owner(db, Session, run.session_id, run.user)
-        saved = await require_owner(db, RunTrace, run.id, run.user)
-        rows = session_service.tuagent_messages_to_db(
-            messages, session.id, run.id, run.previous_count + 1
-        )
-        db.add_all(rows)
-        now = utc_now()
-        if rows:
-            session.last_message_at = now
-        session.message_count = run.previous_count + len(rows)
-        session.total_tokens += usage["total_tokens"]
+async def persist_progress(db, run, messages, end, turns, usage):
+    session = await require_owner(db, Session, run.session_id, run.user)
+    saved = await require_owner(db, RunTrace, run.id, run.user)
+    # The session guard excludes reset and concurrent runs. The durable cursor also
+    # handles a retry after a commit whose acknowledgement was lost.
+    start = session.message_count
+    if (
+        end - len(messages) != run.persisted_count
+        or not run.persisted_count <= start <= end
+    ):
+        raise RuntimeError("Inconsistent session checkpoint cursor")
+    messages = messages[start - run.persisted_count :]
+    rows = session_service.tuagent_messages_to_db(
+        messages, session.id, run.id, start + 1
+    )
+    db.add_all(rows)
+    now = utc_now()
+    if rows:
+        session.last_message_at = now
+        session.message_count = end
         if (
-            run.previous_count == 0
+            not start
             and session.title == "新诊断会话"
-            and messages
             and isinstance(messages[0], UserMessage)
         ):
             session.title = messages[0].content.strip()[:30] or session.title
+
+    records = [
+        record for row in rows if (record := accepted_record(row, session, run.id))
+    ]
+    if records:
+        existing = set(
+            await db.scalars(
+                run_records(run.user, session.id, run.id).with_only_columns(
+                    DiagnosisRecord.source_tool_call_id
+                )
+            )
+        )
+        for record in records:
+            if record.source_tool_call_id not in existing:
+                db.add(record)
+                existing.add(record.source_tool_call_id)
+
+    # An exceptional SDK exit may lack final usage. Keep every committed token.
+    session.total_tokens += max(0, usage["total_tokens"] - saved.total_tokens)
+    saved.input_tokens = max(usage["input_tokens"], saved.input_tokens)
+    saved.output_tokens = max(usage["output_tokens"], saved.output_tokens)
+    saved.total_tokens = max(usage["total_tokens"], saved.total_tokens)
+    saved.turns_count = max(turns, saved.turns_count)
+    saved.tool_calls_count += sum(len(row.tool_calls_json or ()) for row in rows)
+    saved.heartbeat_at = now
+    return saved
+
+
+async def settle(run, result, trace, duration_ms, usage, sessions):
+    history = run.agent.history
+    end = len(history)
+    async with sessions.begin() as db:
+        saved = await persist_progress(
+            db, run, history[run.persisted_count :], end, result.turns, usage
+        )
         saved.status, saved.error_code = result.status, result.error_code
-        saved.finished_at, saved.duration_ms = now, duration_ms
-        saved.turns_count = result.turns
-        saved.tool_calls_count = sum(
-            len(turn["tools"]) for turn in trace.get("turns", [])
-        )
+        saved.finished_at, saved.duration_ms = saved.heartbeat_at, duration_ms
         saved.spans_json = trace
-        saved.input_tokens, saved.output_tokens = (
-            usage["input_tokens"],
-            usage["output_tokens"],
+        records = await db.scalars(
+            run_records(run.user, run.session_id, run.id).order_by(
+                DiagnosisRecord.created_at, DiagnosisRecord.id
+            )
         )
-        saved.total_tokens = usage["total_tokens"]
-        records = [
-            record
-            for row in rows
-            if (record := accepted_record(row, session, run.id)) is not None
-        ]
-        db.add_all(records)
-        await db.flush()
-        return [(record.id, record.record_json) for record in records]
+        archived = [(r.id, r.record_json) for r in records]
+        final_usage = trace_usage(saved)
+    run.persisted_count = end
+    return archived, final_usage
 
 
 async def execute(run, request, state):
@@ -173,12 +352,30 @@ async def execute(run, request, state):
         if event.kind == "run_start" and run.abort_requested:
             run.agent.abort()
 
+    async def checkpoint(point):
+        async with state.runs.guard(run.session_id):
+            async with state.sessions.begin() as db:
+                saved = await persist_progress(
+                    db,
+                    run,
+                    point.committed_messages,
+                    point.total_history_len,
+                    point.turn,
+                    token_usage(point.cumulative_usage),
+                )
+                saved.last_checkpoint_at = saved.heartbeat_at
+            run.persisted_count = point.total_history_len
+
     try:
         try:
             if request is None:
-                result = await run.agent.continue_run(on_event=on_event)
+                result = await run.agent.continue_run(
+                    on_event=on_event, on_checkpoint=checkpoint
+                )
             else:
-                result = await run.agent.run(request.prompt, on_event=on_event)
+                result = await run.agent.run(
+                    request.prompt, on_event=on_event, on_checkpoint=checkpoint
+                )
         except Exception as exc:  # noqa: BLE001 -- providers can raise arbitrary exceptions.
             logger.error("Agent failed in run %s (%s)", run.id, type(exc).__name__)
             result = RunResult("failed", (), 0, error_code="agent_error")
@@ -187,7 +384,9 @@ async def execute(run, request, state):
         duration = trace.get("duration_ms", (monotonic() - run.started) * 1000)
         usage = token_usage(result.usage)
         async with state.runs.guard(run.session_id):
-            records = await settle(run, result, trace, duration, usage, state.sessions)
+            records, usage = await settle(
+                run, result, trace, duration, usage, state.sessions
+            )
         for rid, record in records:
             run.events.send("diagnosis_record", record_id=rid, record=record)
         if result.status == "failed":
@@ -204,6 +403,8 @@ async def execute(run, request, state):
         )
     except Exception as exc:  # noqa: BLE001 -- terminate the stream even on serialization errors.
         logger.error("Could not settle run %s (%s)", run.id, type(exc).__name__)
+        durable_usage = token_usage(None)
+        can_continue = False
         try:
             async with state.sessions.begin() as db:
                 saved = await require_owner(db, RunTrace, run.id, run.user)
@@ -212,6 +413,8 @@ async def execute(run, request, state):
                     "persistence_error",
                     utc_now(),
                 )
+                durable_usage = trace_usage(saved)
+                can_continue = await can_resume_session(db, run.user, run.session_id)
         finally:
             run.events.send(
                 "error", code="PERSISTENCE_ERROR", message="诊断运行结算失败"
@@ -221,8 +424,8 @@ async def execute(run, request, state):
                 status="failed",
                 error_code="persistence_error",
                 duration_ms=(monotonic() - run.started) * 1000,
-                usage=token_usage(None),
-                can_continue=False,
+                usage=durable_usage,
+                can_continue=can_continue,
             )
     finally:
         state.runs.release(run)

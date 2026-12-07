@@ -479,10 +479,13 @@ async def test_settlement_is_atomic(client, app):
     )
     terminal = frames[-1][1]
     assert terminal["error_code"] == "persistence_error"
+    assert terminal["can_continue"] and terminal["usage"]["total_tokens"] == 5
     assert "diagnosis_record" not in [name for name, _ in frames]
     detail = (await client.get(path, headers=headers)).json()
-    assert detail["message_count"] == detail["total_tokens"] == 0
-    assert detail["messages"] == detail["diagnosis_records"] == []
+    # The failed archive transaction rolls back only its turn. Turn one is durable.
+    assert (detail["message_count"], detail["total_tokens"]) == (3, 5)
+    assert detail["messages"][-1]["tool_call_id"] == "scan"
+    assert detail["diagnosis_records"] == []
     trace = (
         await client.get("runs/" + terminal["run_id"] + "/trace", headers=headers)
     ).json()

@@ -5,7 +5,7 @@ from typing import Any
 
 from ._limits import positive_count, positive_seconds
 from .events import EventHandler
-from .loop import _RunLoop, _can_continue
+from .loop import TurnCheckpointHook, _RunLoop, _can_continue
 from .messages import Message, RunResult, UserMessage, _validate_history
 from .model import ContextTransform, ModelProvider
 from .tools import ToolExecutor, ToolRegistry
@@ -72,22 +72,34 @@ class Agent:
         )
 
     async def run(
-        self, text: str, *, on_event: EventHandler | None = None
+        self,
+        text: str,
+        *,
+        on_event: EventHandler | None = None,
+        on_checkpoint: TurnCheckpointHook | None = None,
     ) -> RunResult:
         """Append a user message and run, optionally notifying a synchronous observer."""
-        return await self._run(UserMessage(text), on_event)
+        return await self._run(UserMessage(text), on_event, on_checkpoint)
 
     def abort(self) -> None:
         """Request cancellation of the active run from the agent's event loop."""
         if self._active_run is not None:
             self._active_run.abort()
 
-    async def continue_run(self, *, on_event: EventHandler | None = None) -> RunResult:
+    async def continue_run(
+        self,
+        *,
+        on_event: EventHandler | None = None,
+        on_checkpoint: TurnCheckpointHook | None = None,
+    ) -> RunResult:
         """Resume after a user message or a settled batch of tool results."""
-        return await self._run(None, on_event)
+        return await self._run(None, on_event, on_checkpoint)
 
     async def _run(
-        self, user_message: UserMessage | None, on_event: EventHandler | None
+        self,
+        user_message: UserMessage | None,
+        on_event: EventHandler | None,
+        on_checkpoint: TurnCheckpointHook | None,
     ) -> RunResult:
         if self._active_run is not None:
             raise RuntimeError("This agent already has a run in progress")
@@ -105,6 +117,7 @@ class Agent:
             transform_context=self._transform_context,
             max_parallel_tools=self._max_parallel_tools,
             on_event=on_event,
+            on_checkpoint=on_checkpoint,
             max_run_seconds=self._max_run_seconds,
             max_tool_calls=self._max_tool_calls,
             max_consecutive_tool_errors=self._max_consecutive_tool_errors,

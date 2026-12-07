@@ -275,11 +275,26 @@ class RunTrace(Base):
         UTC_DATETIME, server_default=TimestampDefault()
     )
     finished_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128).with_variant(String(128, collation="utf8mb4_bin"), "mysql")
+    )
+    request_fingerprint: Mapped[str | None] = mapped_column(CHAR(64))
+    last_checkpoint_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(UTC_DATETIME)
+    worker_id: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         Index("idx_traces_user_time", "user_id", started_at.desc()),
         Index("idx_traces_session_time", "session_id", started_at.desc()),
         Index("idx_traces_status", "status"),
+        Index(
+            "uk_traces_user_session_idem",
+            "user_id",
+            "session_id",
+            "idempotency_key",
+            unique=True,
+        ),
+        Index("idx_traces_status_heartbeat", "status", "heartbeat_at"),
         {**MYSQL_OPTIONS, "comment": "Agent 运行 Trace 与用量表"},
     )
 
@@ -338,8 +353,12 @@ class DiagnosisRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         UTC_DATETIME, server_default=TimestampDefault()
     )
+    source_tool_call_id: Mapped[str | None] = mapped_column(
+        String(128).with_variant(String(128, collation="utf8mb4_bin"), "mysql")
+    )
 
     __table_args__ = (
+        Index("uk_diag_run_tool_call", "run_id", "source_tool_call_id", unique=True),
         Index("idx_diag_user_time", "user_id", created_at.desc()),
         Index("idx_diag_user_source_code", "user_id", "table_name", "primary_code"),
         Index("idx_diag_session", "session_id"),

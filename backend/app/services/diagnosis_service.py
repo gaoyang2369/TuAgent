@@ -27,6 +27,7 @@ def accepted_record(row, session, run_id):
         session_id=session.id,
         user_id=session.user_id,
         run_id=run_id,
+        source_tool_call_id=row.tool_call_id,
         subject_type=data["subject_type"],
         title=data["title"][:200],
         summary=data["summary"],

@@ -1,6 +1,7 @@
 from .agent import Agent
 from .context import compact_tool_results
 from .events import EventHandler, RunEvent, RunEventKind
+from .loop import TurnCheckpoint, TurnCheckpointHook
 from .messages import (
     AssistantMessage,
     Message,
@@ -59,6 +60,8 @@ __all__ = [
     "ToolResultMessage",
     "UserMessage",
     "TraceRecorder",
+    "TurnCheckpoint",
+    "TurnCheckpointHook",
     "compose_event_handlers",
     "compact_tool_results",
     "register_skill_tools",

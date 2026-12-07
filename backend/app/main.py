@@ -1,7 +1,9 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1.router import router
@@ -24,6 +26,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
         app.state.manual_jobs = ManualJobRunner(settings, app.state.sessions)
         try:
+            app.state.runs.reconciled = False
+            try:
+                await app.state.runs.recover(app.state.sessions)
+            except OperationalError:
+                # Keep /health available. The first run must finish recovery first.
+                logging.getLogger(__name__).warning(
+                    "Startup trace reconciliation pending"
+                )
             yield
         finally:
             await app.state.runs.shutdown()
@@ -40,7 +50,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Range", "If-Range"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Range",
+            "If-Range",
+            "Idempotency-Key",
+        ],
         expose_headers=[
             "X-Request-Id",
             "Accept-Ranges",

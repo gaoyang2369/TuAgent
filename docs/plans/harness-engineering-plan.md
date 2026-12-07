@@ -13,7 +13,7 @@
 | 阶段 | 优先级 | 目标 | 核心改动范围 | 建议节奏 | 状态 |
 |---|---|---|---|---|---|
 | **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
-| **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ⬜ 待开始 |
+| **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ✅ 已验收 |
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ⬜ 待开始 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/admin.py` | 第 2 批交付 | ⬜ 待开始 |
 | **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`observability.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ⬜ 待开始 |
@@ -56,22 +56,25 @@ ruff check .
 消除进程异常退出导致的多轮取证全丢与 `running` 僵尸 Trace 问题，支持崩进程后从最近已完成轮次精确 `continue`；同时为运行与续跑接口增加 `Idempotency-Key` 跨请求防重。
 
 ### K.2 任务拆解
-- [ ] **SDK 扩展（`src/tuagent/loop.py`、`src/tuagent/agent.py`、`src/tuagent/__init__.py`）**：
+- [x] **SDK 扩展（`src/tuagent/loop.py`、`src/tuagent/agent.py`、`src/tuagent/__init__.py`）**：
   - 定义 `TurnCheckpoint` 数据类与可选异步回调 `on_checkpoint: TurnCheckpointHook | None = None`。
   - 每轮完成 `AssistantMessage` + 已结算 `ToolResultMessage` 提交后触发 `on_checkpoint`，确保检查点时刻的历史满足合法配对不变式。
   - 补充单元测试 `tests/test_checkpoint.py`（正常多轮、取消补齐 `outcome_unknown` 后检查点、回调异常收敛为 `checkpoint_error`）。
-- [ ] **数据库迁移（`backend/alembic/versions/0002_checkpoint_and_idempotency.py`、`backend/app/models/tables.py`）**：
+- [x] **数据库迁移（`backend/alembic/versions/0002_checkpoint_and_idempotency.py`、`backend/app/models/tables.py`）**：
   - `run_traces` 增加 `idempotency_key`、`request_fingerprint`、`last_checkpoint_at`、`heartbeat_at`、`worker_id` 及联合唯一约束 `uk_traces_user_session_idem (user_id, session_id, idempotency_key)` 与索引 `idx_traces_status_heartbeat`。
   - `diagnosis_records` 增加 `source_tool_call_id` 及唯一索引 `uk_diag_run_tool_call (run_id, source_tool_call_id)`。
   - 严禁修改 `0001_initial_schema.py`，验证 `upgrade head` 与 `downgrade 0001` 往返无误。
-- [ ] **后端增量落盘、启动对账与幂等重放（`backend/app/services/runtime_service.py`、`backend/app/api/v1/runs.py`、`backend/app/main.py`）**：
+- [x] **后端增量落盘、启动对账与幂等重放（`backend/app/services/runtime_service.py`、`backend/app/api/v1/runs.py`、`backend/app/main.py`）**：
   - `execute()` 注册 `on_checkpoint`，逐轮原子写入新增 `messages`、更新 `sessions`/`run_traces` 快照并去重入库已接受的 `DiagnosisRecord`；`settle()` 仅落盘未持久化的尾部与终态。
   - `main.py` lifespan 启动时调用 `reconcile_orphaned_runs()`，将遗留 `running` Trace 收敛为 `status="failed", error_code="process_interrupted"`。
   - `POST /runs` 与 `POST /continue` 读取可选 `Idempotency-Key`（CORS `allow_headers` 放行），同 key 同指纹已结束直接重放合成 SSE（`replayed=true`），同 key 异指纹返回 `409 IDEMPOTENCY_CONFLICT`。
   - 补充后端测试 `backend/tests/test_checkpoint_and_idempotency.py`（模拟中途进程崩溃后对账 + `continue` 续跑无重复消息、幂等重放不二次调模型、跨用户不冲突、指纹冲突 409）。
-- [ ] 同步更新 `docs/architecture/database-schema.md` 与 `docs/architecture/api-contract.md`。
+- [x] 同步更新 `docs/architecture/database-schema.md` 与 `docs/architecture/api-contract.md`。
 
 ### K.3 验收标准
+
+2026-12-07 验收记录见 [Stage K 检查点、恢复与幂等重放](../evidence/harness-stage-k-verification.md)。
+
 ```powershell
 python -m unittest discover -s tests -v
 ruff check .

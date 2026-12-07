@@ -27,7 +27,7 @@ erDiagram
     sessions ||--o{ messages : contains
     sessions ||--o{ run_traces : records
     sessions ||--o{ diagnosis_records : produces
-    run_traces ||--o| diagnosis_records : yields
+    run_traces ||--o{ diagnosis_records : yields
 
     manuals ||--o{ manual_jobs : builds
 ```
@@ -143,7 +143,14 @@ CREATE TABLE run_traces (
     spans_json          JSON         NULL COMMENT 'TraceRecorder 输出的 turns/tools 耗时明细（含 tool_interval 相对偏移）',
     started_at          DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     finished_at         DATETIME(3)  NULL,
+    idempotency_key     VARCHAR(128) COLLATE utf8mb4_bin NULL,
+    request_fingerprint CHAR(64)     NULL,
+    last_checkpoint_at  DATETIME(3)  NULL,
+    heartbeat_at        DATETIME(3)  NULL,
+    worker_id           VARCHAR(64)  NULL,
     PRIMARY KEY (run_id),
+    UNIQUE KEY uk_traces_user_session_idem (user_id, session_id, idempotency_key),
+    KEY idx_traces_status_heartbeat (status, heartbeat_at),
     KEY idx_traces_user_time (user_id, started_at DESC),
     KEY idx_traces_session_time (session_id, started_at DESC),
     KEY idx_traces_status (status),
@@ -171,7 +178,9 @@ CREATE TABLE diagnosis_records (
     record_json             JSON         NOT NULL COMMENT '完整校验通过的 DiagnosisRecord JSON（events/telemetry_claims/manual_causes/pending_checks/limitations）',
     markdown_report         MEDIUMTEXT   NULL COMMENT '最终渲染或生成的中文 Markdown 诊断报告',
     created_at              DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    source_tool_call_id     VARCHAR(128) COLLATE utf8mb4_bin NULL,
     PRIMARY KEY (id),
+    UNIQUE KEY uk_diag_run_tool_call (run_id, source_tool_call_id),
     KEY idx_diag_user_time (user_id, created_at DESC),
     KEY idx_diag_user_source_code (user_id, table_name, primary_code),
     KEY idx_diag_session (session_id),
@@ -180,6 +189,8 @@ CREATE TABLE diagnosis_records (
     CONSTRAINT fk_diag_run FOREIGN KEY (run_id) REFERENCES run_traces (run_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='核验通过的结构化故障诊断归档表';
 ```
+
+迁移 `0002_checkpoint_and_idempotency` 在业务库追加以上六个可空字段与三个索引。旧记录保留 NULL。每轮在同一事务中追加配对消息、更新会话计数与用量差额、保存已接受的归档及 Trace 快照。`last_checkpoint_at` 记录最近完成轮的提交时间，`heartbeat_at` 在运行开始、检查点和正常结算时更新。`worker_id` 标识创建运行的单实例 Worker。启动对账保留已提交的消息、归档和用量。
 
 ### 3.7 `manuals` — 设备 PDF 手册元数据表
 ```sql

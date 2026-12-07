@@ -62,7 +62,7 @@ def test_migration_round_trip(db_url, migration_config):
             ("updated_at", 1),
         ]
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0001",
+            "0002",
         )
         command.downgrade(migration_config, "base")
         assert tables() == {"alembic_version"}

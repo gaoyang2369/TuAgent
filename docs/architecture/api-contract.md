@@ -132,6 +132,19 @@ Authorization: Bearer <access_token>
 
 Phase 2 使用单个 ASGI worker 管理活跃 Agent。每个运行的 UUID 同时用于 SSE、abort、消息关联及 Trace 查询；除心跳外，事件序号按发送顺序递增。消息、会话统计、终态 Trace 与诊断记录提交后，服务端才发送 `diagnosis_record` 和 `run_end`。断连会触发中止，随后可以通过会话详情和 Trace 查询结算结果。
 
+**Stage K 的轮次持久化与恢复**。每个已完成轮次的助手消息及配对工具回执在下一次模型调用前提交。会话详情可立即读到本轮消息、用量与已接受的归档。流上的归档通知仍按原有结算顺序发送。单 Worker 启动时将遗留 `running` Trace 标记为 `failed / process_interrupted`。历史末尾是用户消息或已结算的工具回执时，客户端可用 `POST /sessions/{session_id}/continue` 创建一次新运行，从已提交历史继续。首轮尚未提交就崩溃时，该轮输入与工具执行结果可能尚未持久化。
+
+**运行与续跑的幂等请求**。两个 POST 端点均接受可选 `Idempotency-Key`，值为 1～128 个可见 ASCII 字符（区分大小写，排除空格），CORS 允许此头。不传时每次按普通新请求处理。键的作用域为当前用户与会话。指纹覆盖操作类型、去首尾空白并统一 CRLF 的 prompt、显式非空覆盖参数，按键名排序后取 SHA-256。重试时，服务端先校验会话归属，再查原运行。
+
+| 同一作用域中的情况 | HTTP 和响应 |
+|---|---|
+| 新键 | 正常执行，响应原有 SSE |
+| 同键同指纹，原运行仍在执行 | `409 SESSION_BUSY`，`error.details.run_id` 为原运行 ID |
+| 同键不同指纹，包括跨 runs / continue 复用 | `409 IDEMPOTENCY_CONFLICT` |
+| 同键同指纹，原运行已结束 | `200 text/event-stream`。使用原 run_id，从 sequence 1 开始，`run_start.replayed=true`；返回仍保留的最终正文、该运行的归档、失败时的 error 及 run_end |
+
+重放中的 `usage` 为原运行的已记账用量，服务端不创建模型请求或新增用量。会话重置已清除的正文及用户已删除的归档均不会在重放中恢复。对中断运行重发原键可读取其失败终态，发起续跑应使用新键。成功和错误响应均回传 `X-Request-Id`。
+
 v3 Stage B 每次构建 Agent 注入设备显示名映射、精确到秒的当前 `Asia/Shanghai` 时间与默认窗/澄清规则。`AGENT_MAX_RUN_SECONDS` 默认 180.0 秒，必须为正且有限；超时按既有 `run_timeout` 错误与运行结算协议处理。
 
 运行时 `global` 读取 `storage/manuals/global/index`，目录没有已发布索引时使用 `DEFAULT_MANUAL_INDEX_DIR` 的基线。`private` 仅读取当前用户的索引。`all` 同时查询两者，交替合并并去重摘录。相同代码命中不同版次时，`lookup_drive_code` 返回 `ambiguous_version`，指定文档编号或版次后可获取唯一回执。

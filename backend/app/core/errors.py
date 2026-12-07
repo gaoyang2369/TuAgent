@@ -10,11 +10,12 @@ logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, *, details=None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.details = details
 
 
 def unauthorized():
@@ -25,10 +26,13 @@ def not_found():
     return AppError(404, "NOT_FOUND", "资源不存在")
 
 
-def error_response(request, status, code, message, headers=None):
+def error_response(request, status, code, message, headers=None, details=None):
     request_id = request.state.request_id
+    error = {"code": code, "message": message, "request_id": request_id}
+    if details is not None:
+        error["details"] = details
     return JSONResponse(
-        {"error": {"code": code, "message": message, "request_id": request_id}},
+        {"error": error},
         status_code=status,
         headers={**(headers or {}), "X-Request-Id": request_id},
     )
@@ -60,7 +64,9 @@ def install_error_handlers(app: FastAPI):
     @app.exception_handler(AppError)
     async def application_error(request, exc):
         headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
-        return error_response(request, exc.status, exc.code, exc.message, headers)
+        return error_response(
+            request, exc.status, exc.code, exc.message, headers, exc.details
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):

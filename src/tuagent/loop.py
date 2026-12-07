@@ -1,6 +1,7 @@
 import asyncio
 import inspect
 import logging
+from dataclasses import dataclass
 from time import monotonic
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
@@ -34,6 +35,24 @@ from .tools.executor import ToolExecutor, _tool_error
 _logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, slots=True)
+class TurnCheckpoint:
+    run_id: str
+    turn: int
+    committed_messages: tuple[Message, ...]
+    total_history_len: int
+    turn_usage: ModelUsage | None
+    cumulative_usage: ModelUsage | None
+    tool_calls_in_turn: int
+
+
+TurnCheckpointHook = Callable[[TurnCheckpoint], Awaitable[None]]
+
+
+class _CheckpointError(Exception):
+    pass
+
+
 class _Outcome(NamedTuple):
     status: RunStatus
     text: str | None = None
@@ -52,6 +71,7 @@ class _RunLoop:
         transform_context: ContextTransform | None,
         max_parallel_tools: int,
         on_event: EventHandler | None,
+        on_checkpoint: TurnCheckpointHook | None = None,
         max_run_seconds: float | None = None,
         max_tool_calls: int | None = None,
         max_consecutive_tool_errors: int | None = None,
@@ -64,6 +84,8 @@ class _RunLoop:
         self._transform_context = transform_context
         self._max_parallel_tools = max_parallel_tools
         self._on_event = on_event
+        self._on_checkpoint = on_checkpoint
+        self._checkpoint_offset = len(history)
         self._max_run_seconds = max_run_seconds
         self._deadline: float | None = None
         self._timer: asyncio.Timeout | None = None
@@ -169,6 +191,8 @@ class _RunLoop:
                 self._turns = turn
                 outcome = await self._run_turn(turn)
                 self._check_abort()
+            except _CheckpointError:
+                outcome = _Outcome("failed", error_code="checkpoint_error")
             except asyncio.CancelledError:
                 outcome = self._interrupted()
                 raise
@@ -245,9 +269,10 @@ class _RunLoop:
             return _Outcome("failed", error_code=call_error)
 
         self._commit(message, turn=turn)
+        outcome = None
         if stop_reason == "length":
             if not calls:
-                return _Outcome("incomplete", message.content, "truncated")
+                outcome = _Outcome("incomplete", message.content, "truncated")
             for call in calls:
                 self._record_tool_result(
                     _tool_error(
@@ -258,10 +283,54 @@ class _RunLoop:
                     turn,
                 )
         elif calls:
-            await self._execute_tools(calls, turn)
+            try:
+                await self._execute_tools(calls, turn)
+            except asyncio.CancelledError:
+                # _execute_tools has committed one ordered result per call.
+                await self._checkpoint(turn, len(calls))
+                raise
         else:
-            return _Outcome("completed", message.content)
-        return None
+            outcome = _Outcome("completed", message.content)
+        await self._checkpoint(turn, len(calls))
+        return outcome
+
+    async def _checkpoint(self, turn: int, call_count: int) -> None:
+        if self._on_checkpoint is None:
+            return
+        end = len(self._history)
+        checkpoint = TurnCheckpoint(
+            self._run_id,
+            turn,
+            tuple(self._history[self._checkpoint_offset : end]),
+            end,
+            self._turn_usage,
+            self._usage,
+            call_count,
+        )
+        try:
+            # A disconnect or deadline can arrive while a storage transaction commits.
+            # Drain the hook before returning control to settlement or the next turn.
+            pending = asyncio.ensure_future(self._on_checkpoint(checkpoint))
+            interrupted = False
+            while not pending.done():
+                try:
+                    await asyncio.shield(pending)
+                except asyncio.CancelledError:
+                    interrupted = True
+            if pending.cancelled():
+                raise _CheckpointError("Checkpoint hook was cancelled")
+            pending.result()
+        except Exception as exc:
+            _logger.error(
+                "Checkpoint failed on turn %d of run %s (%s)",
+                turn,
+                self._run_id,
+                type(exc).__name__,
+            )
+            raise _CheckpointError from exc
+        self._checkpoint_offset = end
+        if interrupted:
+            raise asyncio.CancelledError
 
     async def _read_reply(self, request: ModelRequest, turn: int) -> ModelReply | None:
         reply = None
