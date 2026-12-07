@@ -100,3 +100,22 @@
   3. **四层渐进披露与短/长窗分层性能策略**：自上而下依次为「4 设备状态带 → 5 格 KPI 摘要 → 7:3 双联同步波形与事件时间线 → 默认折叠的全量 21 项参数与控制/状态字明细表」。短窗（`15m`/`1h`）渲染高清双联同步子图；长窗（`6h`/`24h`/`7d`）消费单次扫表的 `/health`（均值线 + `min..max` 包络带 + `event_buckets` 柱图），点击事件或柱条一键下钻至该时段高清波形。
   4. **后端轻配合（严守 `dcma` 只读与 SDK 解耦红线）**：新增 `GET /api/v1/telemetry/overview`（每台最新 1 行点查 + 15s 短缓存事件计数）与 `events?code_field=all` 单次扫表合并查询；零数据库迁移、零核心 SDK 破坏性改动、零重型新依赖。
 - **详细规范与实施计划**：见 [realtime-monitor-spec.md](../architecture/realtime-monitor-spec.md) 与 [realtime-monitor-plan.md](../plans/realtime-monitor-plan.md)。
+
+## ADR-011：v4.0 Agent Harness 工程化升级 — 务实分级取舍、端到端评测、增量检查点与治理闭环
+- **背景**：截至 v3.2 收官，TuAgent 已具备可验证的只读诊断引擎、双库隔离、SSE 流式对话、结构化核验归档与实时监控面板，但对照 [agent-harness-walkthrough.md](../architecture/agent-harness-walkthrough.md#尚未实现或尚待验证) 梳理的六个 Harness 工程维度，仍存在若干从“可用全栈产品”迈向“可度量、可自愈、可控成本的企业级 Agent 平台”的关键缺口；同时部分通用 Agent 能力（如设备写入审批、Saga 补偿、DAG 强编排）与当前只读诊断定位存在错配，需明确取舍以防过度设计。
+- **决策（三档分级推进，严守既有红线）**：
+  1. **P0（必须优先补齐 — 决定可靠性与可迭代性）**：
+     - **端到端诊断基准评估框架（Stage J）**：补齐整次诊断链路的固定冻结任务集、工具轨迹评分、证据/引文核验与质量-耗时-成本联合 A/B 回归门禁，支持离线烟测与多模型实机多轮复跑（`pass@1` / `pass^k`），使 Prompt/Skills/模型迭代不再依赖“体感”。
+     - **Turn 级增量检查点、崩溃自愈与跨请求幂等（Stage K）**：将当前仅在 run 末尾一次性结算 `messages` 的机制改为每轮工具批次提交后增量落盘 + `run_traces` 心跳/检查点更新；启动时自动对账进程崩溃遗留的 `running` 孤儿记录，支持从最近已完成轮次无缝 `continue`；为 `POST /runs` 与 `POST /continue` 增加 `Idempotency-Key` 跨请求防重，避免断网重试或双击产生重复诊断与重复归档。
+  2. **P1（高价值生产强化 — 决定上下文稳定性、成本安全与排障效率）**：
+     - **Token 精确窗口预算与分层上下文压缩 + 可验证历史归档检索（Stage L）**：升级 `src/tuagent/context.py` 为包含 `system_prompt` + `tools` Schema 预算、CJK/JSON 感知估算、`ModelUsage.prompt_tokens` 校准与结构化回执折叠的多级压缩器（严守原始 `agent.history` 不被改写以保障 `DiagnosisRecord` 核验）；不引入不可控的“自由聊天长期记忆提炼”，改为新增受 `user_id` 强隔离的只读工具 `search_diagnosis_history` 检索同设备已核验历史归档。
+     - **限流、模型弹性退避、有界 SSE 队列与 Token/金额配额（Stage M）**：为模型调用补充 429/5xx 指数退避与可选降级模型；收敛 `RunEvents.queue` 为有界背压队列；引入模型价目表、SDK 单 run Token 硬上限与每用户日/月配额校验（超限返回 `429 QUOTA_EXCEEDED`），并在管理端聚合呈现成本与用量。
+     - **Flight Recorder 脱敏回放、请求追踪与服务指标告警（Stage N）**：引入 `X-Request-Id` / W3C `traceparent` 关联与结构化 JSON 日志、LLM 首字延迟（TTFT）埋点、按需开启的脱敏模型请求快照回放（不膨胀常规 `run_traces`），以及管理/内网可采集的 Prometheus `/metrics` 与 `deploy/alerts.yml` 告警规则模板。
+  3. **P2（按需演进与真机验收 — 面向多实例扩容与上线验证）**：
+     - **多 Worker 扩展抽象、配置级灰度与压测/灾备演练脚本（Stage O）**：抽离 `SessionLockBackend`、`ManualJobQueue`（支持 MySQL 8 `SKIP LOCKED` 租约队列与可选 Redis 适配器）；落地基于配置的 Prompt/模型灰度路由与错误率自动回退；补齐可复现的多用户并发压测脚本、备份恢复演练脚本与 Docker 主机运行态验收清单。
+  4. **明确不做 / 暂缓（Out of Scope，防过度设计）**：
+     - **设备写入副作用补偿（Saga）与工具级人工审批暂停/恢复（HITL）**：本产品坚持 `dcma` 严格只读红线，当前无任何写设备参数或外部工单工具；仅在架构中保留工具风险分级元信息扩展位，不在无业务工具时编写死代码状态机。
+     - **强约束 DAG 步骤依赖调度器与通用撤销（Undo）**：故障排查具有强探索性，下一步工具取决于上一步事件/遥测结果，硬编排 DAG 反而削弱 Pi Agent 循环的自适应能力；现有只读并行批次与规划快照已匹配场景。
+     - **重型分布式追踪全家桶（Jaeger/Tempo）与 Kubernetes 灰度基础设施**：当前单仓库 Compose 形态下优先使用 W3C `traceparent` + 结构化日志 + Prometheus `/metrics` + 应用内配置灰度，避免运维负担喧宾夺主。
+- **架构红线复核**：`src/tuagent/` 核心包基础依赖仍维持仅 `pydantic>=2,<3`（Token 估算内置零依赖实现并支持注入 `tiktoken` 等外部计数器，不反向依赖 `backend/`）；全部新增表与字段仅落入 `tuagent_app` 业务库并通过 Alembic `0002` 管理，严禁触碰只读 `dcma`。
+- **详细规范与实施计划**：见 [harness-engineering-spec.md](../architecture/harness-engineering-spec.md) 与 [harness-engineering-plan.md](../plans/harness-engineering-plan.md)。
