@@ -60,7 +60,7 @@ test("Stage E cancels before run_start, follows only near the bottom and aborts 
   expect(audit.errors).toEqual([]);
 });
 
-test("Stage E refreshes command-created sessions and uses cancellable app confirmation dialogs", async ({ page }) => {
+test("Stage E opens a draft from commands and uses cancellable app confirmation dialogs", async ({ page }) => {
   const audit = await fixtures(page);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/workspace?session=session-1");
@@ -70,10 +70,11 @@ test("Stage E refreshes command-created sessions and uses cancellable app confir
   await page.keyboard.press("Control+k");
   const command = page.getByRole("combobox", { name: "搜索命令或会话" });
   await command.fill("新建");
-  const before = audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length;
   await command.press("Enter");
-  await expect.poll(() => audit.requests.filter((r) => r.path === "/sessions" && r.method === "GET").length).toBeGreaterThan(before);
   await expect(page.getByRole("textbox", { name: "搜索会话" })).toHaveValue("");
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page.getByRole("textbox", { name: "诊断问题" })).toBeFocused();
+  await page.locator(".session-list").getByRole("button", { name: new RegExp(session.title) }).click();
   await page.getByRole("button", { name: session.title, exact: true }).click();
   await expect(page.getByRole("textbox", { name: "会话标题" })).toBeFocused();
   await page.getByRole("textbox", { name: "会话标题" }).fill("   ");
@@ -191,9 +192,9 @@ test("Stage 4 command palette supports shortcuts, keyboard navigation and native
   await trigger.click();
   await input.fill("新建");
   await input.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\?session=session-1$/);
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect(palette).not.toBeVisible();
-  expect(audit.requests.filter((request) => request.path === "/sessions" && request.method === "POST")).toHaveLength(1);
+  expect(audit.requests.filter((request) => request.path === "/sessions" && request.method === "POST")).toHaveLength(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await trigger.click();
   await expect(input).toBeFocused();

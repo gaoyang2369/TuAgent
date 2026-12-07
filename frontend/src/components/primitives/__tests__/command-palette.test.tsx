@@ -86,7 +86,7 @@ it("prevents duplicate submissions and reports a failed action without closing",
   expect(screen.getByRole("alert")).toHaveTextContent("创建失败");
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
-it("loads recent sessions only when opened, navigates and creates via the existing API", async () => {
+it("loads recent sessions only when opened, navigates and opens an unsaved draft", async () => {
   locationView();
   await screen.findByRole("button", { name: "快捷命令" });
   expect(sessionsApi.list).not.toHaveBeenCalled();
@@ -100,11 +100,10 @@ it("loads recent sessions only when opened, navigates and creates via the existi
   fireEvent.click(screen.getByRole("option", { name: /PDF 知识库/ }));
   await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/manuals"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  vi.mocked(sessionsApi.create).mockResolvedValue({ id: "new-session" } as Session);
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   fireEvent.click(screen.getByRole("option", { name: /新建诊断会话/ }));
-  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/workspace?session=new-session"));
-  expect(sessionsApi.create).toHaveBeenCalledExactlyOnceWith();
+  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/workspace$/));
+  expect(sessionsApi.create).not.toHaveBeenCalled();
 });
 it("offers admin navigation and keeps commands usable if recent sessions fail", async () => {
   const admin = { ...tokens.user, role: "admin" as const };

@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WorkspacePage from "../../pages/WorkspacePage";
 import { sessionsApi } from "../../api/sessions";
@@ -62,6 +62,52 @@ async function send() {
   fireEvent.click(screen.getByRole("button", { name: "开始诊断" }));
   return view;
 }
+function CurrentUrl() {
+  const location = useLocation();
+  return <output>{location.pathname}{location.search}</output>;
+}
+describe("draft conversation", () => {
+  it("creates only on send, retains the target on retry, and starts the stream once", async () => {
+    const create = vi.spyOn(sessionsApi, "create").mockRejectedValueOnce(new Error("创建失败")).mockResolvedValue(session);
+    const update = vi.spyOn(sessionsApi, "update");
+    vi.mocked(telemetryApi.sources).mockResolvedValue({ items: [{ table_name: "sim_normal",
+      display_name: "泵站电机", device_id: "DEV-01", model_series: "G120", description: "", profile_version: "1" }] });
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => emit(endEvent));
+    render(<MemoryRouter initialEntries={["/workspace"]}><WorkspacePage /><CurrentUrl /></MemoryRouter>);
+    const input = screen.getByRole("textbox", { name: "诊断问题" });
+    expect(input).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+    fireEvent.click(await screen.findByRole("button", { name: /泵站电机/ }));
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "检查状态" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("创建失败");
+    expect(input).toHaveValue("检查状态");
+    expect(streamRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText("/workspace?session=s");
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenLastCalledWith({ default_source: "sim_normal" });
+    expect(streamRun).toHaveBeenCalledExactlyOnceWith("s", "检查状态", expect.any(Function), expect.any(AbortSignal));
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(sessionsApi.get).toHaveBeenCalledTimes(1);
+  });
+  it("opens a fresh draft from the sidebar and sends a suggestion directly", async () => {
+    const create = vi.spyOn(sessionsApi, "create").mockResolvedValue(session);
+    vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => emit(endEvent));
+    render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /><CurrentUrl /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "展开会话侧栏" }));
+    fireEvent.click(screen.getByRole("button", { name: "新建诊断会话" }));
+    expect(screen.getByRole("textbox", { name: "诊断问题" })).toHaveFocus();
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /近一周运行状态报告/ }));
+    await screen.findByText("/workspace?session=s");
+    expect(create).toHaveBeenCalledExactlyOnceWith({ default_source: null });
+    expect(streamRun).toHaveBeenCalledTimes(1);
+  });
+});
 describe("run controls", () => {
   it("stops immediately before run_start and notifies a late run id", async () => {
     let emit!: (event: RunEvent) => void, signal!: AbortSignal;

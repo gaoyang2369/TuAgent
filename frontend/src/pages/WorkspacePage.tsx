@@ -59,19 +59,22 @@ const suggestions = [
 export default function WorkspacePage() {
   const [params, setParams] = useSearchParams(),
     selected = params.get("session") || "";
-  const [sidebarOpen, setSidebarOpen] = useState(() => !selected || window.innerWidth >= 1440);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= (selected ? 1440 : 1000));
   const { q, setQ, query, page, setPage, reset } = useSearch();
-  const { state: navigationState } = useLocation();
-  const refreshSessions = (navigationState as { refreshSessions?: string } | null)?.refreshSessions;
-  useEffect(() => { if (refreshSessions) reset(); }, [refreshSessions, reset]);
+  const location = useLocation();
+  const draftKey = location.key;
+  const promoted = useRef<{ id: string; key: string } | null>(null);
+  useEffect(() => {
+    if (selected !== promoted.current?.id) promoted.current = null;
+  }, [selected, location.key]);
+  useEffect(() => { if (location.state?.newDraft) reset(); }, [location.key, location.state, reset]);
   const [revision, setRevision] = useState(0),
     [running, setRunning] = useState(false);
   const list = useAsync(
     useCallback(() => {
       void revision;
-      void refreshSessions;
       return sessionsApi.list(query, page);
-    }, [query, page, revision, refreshSessions]),
+    }, [query, page, revision]),
   );
   const sources = useAsync(useCallback(() => telemetryApi.sources(), [])),
     action = useAction();
@@ -81,23 +84,24 @@ export default function WorkspacePage() {
       if (window.innerWidth < 1440) setSidebarOpen(false);
     }
   }
-  function createSession() {
-    void action.run(async () => {
-      const item = await sessionsApi.create();
-      reset();
-      select(item.id);
-      setRevision((v) => v + 1);
-    });
+  function newDraft() {
+    setParams({}, { state: { newDraft: true } });
+    if (window.innerWidth < 1000) setSidebarOpen(false);
   }
-  const showSidebar = sidebarOpen || !selected;
+  const common = {
+    sidebarOpen, onToggleSidebar: () => setSidebarOpen((value) => !value),
+    sources: sources.data?.items || [], sourcesError: sources.error, onRunning: setRunning,
+    onChanged: () => setRevision((v) => v + 1),
+    onDeleted: () => { newDraft(); setRevision((v) => v + 1); },
+  };
   return (
-      <div className={`workspace ${showSidebar ? "sessions-open" : ""}`}>
-        {showSidebar && <aside className="session-sidebar" aria-label="会话列表">
+      <div className={`workspace ${sidebarOpen ? "sessions-open" : ""}`}>
+        {sidebarOpen && <aside className="session-sidebar" aria-label="会话列表">
           <div className="session-sidebar-top">
             <button
               className="primary full"
               disabled={action.busy || running}
-              onClick={createSession}
+              onClick={newDraft}
             >
               <Plus size={17} />
               新建诊断会话
@@ -150,45 +154,19 @@ export default function WorkspacePage() {
             />
           )}
         </aside>}
-        {selected ? (
-          <Conversation
-            key={selected}
-            id={selected}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((value) => !value)}
-            sources={sources.data?.items || []}
-            sourcesError={sources.error}
-            onRunning={setRunning}
-            onChanged={() => setRevision((v) => v + 1)}
-            onDeleted={() => {
-              setParams({});
-              setRevision((v) => v + 1);
-            }}
-          />
-        ) : (
-          <div className="workspace-welcome">
-            <div className="welcome-symbol">
-              <Activity size={42} />
-            </div>
-            <h1>诊断工作台</h1>
-            <p>选择或新建会话，开始设备信号与手册分析</p>
-            <button className="primary" disabled={action.busy} onClick={createSession}><Plus size={16} />新建诊断会话</button>
-          </div>
-        )}
+        {selected && selected !== promoted.current?.id
+          ? <Conversation key={selected} id={selected} {...common} />
+          : <ActiveConversation key={selected ? promoted.current?.key : draftKey} {...common}
+              onCreated={(id) => {
+                promoted.current = { id, key: draftKey };
+                setParams({ session: id }, { replace: true });
+                reset();
+                common.onChanged();
+              }} />}
       </div>
   );
 }
-function Conversation({
-  id,
-  sources,
-  sourcesError,
-  sidebarOpen,
-  onToggleSidebar,
-  onRunning,
-  onChanged,
-  onDeleted,
-}: {
-  id: string;
+interface ConversationProps {
   sources: Source[];
   sourcesError: unknown;
   sidebarOpen: boolean;
@@ -196,7 +174,8 @@ function Conversation({
   onRunning: (value: boolean) => void;
   onChanged: () => void;
   onDeleted: () => void;
-}) {
+}
+function Conversation({ id, ...props }: ConversationProps & { id: string }) {
   const detail = useAsync(useCallback(() => sessionsApi.get(id), [id]));
   if (detail.loading)
     return (
@@ -211,38 +190,14 @@ function Conversation({
         <button onClick={detail.reload}>重新加载</button>
       </div>
     );
-  return (
-    <ActiveConversation
-      initial={detail.data}
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={onToggleSidebar}
-      sources={sources}
-      sourcesError={sourcesError}
-      onRunning={onRunning}
-      onChanged={onChanged}
-      onDeleted={onDeleted}
-    />
-  );
+  return <ActiveConversation initial={detail.data} {...props} />;
 }
+
+type ChatSession = Pick<SessionDetail, "id" | "title" | "default_source" | "messages">;
+const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [] };
 function ActiveConversation({
-  initial,
-  sources,
-  sourcesError,
-  sidebarOpen,
-  onToggleSidebar,
-  onRunning,
-  onChanged,
-  onDeleted,
-}: {
-  initial: SessionDetail;
-  sources: Source[];
-  sourcesError: unknown;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
-  onRunning: (value: boolean) => void;
-  onChanged: () => void;
-  onDeleted: () => void;
-}) {
+  initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, onToggleSidebar, onRunning, onChanged, onDeleted,
+}: ConversationProps & { initial?: ChatSession; onCreated?: (id: string) => void }) {
   const location = useLocation(), navigate = useNavigate();
   const composer = useRef<HTMLTextAreaElement>(null);
   const prefilled = useRef<string | null>(null);
@@ -333,8 +288,25 @@ function ActiveConversation({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [running]);
+  const creating = useRef(false);
   async function run(text: string | null) {
-    if (controller.current) return;
+    if (controller.current || creating.current || action.busy) return;
+    let sessionId = session.id;
+    if (!sessionId) {
+      if (!text) return;
+      creating.current = true;
+      onRunning(true);
+      await action.run(async () => {
+        const created = await sessionsApi.create({ default_source: session.default_source });
+        if (!mounted.current) return;
+        sessionId = created.id;
+        setSession({ ...created, messages: [] });
+        onCreated?.(created.id);
+      });
+      creating.current = false;
+      if (!mounted.current) return;
+      if (!sessionId) { onRunning(false); return; }
+    }
     const control = createRunControl((error) => { if (mounted.current && activeControl.current === control) setRunError(error); });
     activeControl.current = control;
     const abort = control.controller;
@@ -362,7 +334,7 @@ function ActiveConversation({
     let ended = false;
     try {
       await streamRun(
-        session.id,
+        sessionId,
         text,
         (event) => {
           if (event.event === "run_start") control.start(event.data.run_id);
@@ -456,7 +428,7 @@ function ActiveConversation({
       if (!ended)
         throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
       if (text !== null) setPrompt("");
-      const updated = await sessionsApi.get(session.id, abort.signal);
+      const updated = await sessionsApi.get(sessionId, abort.signal);
       if (mounted.current) {
         setSession(updated);
         setLivePrompt("");
@@ -540,10 +512,10 @@ function ActiveConversation({
             </button>
             <button type="button" disabled={action.busy} onClick={() => setRenaming(false)}>取消</button>
           </form>
-        ) : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
+        ) : !session.id ? <h2>新对话</h2> : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
           </div>
           <div className="icon-actions">
-            <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
+            {session.id && <ActionMenu aria-label="更多操作" disabled={running || action.busy} items={[
               { label: "重命名会话", icon: <Pencil size={15} />, onSelect: beginRename },
               { label: "重置会话", icon: <RotateCcw size={15} />, onSelect: () => {
                 setConfirmation({ title: "重置会话", message: "清空当前会话消息？已归档报告和 Trace 会保留。", action: async () => {
@@ -562,7 +534,7 @@ function ActiveConversation({
                 setConfirmation({ title: "归档会话", message: "归档此会话？报告和运行记录会保留。",
                   action: async () => { await sessionsApi.delete(session.id); onDeleted(); } });
               } },
-            ]} />
+            ]} />}
             <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
               aria-expanded={rightVisible} onClick={() => manualVisibility(!rightVisible)}>
               {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
@@ -586,8 +558,8 @@ function ActiveConversation({
                 {suggestions.map((text) => (
                   <button
                     key={text}
-                    disabled={running}
-                    onClick={() => setPrompt(text)}
+                    disabled={running || action.busy}
+                    onClick={() => { setPrompt(text); void run(text); }}
                   >
                     {text}
                   </button>
@@ -649,17 +621,21 @@ function ActiveConversation({
         <div className="composer-region">
           <ErrorNotice error={sourcesError} />
           <SessionContext session={session} sources={sources} disabled={running || action.busy}
-            onChange={(changes) => void action.run(async () => {
-              const changed = await sessionsApi.update(session.id, changes);
-              setSession((value) => ({ ...value, ...changed })); onChanged();
-            })} />
+            onChange={(changes) => {
+              if (!session.id) { setSession((value) => ({ ...value, ...changes })); return; }
+              void action.run(async () => {
+                const changed = await sessionsApi.update(session.id, changes);
+                setSession((value) => ({ ...value, ...changed })); onChanged();
+              });
+            }} />
         <form className="composer" onSubmit={submit}>
           <textarea
+            autoFocus={!initial.id}
             ref={composer}
             aria-label="诊断问题"
             placeholder="描述设备现象，或输入故障代码…"
             value={prompt}
-            disabled={running}
+            disabled={running || action.busy}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
               if (

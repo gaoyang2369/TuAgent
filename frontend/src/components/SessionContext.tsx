@@ -6,7 +6,7 @@ import { deviceDisplayName } from "../lib/devices";
 import { Popover } from "./primitives";
 
 export default function SessionContext({ session, sources, disabled, onChange }: {
-  session: Session; sources: Source[]; disabled: boolean; onChange: (data: SessionChanges) => void;
+  session: Pick<Session, "default_source">; sources: Source[]; disabled: boolean; onChange: (data: SessionChanges) => void;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);

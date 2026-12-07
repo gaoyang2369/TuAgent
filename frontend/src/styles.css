@@ -1468,12 +1468,9 @@
 .assistant-symbol, .welcome-symbol { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; color: var(--accent); background: var(--accent-soft); border-radius: var(--radius-md); margin-bottom: 18px; }
 .welcome-symbol svg { width: 26px; height: 26px; }
 .chat-empty h2 { font-size: 18px; margin-bottom: 10px; }
-.chat-empty p, .workspace-welcome p { font-size: 13px; color: var(--text-secondary); }
+.chat-empty p { font-size: 13px; color: var(--text-secondary); }
 .suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 24px; }
 .suggestions button { font-size: 12px; text-align: left; justify-content: flex-start; padding: 12px; background: var(--bg-canvas); line-height: 1.6; }
-.workspace-welcome { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-.workspace-welcome h1 { font-size: 22px; margin-bottom: 12px; }
-.workspace-welcome > .primary { margin-top: 18px; }
 .conversation-loading { flex: 1; padding: 32px; min-width: 0; }
 @media (max-width: 1000px) {
   .workspace { overflow-y: auto; }
@@ -1499,9 +1496,6 @@
   .context-pill-bar { gap: 4px; }
   .context-pill { padding: 4px 6px; font-size: 10px; gap: 4px; }
   .context-pill > svg:last-child { display: none; }
-  .workspace-welcome { padding: 24px 16px; }
-  .workspace:has(.workspace-welcome) { flex-direction: column; }
-  .workspace:has(.workspace-welcome) .session-sidebar { position: static; width: 100%; flex: 0 0 180px; }
 }
 
 /* v3: final answers and the independent, on-demand analysis plan. */

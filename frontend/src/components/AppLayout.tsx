@@ -82,9 +82,8 @@ function LayoutContent() {
     { id: "manuals", label: "PDF 知识库", group: "导航", icon: <BookOpen />, onSelect: () => { void navigate("/manuals"); } },
     { id: "reports", label: "诊断报告库", group: "导航", icon: <FileClock />, onSelect: () => { void navigate("/reports"); } },
     ...(user.role === "admin" ? [{ id: "admin", label: "管理后台", group: "导航", icon: <ShieldCheck />, onSelect: () => { void navigate("/admin"); } }] : []),
-    { id: "create", label: "新建诊断会话", group: "操作", icon: <Plus />, onSelect: async () => {
-      const session = await sessionsApi.create();
-      await navigate(`/workspace?session=${encodeURIComponent(session.id)}`, { state: { refreshSessions: session.id } });
+    { id: "create", label: "新建诊断会话", group: "操作", icon: <Plus />, onSelect: () => {
+      void navigate("/workspace", { state: { newDraft: true } });
     } },
     ...(recent.data?.items ?? []).map((session) => ({ id: `session-${session.id}`, label: displayDeviceText(session.title || "未命名会话", sources.data?.items),
       group: "最近会话", icon: <MessageSquare />, onSelect: () => { void navigate(`/workspace?session=${encodeURIComponent(session.id)}`); } })),
