@@ -7,11 +7,19 @@ const plan = { status: "ok", goal: "检查设备健康", steps: [{ id: "1", titl
 const call = { id: "same", name: "update_plan", arguments: JSON.stringify({ ...plan, goal: "不可当作回执" }) };
 const ordered = (items: Partial<Message>[]) => items.map((item, index) => message({ ...item, id: index + 1, seq_no: index + 1 }));
 describe("conversation projection", () => {
-  it("uses a neutral step count when every completed-run step failed", () => {
+  it("counts exceptions when every completed-run step failed", () => {
     const process = runProcess("r", "检查", [{ ...call, runId: "r", turn: 1, name: "query_telemetry", state: "error" }], [], "completed");
-    expect(processLabel(process)).toBe("共 1 步分析 · 查看过程");
+    expect(processLabel(process)).toBe("已完成 0/1 步分析（1 项异常）· 查看过程");
     process.steps[0].status = "done";
     expect(processLabel(process)).toBe("已完成 1 步分析 · 查看过程");
+  });
+  it.each([
+    ["query_timeout", "数据查询超时，可尝试缩短时间窗"], ["evidence_mismatch", "证据核验未通过"],
+    ["window_row_limit", "时间窗数据量过大，请缩短时段"], ["read_error", "遥测数据读取异常"],
+    ["invalid_cursor", "分页游标失效，需重新查询"], ["stale_cursor", "分页游标失效，需重新查询"],
+  ])("uses receipt status %s from history and SSE", (status, expected) => {
+    expect(toolErrorText("tool_reported_error", "truncated", { status })).toBe(expected);
+    expect(toolErrorText("tool_reported_error", JSON.stringify({ status }))).toBe(expected);
   });
   it("pairs shuffled receipts by sequence and ID without moving interruptions after later answers", () => {
     const items = ordered([
@@ -40,7 +48,7 @@ describe("conversation projection", () => {
     expect(result.steps[0].status).toBe("done");
     expect(result.tools).toHaveLength(3);
     expect(toolErrorText("TIMEOUT")).toBe("查询超时");
-    expect(toolErrorText("tool_reported_error")).toBe("数据核验未通过");
+    expect(toolErrorText("tool_reported_error")).toBe("工具执行未完成");
     const pending = { goal: "检查", steps: [{ id: "1", title: "收尾", status: "in_progress" as const }] };
     expect(runProcess("r", "", [], [], "completed", pending).steps[0].status).toBe("done");
     expect(pending.steps[0].status).toBe("in_progress");

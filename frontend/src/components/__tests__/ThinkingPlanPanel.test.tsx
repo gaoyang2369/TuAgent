@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ThinkingPlanPanel from "../ThinkingPlanPanel";
-import { runProcess } from "../../lib/conversationView";
+import { message } from "../../test/fixtures";
+import { conversationView, processLabel, runProcess } from "../../lib/conversationView";
 import type { PlanStep } from "../../api/types";
 describe("analysis plan panel", () => {
   it("renders all step statuses, summaries and current Chinese tool action without raw JSON", () => {
@@ -32,6 +33,24 @@ describe("analysis plan panel", () => {
     expect(within(screen.getByRole("list", { name: "规划步骤" })).getByText("失败")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "规划步骤" })).toHaveTextContent("检索技术手册片段");
+  });
+  it("shows a historical MySQL timeout in the step and tool record", () => {
+    const { processes: [process] } = conversationView([
+      message({ id: 1, seq_no: 1, tool_calls_json: [
+        { id: "scan", name: "summarize_device_health", arguments: "{}" },
+        { id: "events", name: "find_code_events", arguments: "{}" },
+      ] }),
+      message({ id: 2, seq_no: 2, role: "tool_result", tool_call_id: "scan", is_error: true,
+        error_code: "tool_reported_error", details_json: { status: "read_error" },
+        content: '{"status":"read_error","message":"MySQL query timed out (error 3024)"}' }),
+      message({ id: 3, seq_no: 3, role: "tool_result", tool_call_id: "events" }),
+      message({ id: 4, seq_no: 4, content: "分析结束" }),
+    ]);
+    expect(processLabel(process)).toBe("已完成 1/2 步分析（1 项异常）· 查看过程");
+    const { container } = render(<ThinkingPlanPanel process={process} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText(/工具记录/));
+    expect(container.querySelector(".plan-records")).toHaveTextContent("数据查询超时，可尝试缩短时间窗");
+    expect(container).not.toHaveTextContent("MySQL");
   });
   it("has an intentional empty state", () => {
     render(<ThinkingPlanPanel onClose={vi.fn()} />);

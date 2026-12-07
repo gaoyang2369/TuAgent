@@ -9,7 +9,7 @@ const labels = { pending: "待执行", in_progress: "进行中", done: "已完�
 export default function ThinkingPlanPanel({ process, sources = [], onClose }: {
   process?: RunProcess; sources?: Source[]; onClose: () => void;
 }) {
-  const display = (text: string) => displayDeviceText(text, sources).replace(/\b(?:invalid_arguments|tool_reported_error|tool_timeout|timeout)\b/gi, toolErrorText);
+  const display = (text: string) => displayDeviceText(text, sources).replace(/\b(?:invalid_arguments|tool_reported_error|tool_timeout|timeout)\b/gi, (code) => toolErrorText(code));
   const completed = process?.steps.filter((step) => step.status === "done" || step.status === "skipped").length ?? 0;
   const active = process?.tools.filter((tool) => tool.state === "running") ?? [];
   return <aside className="thinking-panel" aria-label="分析规划">
@@ -41,7 +41,7 @@ export default function ThinkingPlanPanel({ process, sources = [], onClose }: {
           <ul>{process.tools.map((tool, index) => <li key={`${tool.turn}:${tool.id}:${index}`}>
             <span>{toolDisplayName(tool.name)}</span><small>{{ pending: "待执行", running: "进行中", success: "已完成", error: "失败" }[tool.state]}
               {tool.duration_ms !== undefined && ` · ${(tool.duration_ms / 1000).toFixed(1)} 秒`}</small>
-            {tool.error_code && <p>{toolErrorText(tool.error_code)}</p>}
+            {tool.state === "error" && <p>{toolErrorText(tool.error_code, tool.summary, tool.details)}</p>}
           </li>)}</ul>
           {process.notes.map((note, index) => <p className="process-note" key={index}>{display(note)}</p>)}
         </details>}

@@ -69,6 +69,22 @@ class IndexedRangeTests(unittest.TestCase):
         for start, end in [(0, 100), (99, 100), (-1, 2)]:
             self.assertNotIn('(`timestamp` >=', _window_filter(start, end)[0])
 
+    def test_week_scan_uses_index_order_only_for_single_width(self):
+        start = 1796130000000
+        end = start + 7 * 86400_000
+        db = self.connection.db
+        db.executemany("INSERT INTO sim_normal VALUES (?, ?)",
+                       [(2, str(start)), (1, str(start)), (4, str(start + 1))])
+        for padded in (False, True):
+            if padded:
+                db.execute("INSERT INTO sim_normal VALUES (3, ?)", ("0" + str(start),))
+            rows = list(self.reader.samples("sim_normal", (), start, end, after=(start, 1)))
+            self.assertEqual([row["id"] for row in rows], [2, 3, 4] if padded else [2, 4])
+            sql = self.connection.queries[-1][0]
+            self.assertIn("MAX_EXECUTION_TIME(25000)", sql)
+            order = "CAST(`timestamp` AS UNSIGNED)" if padded else "`timestamp`"
+            self.assertIn(f"ORDER BY {order} ASC, `id` ASC", sql)
+
     def test_latest_lookup_widens_without_losing_duplicates_or_cursor_order(self):
         start = 1796130000000
         self.connection.db.executemany("INSERT INTO sim_normal VALUES (?, ?)",

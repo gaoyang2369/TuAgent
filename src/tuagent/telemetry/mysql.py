@@ -18,20 +18,25 @@ _TIMESTAMP_PATTERN = "^[0-9]{1,15}$"
 _WINDOW_FILTER = f"{_TIMESTAMP} >= %s AND {_TIMESTAMP} < %s AND `timestamp` REGEXP %s"
 
 
+def _literal_ranges(start_ms: int, end_ms: int) -> list[tuple[str, str]]:
+    width = len(str(start_ms))
+    if not 0 < start_ms < end_ms or width != len(str(end_ms)):
+        return []
+    return [(str(start_ms).zfill(n), str(end_ms).zfill(n)) for n in range(width, 16)]
+
+
+def _range_clause(ranges: list[tuple[str, str]]) -> tuple[str, list]:
+    clause = " OR ".join(["(`timestamp` >= %s AND `timestamp` < %s)"] * len(ranges))
+    return "(" + clause + ")", [bound for pair in ranges for bound in pair]
+
+
 def _window_filter(start_ms: int, end_ms: int) -> tuple[str, list]:
-    predicate = _WINDOW_FILTER
+    ranges = _literal_ranges(start_ms, end_ms)
     params = [start_ms, end_ms, _TIMESTAMP_PATTERN]
-    if 0 < start_ms < end_ms and len(str(start_ms)) == len(str(end_ms)):
-        # Include every zero-padded representation accepted by the original
-        # 1..15 digit filter. Each literal range can use the timestamp B-tree;
-        # numeric predicates still reject other lengths and malformed values.
-        ranges = []
-        for width in range(len(str(start_ms)), 16):
-            ranges.append("(`timestamp` >= %s AND `timestamp` < %s)")
-            params.extend((str(start_ms).zfill(width), str(end_ms).zfill(width)))
-        if ranges:
-            predicate += " AND (" + " OR ".join(ranges) + ")"
-    return predicate, params
+    if ranges:
+        clause, bounds = _range_clause(ranges)
+        return f"{_WINDOW_FILTER} AND {clause}", params + bounds
+    return _WINDOW_FILTER, params
 
 
 class TelemetryReader(Protocol):
@@ -129,7 +134,7 @@ class MySQLTelemetrySource:
             elif code in (1044, 1045, 1130, 1142, 1698, 2059, 2061):
                 reason = "MySQL authentication or read permission failed"
             elif code == 3024:
-                reason = "MySQL query timed out"
+                raise TelemetryError("query_timeout", "MySQL query timed out (error 3024)") from None
             else:
                 reason = "MySQL read failed"
             suffix = f" (error {code})" if code is not None else ""
@@ -140,7 +145,7 @@ def _connect(driver: Any, config: MySQLConfig) -> Any:
     options = dict(
         host=config.host, port=config.port, user=config.user, password=config.password,
         database=config.database, charset="utf8mb4", autocommit=False,
-        connect_timeout=5, read_timeout=12, write_timeout=5,
+        connect_timeout=5, read_timeout=28, write_timeout=5,
     )
     try:
         return driver.connect(**options)
@@ -208,14 +213,32 @@ class _MySQLReader:
         columns = ", ".join(f"`{name}`" for name in names)
         order = "DESC" if newest_first else "ASC"
         predicate, params = _window_filter(start_ms, end_ms)
+        sort_key = _TIMESTAMP
+        ranges = _literal_ranges(start_ms, end_ms)
+        # In this read-only snapshot, an empty padded range proves that every
+        # matching timestamp has the same width. Lexical order is then numeric.
+        if len(ranges) > 1 and end_ms - start_ms >= 86_400_000:
+            clause, bounds = _range_clause(ranges[1:])
+            with self._connection.cursor() as probe:
+                probe.execute(
+                    f"SELECT /*+ MAX_EXECUTION_TIME(25000) */ 1 FROM `{table}` "
+                    f"WHERE {clause} LIMIT 1", bounds,
+                )
+                if probe.fetchone() is None:
+                    ranges = ranges[:1]
+        if len(ranges) == 1:
+            sort_key = "`timestamp`"
+            clause, bounds = _range_clause(ranges)
+            predicate = f"{_WINDOW_FILTER} AND {clause}"
+            params = [start_ms, end_ms, _TIMESTAMP_PATTERN, *bounds]
         if after is not None:
             predicate += f" AND ({_TIMESTAMP}, `id`) > (%s, %s)"
             params.extend(after)
         params.append(limit or MAX_WINDOW_ROWS + 1)
         with self._connection.cursor(self._cursors.SSDictCursor) as cursor:
             cursor.execute(
-                f"SELECT /*+ MAX_EXECUTION_TIME(10000) */ {columns} FROM `{table}` "
-                f"WHERE {predicate} ORDER BY {_TIMESTAMP} {order}, `id` {order} LIMIT %s", params,
+                f"SELECT /*+ MAX_EXECUTION_TIME(25000) */ {columns} FROM `{table}` "
+                f"WHERE {predicate} ORDER BY {sort_key} {order}, `id` {order} LIMIT %s", params,
             )
             yield from cursor
 

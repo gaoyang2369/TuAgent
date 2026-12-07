@@ -444,6 +444,7 @@ class MySQLConfigTests(unittest.TestCase):
             with source.read():
                 pass
             self.assertEqual(driver.connect.call_count, 2)
+            self.assertEqual(driver.connect.call_args.kwargs["read_timeout"], 28)
             for code, attempts in ((1045, 1), (2003, 2)):
                 with self.subTest(code=code):
                     driver.connect.reset_mock()
@@ -454,8 +455,15 @@ class MySQLConfigTests(unittest.TestCase):
                     self.assertNotIn(config.password, str(failure.exception))
             driver.connect.reset_mock()
             driver.connect.side_effect = [MagicMock()]
-            with self.assertRaises(TelemetryError), source.read():
+            with self.assertRaises(TelemetryError) as failed, source.read():
+                raise DriverError(3024, "sensitive SQL")
+            self.assertEqual(failed.exception.status, "query_timeout")
+            self.assertEqual(str(failed.exception), "MySQL query timed out (error 3024)")
+            driver.connect.reset_mock()
+            driver.connect.side_effect = [MagicMock()]
+            with self.assertRaises(TelemetryError) as network, source.read():
                 raise DriverError(2013)
+            self.assertEqual(network.exception.status, "read_error")
             self.assertEqual(driver.connect.call_count, 1)
 
     def test_process_environment_precedes_repository_file_and_secrets_are_omitted(self):

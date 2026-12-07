@@ -6,5 +6,6 @@ export interface ToolState extends ToolCall {
   state: "pending" | "running" | "success" | "error";
   duration_ms?: number;
   summary?: string;
+  details?: unknown;
   error_code?: string | null;
 }

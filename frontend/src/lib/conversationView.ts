@@ -15,14 +15,40 @@ export interface ConversationView {
   timeline: { message?: Message; processId?: string; interrupted?: RunProcess }[];
 }
 
-export function toolErrorText(code?: string | null): string {
-  return ({ invalid_arguments: "参数校验未通过", tool_reported_error: "数据核验未通过",
-    timeout: "查询超时", tool_timeout: "查询超时", cancelled: "已停止执行" } as Record<string, string>)[code?.toLowerCase() ?? ""]
-    ?? "执行未完成，请重试";
+const toolErrors: Record<string, string> = {
+  query_timeout: "数据查询超时，可尝试缩短时间窗",
+  evidence_mismatch: "证据核验未通过",
+  window_row_limit: "时间窗数据量过大，请缩短时段",
+  read_error: "遥测数据读取异常",
+  invalid_cursor: "分页游标失效，需重新查询",
+  stale_cursor: "分页游标失效，需重新查询",
+  invalid_arguments: "参数校验未通过",
+  timeout: "查询超时",
+  tool_timeout: "查询超时",
+  cancelled: "已停止执行",
+  tool_reported_error: "工具执行未完成",
+};
+
+export function toolErrorText(code?: string | null, summary = "", details?: unknown): string {
+  let receipt: unknown;
+  try { receipt = JSON.parse(summary); } catch { /* Plain text or truncated SSE receipt. */ }
+  for (const value of [details, receipt]) {
+    if (!value || typeof value !== "object") continue;
+    const status = "status" in value && typeof value.status === "string" ? value.status.toLowerCase() : "";
+    if (status && Object.hasOwn(toolErrors, status) && !["read_error", "tool_reported_error"].includes(status)) return toolErrors[status];
+    const message = "message" in value && typeof value.message === "string" ? value.message : "";
+    if (/timed out|\b3024\b/i.test(message || summary)) return toolErrors.query_timeout;
+    if (status === "read_error") return toolErrors.read_error;
+  }
+  if (/timed out|\b3024\b/i.test(summary)) return toolErrors.query_timeout;
+  const key = code?.toLowerCase() ?? "";
+  return Object.hasOwn(toolErrors, key) ? toolErrors[key] : "执行未完成，请重试";
 }
 
 export function processLabel(process: RunProcess): string {
   const done = process.steps.filter((step) => step.status === "done" || step.status === "skipped").length;
+  const failed = process.steps.filter((step) => step.status === "failed").length;
+  if (failed) return `已完成 ${done}/${process.steps.length} 步分析（${failed} 项异常）· 查看过程`;
   return `${process.status === "completed" && done > 0 ? `已完成 ${done}` : `共 ${process.steps.length}`} 步分析 · 查看过程`;
 }
 
@@ -78,7 +104,7 @@ export function runProcess(runId: string, goal: string, tools: ToolState[], note
   });
   const steps = (plan?.steps ?? fallback.map(({ tool, index }) => ({
     id: `${tool.turn}:${tool.id}:${index}`, title: toolDisplayName(tool.name), status: states[tool.state],
-    detail: tool.error_code ? toolErrorText(tool.error_code) : undefined,
+    detail: tool.state === "error" ? toolErrorText(tool.error_code, tool.summary, tool.details) : undefined,
   }))).map((step) => ({ ...step, status: status === "completed" && step.status === "in_progress" ? "done" as const : step.status }));
   return { runId, goal: plan?.goal ?? goal, steps, tools: visibleTools, notes, status, durationMs };
 }
@@ -120,6 +146,7 @@ export function conversationView(messages: Message[]): ConversationView {
         if (!tool) continue;
         tool.state = message.is_error ? "error" : "success";
         tool.summary = message.content;
+        tool.details = message.details_json;
         tool.error_code = message.error_code;
         if (tool.name === "update_plan") plan = receiptPlan(message) ?? plan;
       }
