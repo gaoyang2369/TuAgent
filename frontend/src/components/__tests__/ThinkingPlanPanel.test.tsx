@@ -48,6 +48,7 @@ describe("analysis plan panel", () => {
     ]);
     expect(processLabel(process)).toBe("已完成 1/2 步分析（1 项异常）· 查看过程");
     const { container } = render(<ThinkingPlanPanel process={process} onClose={vi.fn()} />);
+    expect(container.querySelector(".thinking-header .badge")).toHaveTextContent(/^含 1 项异常$/);
     fireEvent.click(screen.getByText(/工具记录/));
     expect(container.querySelector(".plan-records")).toHaveTextContent("数据查询超时，可尝试缩短时间窗");
     expect(container).not.toHaveTextContent("MySQL");

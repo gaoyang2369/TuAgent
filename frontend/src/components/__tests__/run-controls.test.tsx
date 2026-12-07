@@ -156,7 +156,45 @@ it("groups sessions, manages another row in place and returns to draft on archiv
   await screen.findByText("/workspace");
   expect(screen.getByRole("textbox", { name: "诊断问题" })).toHaveFocus();
 });
-it("uses the live fault on the first card and the selected device for weekly reports", async () => {
+it("closes an inline rename on outside focus and preserves a failed submission for retry", async () => {
+  let rejectSave!: (error: Error) => void;
+  const update = vi.spyOn(sessionsApi, "update").mockImplementationOnce(() =>
+    new Promise((_resolve, reject) => { rejectSave = reject; })).mockResolvedValue(session);
+  render(<MemoryRouter initialEntries={["/workspace"]}><WorkspacePage /></MemoryRouter>);
+  async function edit() {
+    fireEvent.click(await screen.findByRole("button", { name: session.title + "的操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重命名会话" }));
+    return screen.getByRole("textbox", { name: "侧栏会话标题" });
+  }
+  const outside = screen.getByRole("textbox", { name: "搜索会话" });
+  const first = await edit();
+  fireEvent.change(first, { target: { value: "放弃修改" } });
+  act(() => outside.focus());
+  expect(first).not.toBeInTheDocument();
+  const second = await edit();
+  fireEvent.change(second, { target: { value: "  " } });
+  expect(screen.getByRole("button", { name: "保存会话标题" })).toBeDisabled();
+  const cancel = screen.getByRole("button", { name: "取消重命名" });
+  act(() => cancel.focus());
+  expect(second).toBeInTheDocument();
+  fireEvent.click(cancel);
+  expect(second).not.toBeInTheDocument();
+  expect(update).not.toHaveBeenCalled();
+  const input = await edit();
+  fireEvent.change(input, { target: { value: " 新名称 " } });
+  const save = screen.getByRole("button", { name: "保存会话标题" });
+  act(() => save.focus());
+  fireEvent.click(save);
+  act(() => outside.focus());
+  expect(input).toBeInTheDocument();
+  await act(async () => rejectSave(new Error("保存失败")));
+  expect(input).toHaveValue(" 新名称 ");
+  fireEvent.click(save);
+  await waitFor(() => expect(input).not.toBeInTheDocument());
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(update).toHaveBeenLastCalledWith(session.id, { title: "新名称" });
+});
+it("recommends active events automatically and scopes explicit recommendations to the selected device", async () => {
   const overview = monitorOverview();
   vi.spyOn(telemetryApi, "overview").mockResolvedValue(overview);
   vi.mocked(telemetryApi.sources).mockResolvedValue({ items: overview.items.map((item) =>
@@ -166,7 +204,18 @@ it("uses the live fault on the first card and the selected device for weekly rep
   fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
   fireEvent.click(await screen.findByRole("button", { name: /2# 变频电机.*DEV-02/ }));
   expect(screen.getByRole("button", { name: /排查活跃报警.*2#.*A07910/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /运行报告.*2# 变频电机/ })).toBeVisible();
+  expect(screen.getByText("生成 2# 变频电机 近一周运行状态报告")).toBeVisible();
+  expect(screen.getByText("查询 A07910 报警原因与排查步骤")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "目标设备" }));
+  fireEvent.click(await screen.findByRole("button", { name: /1# 变频电机.*DEV-01/ }));
+  const prompt = "检查 1# 变频电机 最近 1 小时运行状态";
+  expect(screen.queryByRole("button", { name: /排查活跃/ })).not.toBeInTheDocument();
+  expect(screen.getByText("查询 F30002 故障原因与排查步骤")).toBeVisible();
+  const create = vi.spyOn(sessionsApi, "create").mockResolvedValue(session);
+  vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => emit(endEvent));
+  fireEvent.click(screen.getByRole("button", { name: "运行状态 " + prompt }));
+  await waitFor(() => expect(streamRun).toHaveBeenCalledExactlyOnceWith(session.id, prompt, expect.any(Function), expect.any(AbortSignal)));
+  expect(create).toHaveBeenCalledExactlyOnceWith({ default_source: "sim_normal" });
 });
 it("makes room for the plan below 1360px on open and resize", async () => {
   const width = window.innerWidth;

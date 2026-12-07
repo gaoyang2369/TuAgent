@@ -264,7 +264,7 @@ class _MySQLReader:
         predicate, params = _window_filter(start_ms, end_ms)
         with self._connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT /*+ MAX_EXECUTION_TIME(10000) */ COUNT(*), COALESCE(MAX(`id`), 0) "
+                f"SELECT /*+ MAX_EXECUTION_TIME(25000) */ COUNT(*), COALESCE(MAX(`id`), 0) "
                 f"FROM `{table}` WHERE {predicate}", params,
             )
             count, max_id = cursor.fetchone()

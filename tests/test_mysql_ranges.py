@@ -76,6 +76,13 @@ class IndexedRangeTests(unittest.TestCase):
         for start, end in [(0, 100), (99, 100), (-1, 2)]:
             self.assertNotIn('(`timestamp` >=', _window_filter(start, end)[0])
 
+    def test_history_count_and_samples_share_the_query_budget(self):
+        self.reader.history_page("sim_normal", (), 100, 200, after=(100, 0), limit=2)
+        count_query, sample_query = (sql for sql, _ in self.connection.queries)
+        self.assertIn("COUNT(*)", count_query)
+        for query in (count_query, sample_query):
+            self.assertIn("MAX_EXECUTION_TIME(25000)", query)
+
     def test_week_scan_uses_index_order_only_for_single_width(self):
         start = 1796130000000
         end = start + 7 * 86400_000

@@ -11,11 +11,13 @@ export default function ThinkingPlanPanel({ process, sources = [], onClose }: {
 }) {
   const display = (text: string) => displayDeviceText(text, sources).replace(/\b(?:invalid_arguments|tool_reported_error|tool_timeout|timeout)\b/gi, (code) => toolErrorText(code));
   const completed = process?.steps.filter((step) => step.status === "done" || step.status === "skipped").length ?? 0;
+  const failedCount = process?.status === "completed" ? process.steps.filter((step) => step.status === "failed").length : 0;
   const active = process?.tools.filter((tool) => tool.state === "running") ?? [];
   return <aside className="thinking-panel" aria-label="分析规划">
     <header className="thinking-header">
       <h2>分析规划</h2>
-      <span className="badge">{process?.status === "running" ? `进行中 ${completed}/${process.steps.length}` :
+      <span className={failedCount ? "badge amber" : "badge"}>{failedCount ? `含 ${failedCount} 项异常` :
+        process?.status === "running" ? `进行中 ${completed}/${process.steps.length}` :
         process?.status === "completed" ? "已完成" : process ? "已中断" : "暂无任务"}</span>
       <button aria-label="关闭分析规划" onClick={onClose}><X size={17} /></button>
     </header>

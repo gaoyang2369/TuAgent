@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Pencil, RotateCcw } from "lucide-react";
+import { Archive, Check, Pencil, RotateCcw, X } from "lucide-react";
 import type { Session, Source } from "../api/types";
 import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { ActionMenu } from "./primitives";
@@ -43,15 +43,23 @@ export default function SessionRows({ items, selected, sources, running, busy, o
       {members.map(({ item, meta }) => {
         const title = displayDeviceText(item.title, sources);
         return <div key={item.id} className={`session-row ${selected === item.id ? "active" : ""}`}>
-          {editing?.id === item.id ? <form className="session-row-rename" onSubmit={async (event) => {
-            event.preventDefault();
-            if (!busy && editing.title.trim()) {
-              if (await onRename(item.id, editing.title.trim())) setEditing(null);
-            }
-          }}>
-            <input aria-label="侧栏会话标题" autoFocus maxLength={160} required value={editing.title} disabled={busy}
-              onFocus={(event) => event.target.select()} onChange={(event) => setEditing({ id: item.id, title: event.target.value })}
-              onKeyDown={(event) => { if (event.key === "Escape") setEditing(null); }} />
+          {editing?.id === item.id ? <form className="session-row-rename"
+            onBlur={(event) => {
+              if (!busy && !event.currentTarget.contains(event.relatedTarget)) setEditing(null);
+            }}
+            onKeyDown={(event) => { if (!busy && event.key === "Escape") setEditing(null); }}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const nextTitle = editing.title.trim();
+              if (busy || !nextTitle) return;
+              if (nextTitle === title.trim() || await onRename(item.id, nextTitle)) setEditing(null);
+            }}>
+            <input aria-label="侧栏会话标题" autoFocus maxLength={160} required value={editing.title} readOnly={busy}
+              onFocus={(event) => event.target.select()} onChange={(event) => setEditing({ id: item.id, title: event.target.value })} />
+            <button type="submit" aria-label="保存会话标题" title="保存" disabled={busy || !editing.title.trim()}
+              onMouseDown={(event) => event.preventDefault()}><Check size={14} /></button>
+            <button type="button" aria-label="取消重命名" title="取消" disabled={busy}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => setEditing(null)}><X size={14} /></button>
           </form> : <>
             <button className="session-item" aria-current={selected === item.id ? "page" : undefined}
               disabled={running && selected !== item.id} onClick={() => onSelect(item.id)}>
