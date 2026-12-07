@@ -1,10 +1,287 @@
 """Model-facing context transforms for long conversations."""
 
-from collections.abc import Collection
+import json
+import math
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import replace
 
-from .messages import AssistantMessage
-from .model import ContextTransform, ModelMessage, ModelToolResult
+from .messages import AssistantMessage, UserMessage
+from .model import ContextTransform, ModelMessage, ModelRequest, ModelToolResult
+
+
+def estimate_tokens(text: str) -> int:
+    """Estimate in tenths of a token, rounding up only once per field."""
+    # Count wide characters conservatively. ASCII words usually tokenize more
+    # densely than the punctuation and whitespace around serialized JSON.
+    weight = 0
+    for char in text:
+        if not char.isascii() and not char.isspace():
+            weight += 13
+        elif char.isalnum():
+            weight += 3
+        else:
+            weight += 5
+    return (weight + 9) // 10
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+_RECHECK = (
+    "[历史轮次已压缩，如需引用已折叠回执中的具体数值或原文，请重新调用对应只读工具核实]"
+)
+
+
+def _metadata_fields(data: object) -> Iterator[tuple[str, object]]:
+    """Walk tool-specific nested layouts without copying telemetry arrays into the summary."""
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(reversed(item))
+        elif isinstance(item, dict):
+            for key, value in item.items():
+                yield key, value
+                if isinstance(value, (list, dict)):
+                    stack.append(value)
+                if key == "passage_pages" and isinstance(value, dict):
+                    for numbers in value.values():
+                        yield "pages", numbers
+
+
+def _receipt_summary(content: str, tokens: int) -> str:
+    notice = f"[compacted: original {len(content)} chars (~{tokens} tokens)]"
+    try:
+        data = json.loads(content)
+    except (ValueError, RecursionError):
+        return content[:256] + "\n" + notice
+    summary: dict[str, object] = {"compacted": True}
+    if isinstance(data, dict):
+        for key in (
+            "status",
+            "table_name",
+            "requested_range",
+            "counts",
+            "event_count",
+            "new_trigger_count",
+            "target_code",
+            "notice",
+        ):
+            if key in data:
+                summary[key] = data[key]
+        source = data.get("source")
+        if isinstance(source, dict) and "table_name" in source:
+            summary["table_name"] = source["table_name"]
+
+    # Actual telemetry events and manual hits carry codes/pages inside arrays
+    # and citation objects. Never copy excerpts, samples or detail arrays.
+    codes: dict[str, None] = {}
+    pages: dict[int, None] = {}
+    for key, value in _metadata_fields(data):
+        if key in ("code", "codes"):
+            for hit in value if isinstance(value, list) else (value,):
+                if isinstance(hit, str) and len(codes) < 32:
+                    codes[hit] = None
+        elif key in ("page", "pdf_page", "pages"):
+            for hit in value if isinstance(value, list) else (value,):
+                if type(hit) is int and len(pages) < 32:
+                    pages[hit] = None
+    if codes:
+        summary["codes"] = list(codes)
+    if pages:
+        summary["pages"] = list(pages)
+    return _json(summary)
+
+
+def _protected_results(messages: tuple[ModelMessage, ...]) -> set[int]:
+    # Call IDs are unique within a batch, but may recur in restored history.
+    names = {}
+    protected = set()
+    latest_plan = None
+    for i, message in enumerate(messages):
+        if isinstance(message, AssistantMessage):
+            names = {call.id: call.name for call in message.tool_calls}
+        elif isinstance(message, ModelToolResult):
+            name = names.get(message.tool_call_id)
+            if name == "load_skill":
+                protected.add(i)
+            elif name == "update_plan" and not message.is_error:
+                latest_plan = i
+    if latest_plan is not None:
+        protected.add(latest_plan)
+    return protected
+
+
+def _fold_prefix(
+    messages: tuple[ModelMessage, ...], end: int, protected: set[int]
+) -> tuple[ModelMessage, ...]:
+    prefix = messages[:end]
+    questions = [m.content[:96] for m in prefix if isinstance(m, UserMessage)]
+    summary = {"folded_user_turns": len(questions), "recent_topics": questions[-3:]}
+    folded: list[ModelMessage] = [UserMessage(_json(summary) + "\n" + _RECHECK)]
+    for i, message in enumerate(prefix):
+        if isinstance(message, AssistantMessage):
+            # Keep only calls with retained results, including mixed parallel batches.
+            calls = tuple(
+                call
+                for j, call in enumerate(message.tool_calls, i + 1)
+                if j in protected
+            )
+            if calls:
+                folded.append(AssistantMessage(tool_calls=calls))
+        elif i in protected:
+            folded.append(message)
+    return (*folded, *messages[end:])
+
+
+class ContextWindowExceeded(ValueError):
+    """The fixed prompt, conversation or protected receipts cannot fit."""
+
+
+class TokenBudgetCompactor:
+    """Budget complete model requests. Calibration uses the sent projection's raw estimate."""
+
+    def __init__(
+        self,
+        *,
+        max_context_tokens: int = 64_000,
+        reserve_output_tokens: int = 4096,
+        trigger_ratio: float = 0.72,
+        target_ratio: float = 0.55,
+        keep_recent_turns: int = 4,
+        keep_recent_user_turns: int = 2,
+        token_counter: Callable[[str], int] | None = None,
+    ) -> None:
+        if (
+            type(max_context_tokens) is not int
+            or type(reserve_output_tokens) is not int
+            or not (0 <= reserve_output_tokens < max_context_tokens)
+        ):
+            raise ValueError("Output reserve must leave a positive input window")
+        if not 0 < target_ratio <= trigger_ratio <= 1:
+            raise ValueError("Expected 0 < target_ratio <= trigger_ratio <= 1")
+        if type(keep_recent_turns) is not int or keep_recent_turns < 0:
+            raise ValueError("keep_recent_turns must be a nonnegative integer")
+        if type(keep_recent_user_turns) is not int or keep_recent_user_turns < 1:
+            raise ValueError("keep_recent_user_turns must be a positive integer")
+        self.input_limit = max_context_tokens - reserve_output_tokens
+        self.trigger = self.input_limit * trigger_ratio
+        self.target = self.input_limit * target_ratio
+        self.keep_recent_turns = keep_recent_turns
+        self.keep_recent_user_turns = keep_recent_user_turns
+        self.count = estimate_tokens if token_counter is None else token_counter
+        self.ratio = 1.0
+
+    def calibrate(self, raw_estimate: int, prompt_tokens: int) -> None:
+        if raw_estimate > 0 and prompt_tokens > 0:
+            observed = min(1.8, max(0.7, prompt_tokens / raw_estimate))
+            self.ratio = (self.ratio + observed) / 2
+
+    def _message_size(self, message: ModelMessage) -> int:
+        size = 4 + self.count(message.content)
+        if isinstance(message, AssistantMessage):
+            for call in message.tool_calls:
+                size += (
+                    4
+                    + self.count(call.name)
+                    + self.count(call.id)
+                    + self.count(call.arguments)
+                )
+        elif isinstance(message, ModelToolResult):
+            size += self.count(message.tool_call_id)
+            if message.is_error:
+                size += self.count("Tool error: ")
+        return size
+
+    def _clip_receipt(self, content: str, allowance: int) -> str:
+        marker = "[compacted: re-query for details]"
+        if self.count(marker) > allowance:
+            return ""
+        low, high = 0, len(content)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if self.count(content[:mid] + marker) <= allowance:
+                low = mid
+            else:
+                high = mid - 1
+        return content[:low] + marker
+
+    def prepare(self, request: ModelRequest) -> tuple[ModelRequest, int]:
+        """Return the model projection and its uncalibrated estimate for usage feedback."""
+        fixed = 4 + self.count(request.system_prompt) if request.system_prompt else 0
+        if request.tools:
+            fixed += self.count(
+                _json(
+                    [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": t.name,
+                                "description": t.description,
+                                "parameters": t.parameters,
+                            },
+                        }
+                        for t in request.tools
+                    ]
+                )
+            )
+        messages = request.messages
+        size = fixed + sum(map(self._message_size, messages))
+        if size * self.ratio <= self.trigger:
+            return request, size
+
+        protected = _protected_results(messages)
+        batches = [
+            i
+            for i, m in enumerate(messages)
+            if isinstance(m, AssistantMessage) and m.tool_calls
+        ]
+        boundary = len(messages)
+        if self.keep_recent_turns and batches:
+            boundary = batches[-min(self.keep_recent_turns, len(batches))]
+        projected = list(messages)
+        for i, message in enumerate(messages[:boundary]):
+            if isinstance(message, ModelToolResult) and i not in protected:
+                before = self.count(message.content)
+                summary = _receipt_summary(message.content, before)
+                after = self.count(summary)
+                if after < before:
+                    projected[i] = replace(message, content=summary)
+                    size -= before - after
+                if size * self.ratio <= self.target:
+                    break
+
+        messages = tuple(projected)
+        users = [i for i, m in enumerate(messages) if isinstance(m, UserMessage)]
+        if size * self.ratio > self.target and len(users) > self.keep_recent_user_turns:
+            folded = _fold_prefix(
+                messages, users[-self.keep_recent_user_turns], protected
+            )
+            folded_size = fixed + sum(map(self._message_size, folded))
+            if folded_size < size:
+                messages, size = folded, folded_size
+                protected = _protected_results(messages)
+
+        hard_limit = math.floor(self.input_limit / self.ratio)
+        if size > hard_limit:
+            projected = list(messages)
+            for i, message in enumerate(messages):
+                if i in protected or not isinstance(message, ModelToolResult):
+                    continue
+                before = self.count(message.content)
+                allowed = before - (size - hard_limit)
+                clipped = self._clip_receipt(message.content, allowed)
+                projected[i] = replace(message, content=clipped)
+                size += self.count(clipped) - before
+                if size <= hard_limit:
+                    break
+            if size > hard_limit:
+                raise ContextWindowExceeded(
+                    "Protected request content exceeds the input window"
+                )
+            messages = tuple(projected)
+        return replace(request, messages=messages), size
 
 
 def compact_tool_results(

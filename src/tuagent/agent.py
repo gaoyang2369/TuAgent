@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from ._limits import positive_count, positive_seconds
+from .context import TokenBudgetCompactor
 from .events import EventHandler
 from .loop import TurnCheckpointHook, _RunLoop, _can_continue
 from .messages import Message, RunResult, UserMessage, _validate_history
@@ -22,12 +23,13 @@ class Agent:
         tools: ToolRegistry | None = None,
         context: Any = None,
         max_turns: int = 16,
-        transform_context: ContextTransform | None = None,
+        transform_context: ContextTransform | TokenBudgetCompactor | None = None,
         max_parallel_tools: int = 4,
         history: Sequence[Message] | None = None,
         tool_timeout: float | None = None,
         max_run_seconds: float | None = None,
         max_tool_calls: int | None = None,
+        max_total_tokens: int | None = None,
         max_consecutive_tool_errors: int | None = None,
     ) -> None:
         if type(max_turns) is not int or max_turns < 1:
@@ -45,6 +47,7 @@ class Agent:
         self._tool_timeout = positive_seconds("tool_timeout", tool_timeout)
         self._max_run_seconds = positive_seconds("max_run_seconds", max_run_seconds)
         self._max_tool_calls = positive_count("max_tool_calls", max_tool_calls)
+        self._max_total_tokens = positive_count("max_total_tokens", max_total_tokens)
         self._max_consecutive_tool_errors = positive_count(
             "max_consecutive_tool_errors", max_consecutive_tool_errors
         )
@@ -120,6 +123,7 @@ class Agent:
             on_checkpoint=on_checkpoint,
             max_run_seconds=self._max_run_seconds,
             max_tool_calls=self._max_tool_calls,
+            max_total_tokens=self._max_total_tokens,
             max_consecutive_tool_errors=self._max_consecutive_tool_errors,
         )
         self._active_run = run

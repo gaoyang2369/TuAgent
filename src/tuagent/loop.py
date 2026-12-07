@@ -1,12 +1,13 @@
 import asyncio
 import inspect
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import uuid4
 
+from .context import ContextWindowExceeded, TokenBudgetCompactor
 from .events import EventHandler, RunEvent, RunEventKind
 from .messages import (
     AssistantMessage,
@@ -68,12 +69,13 @@ class _RunLoop:
         system_prompt: str,
         executor: ToolExecutor,
         max_turns: int,
-        transform_context: ContextTransform | None,
+        transform_context: ContextTransform | TokenBudgetCompactor | None,
         max_parallel_tools: int,
         on_event: EventHandler | None,
         on_checkpoint: TurnCheckpointHook | None = None,
         max_run_seconds: float | None = None,
         max_tool_calls: int | None = None,
+        max_total_tokens: int | None = None,
         max_consecutive_tool_errors: int | None = None,
     ) -> None:
         self._provider = provider
@@ -90,6 +92,7 @@ class _RunLoop:
         self._deadline: float | None = None
         self._timer: asyncio.Timeout | None = None
         self._max_tool_calls = max_tool_calls
+        self._max_total_tokens = max_total_tokens
         self._tool_calls = 0
         self._max_errors = max_consecutive_tool_errors
         self._errors: dict[str, tuple[str, int]] = {}
@@ -209,32 +212,42 @@ class _RunLoop:
             self._check_abort()
         return _Outcome("turn_limit", error_code="turn_limit")
 
-    async def _run_turn(self, turn: int) -> _Outcome | None:
+    async def _prepare_request(self) -> tuple[ModelRequest, int]:
         messages = tuple(_project_message(message) for message in self._history)
-        if self._transform_context is not None:
-            try:
-                transformed = self._transform_context(messages)
-                if inspect.isawaitable(transformed):
-                    transformed = await transformed
-                if not isinstance(transformed, Sequence) or isinstance(
-                    transformed, (str, bytes, bytearray)
-                ):
-                    raise ValueError(
-                        "Context transform must return a sequence of model messages"
-                    )
-                messages = tuple(transformed)
-                if not all(_valid_model_message(message) for message in messages):
-                    raise ValueError("Invalid model message in transformed context")
-            except Exception:
-                self._check_abort()
-                _logger.exception(
-                    "Context transform failed on turn %d of run %s", turn, self._run_id
-                )
-                return _Outcome("failed", error_code="context_transform_error")
-            self._check_abort()
         request = ModelRequest(
             self._system_prompt, messages, self._executor.declarations()
         )
+        transform = self._transform_context
+        if transform is None:
+            return request, 0
+        if isinstance(transform, TokenBudgetCompactor):
+            return transform.prepare(request)
+        transformed = transform(messages)
+        if inspect.isawaitable(transformed):
+            transformed = await transformed
+        if not isinstance(transformed, Sequence) or isinstance(
+            transformed, (str, bytes, bytearray)
+        ):
+            raise ValueError(
+                "Context transform must return a sequence of model messages"
+            )
+        messages = tuple(transformed)
+        if not all(_valid_model_message(message) for message in messages):
+            raise ValueError("Invalid model message in transformed context")
+        return replace(request, messages=messages), 0
+
+    async def _run_turn(self, turn: int) -> _Outcome | None:
+        try:
+            request, estimate = await self._prepare_request()
+        except ContextWindowExceeded:
+            self._check_abort()
+            return _Outcome("failed", error_code="context_window_exceeded")
+        except Exception:
+            self._check_abort()
+            _logger.exception(
+                "Context transform failed on turn %d of run %s", turn, self._run_id
+            )
+            return _Outcome("failed", error_code="context_transform_error")
         self._check_abort()
         try:
             reply = await self._read_reply(request, turn)
@@ -248,6 +261,11 @@ class _RunLoop:
         self._check_abort()
         if reply is None:
             return _Outcome("failed", error_code="model_stream_incomplete")
+        if (
+            isinstance(self._transform_context, TokenBudgetCompactor)
+            and reply.usage is not None
+        ):
+            self._transform_context.calibrate(estimate, reply.usage.prompt_tokens)
         stop_reason = reply.stop_reason
         if not isinstance(stop_reason, str) or stop_reason not in (
             "stop",
@@ -270,7 +288,18 @@ class _RunLoop:
 
         self._commit(message, turn=turn)
         outcome = None
-        if stop_reason == "length":
+        if (
+            self._max_total_tokens is not None
+            and self._usage is not None
+            and self._usage.total_tokens >= self._max_total_tokens
+        ):
+            code = "token_budget_exceeded"
+            outcome = _Outcome("failed", message.content, code)
+            for call in calls:
+                self._record_tool_result(
+                    _tool_error(call, code, "Run token budget exhausted."), turn
+                )
+        elif stop_reason == "length":
             if not calls:
                 outcome = _Outcome("incomplete", message.content, "truncated")
             for call in calls:

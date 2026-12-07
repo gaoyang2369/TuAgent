@@ -1,5 +1,5 @@
 from .agent import Agent
-from .context import compact_tool_results
+from .context import TokenBudgetCompactor, compact_tool_results, estimate_tokens
 from .events import EventHandler, RunEvent, RunEventKind
 from .loop import TurnCheckpoint, TurnCheckpointHook
 from .messages import (
@@ -52,6 +52,7 @@ __all__ = [
     "SkillMeta",
     "SkillRegistry",
     "ToolCall",
+    "TokenBudgetCompactor",
     "ToolContext",
     "ToolDeclaration",
     "ToolExecutor",
@@ -64,5 +65,6 @@ __all__ = [
     "TurnCheckpointHook",
     "compose_event_handlers",
     "compact_tool_results",
+    "estimate_tokens",
     "register_skill_tools",
 ]

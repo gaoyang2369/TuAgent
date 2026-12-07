@@ -13,6 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.schemas.conversations import Window
 from app.services.device_registry import device_aliases
+from app.services.history_tool import HistorySearch
 from app.services.manual_runtime import configure_manual_tools, index_dirs
 from app.services.session_service import session_window
 from app.services.tool_sanitizer import configure_tool_sanitizer
@@ -25,9 +26,10 @@ class RunOptions:
     window: Window
     index_dir: Path
     extra_index_dirs: tuple[Path, ...] = ()
+    history_search: HistorySearch | None = None
 
     @classmethod
-    def resolve(cls, session, request, settings):
+    def resolve(cls, session, request, settings, *, history_search=None):
         scope = (request and request.manual_scope) or session.manual_scope
         primary, *extra = index_dirs(settings, session.user_id, scope)
         return cls(
@@ -36,6 +38,7 @@ class RunOptions:
             (request and request.override_window) or session_window(session),
             primary,
             tuple(extra),
+            history_search,
         )
 
 
@@ -115,6 +118,8 @@ class AgentFactory:
             agent, (options.index_dir, *options.extra_index_dirs), self.settings
         )
         configure_tool_sanitizer(agent.tools, aliases)
+        if options.history_search is not None:
+            options.history_search.register(agent.tools)
         return agent
 
     async def close(self):

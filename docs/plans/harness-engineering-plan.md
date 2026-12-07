@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
 | **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ✅ 已验收 |
-| **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ⬜ 待开始 |
+| **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/admin.py` | 第 2 批交付 | ⬜ 待开始 |
 | **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`observability.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ⬜ 待开始 |
 | **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0004_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⬜ 待开始 |
@@ -92,19 +92,23 @@ cd backend
 将粗糙的字符截断升级为包含 `system_prompt` + `tools` Schema 预算与 `ModelUsage` 动态校准的分级 Token 压缩器，补齐单 Run Token 硬上限，并以强隔离的只读归档检索工具提供可核验的跨会话历史参考。
 
 ### L.2 任务拆解
-- [ ] **Token 预算与分级压缩器（`src/tuagent/context.py`、`src/tuagent/loop.py`、`src/tuagent/diagnosis/runner.py`）**：
+- [x] **Token 预算与分级压缩器（`src/tuagent/context.py`、`src/tuagent/loop.py`、`src/tuagent/diagnosis/runner.py`）**：
   - 实现零外部依赖的 `estimate_tokens()`（CJK/ASCII/JSON 区分）与支持注入外部 `token_counter` 的 `TokenBudgetCompactor`。
   - 将 `system_prompt` 与 `tools` 声明计入预算；`_RunLoop` 收到 `ModelUsage.prompt_tokens` 后反馈校准系数。
   - 实现 Level 1（JSON 回执结构化元摘要提取，保留 `load_skill` 与最新 `update_plan`）、Level 2（折叠极早期轮次并附防幻觉重查提示）、Level 3（硬上限兜底裁剪）；严守只变换模型投影、不修改原始 `agent.history`。
   - 在 `Agent` / `_RunLoop` 新增可选 `max_total_tokens: int | None`，超限时返回 `error_code="token_budget_exceeded"`。
   - 保留旧 `compact_tool_results` 公共导出兼容既有单测；补充 `tests/test_token_budget.py`。
-- [ ] **跨会话只读历史归档检索工具（`backend/app/services/history_tool.py`、`backend/app/services/agent_factory.py`）**：
+- [x] **跨会话只读历史归档检索工具（`backend/app/services/history_tool.py`、`backend/app/services/agent_factory.py`）**：
   - 在 Web 端注册只读工具 `search_diagnosis_history(table_name?, primary_code?, limit=5)`，强制 `WHERE user_id == current_user.id` 仅查已核验的 `diagnosis_records`，返回结构化摘要与“仅作历史参考”标注。
   - 补充 `backend/tests/test_history_tool.py`（重点验证防 IDOR 跨用户隔离、空结果与设备别名展示）。
 
 ### L.3 验收标准
+
+2026-12-07 验收记录见 [Stage L 窗口预算、原始证据与历史检索](../evidence/harness-stage-l-verification.md)。
+
 ```powershell
 python -m unittest discover -s tests -v
+python -m tests.diagnosis_eval.runner --mode offline-smoke
 ruff check .
 cd backend
 .venv\Scripts\pytest -v

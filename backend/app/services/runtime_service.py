@@ -20,6 +20,7 @@ from app.models.tables import DiagnosisRecord, Message, RunTrace, Session, User
 from app.services import session_service
 from app.services.agent_factory import RunOptions
 from app.services.diagnosis_service import accepted_record
+from app.services.history_tool import HistorySearch
 from app.services.ownership import require_owner, user_scoped_query
 from app.services.run_events import RunEvents, token_usage
 
@@ -227,7 +228,10 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
         )
         if request is None and not _can_continue(history):
             raise AppError(400, "VALIDATION_ERROR", "当前会话历史无法续跑")
-        options = RunOptions.resolve(session, request, state.settings)
+        options = RunOptions.resolve(
+            session, request, state.settings,
+            history_search=HistorySearch(user.id, state.sessions),
+        )
         agent = state.agent_factory(options, history)
         rid = str(uuid4())
         run = ActiveRun(rid, sid, user, agent, RunEvents(rid), len(history))

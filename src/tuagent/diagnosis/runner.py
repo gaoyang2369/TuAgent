@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from ..agent import Agent
-from ..context import compact_tool_results
+from ..context import TokenBudgetCompactor
 from ..manual import register_manual_tools
 from ..messages import AssistantMessage, Message, ToolCall
 from ..model import ModelProvider
@@ -117,6 +117,8 @@ def build_diagnosis_agent(
     tool_timeout: float | None = 30.0,
     max_run_seconds: float | None = None,
     max_tool_calls: int | None = 36,
+    max_total_tokens: int | None = None,
+    token_counter: Callable[[str], int] | None = None,
     max_consecutive_tool_errors: int | None = 3,
     device_aliases: Mapping[str, str] | None = None,
     extra_system_prompt: str | None = None,
@@ -169,11 +171,9 @@ def build_diagnosis_agent(
         tool_timeout=tool_timeout,
         max_run_seconds=max_run_seconds,
         max_tool_calls=max_tool_calls,
+        max_total_tokens=max_total_tokens,
         max_consecutive_tool_errors=max_consecutive_tool_errors,
-        transform_context=compact_tool_results(
-            keep_recent_turns=8, max_chars=4000, trigger_chars=80_000,
-            preserve_tools=("load_skill",),
-        ),
+        transform_context=TokenBudgetCompactor(token_counter=token_counter),
     )
     return agent
 
@@ -214,6 +214,7 @@ def diagnosis_agent(
     return Agent(
         provider,
         tools=registry,
+        transform_context=TokenBudgetCompactor(),
         max_turns=18,
         system_prompt=instructions + "\n\n" + OUTPUT_DISCIPLINE + "\n内部选源映射："
         + json.dumps(DEFAULT_DEVICE_ALIASES, ensure_ascii=False) + "\n\n" + scope,
