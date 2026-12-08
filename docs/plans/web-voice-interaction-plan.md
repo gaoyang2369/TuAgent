@@ -14,8 +14,36 @@
 |---|---|---|---|
 | **Stage V1** | 后端可插拔 `VoiceService`（OpenAI 兼容 ASR/TTS）、口播摘要净化器、工业热词纠偏与限流接口 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`speech_sanitizer.py`、`api/v1/voice.py`、`api/v1/router.py`、`backend/.env.example`、`backend/tests/test_voice.py` | ✅ 已验收 |
 | **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ✅ 已验收 |
+| **Stage V2.1** | 实机联调修复：上游错误日志与精准中文诊断提示、真实采样率 16kHz 重采样、`manual`/`vad` 静音策略与按住说话竞态修复、唤醒词近音容错及可选本地 `sherpa-onnx` ASR 提供方 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`frontend/src/lib/voice/recorder.ts`、`wakeWord.ts`、`assistant.ts`、`components/VoiceControl.tsx`、对应单测与文档 | ⬜ 待开始 |
 
 > **未来可选扩展（Stage V3，按需单开）**：`companion/` Windows 本地常驻唤醒伴侣（系统托盘离线监听唤醒词 + `127.0.0.1` 通知已开页面或自动拉起浏览器）。当前 v5.1 不实施。
+
+---
+
+## Stage V2.1：实机联调问题修复与本地离线 ASR 扩展
+
+### V2.1.1 任务拆解
+- [ ] **后端错误透明化与日志（`backend/app/services/voice_service.py`）**：
+  - 捕获 `APIStatusError` / `APITimeoutError` / `APIError` 时记录脱敏 warning 日志（状态码、模型、服务地址，禁止记录密钥）。
+  - 区分映射 `401/403`（`VOICE_ASR_AUTH_FAILED`）、`402`（`VOICE_ASR_QUOTA_EXHAUSTED`）、`429`（`RATE_LIMITED`）、超时（`504 VOICE_ASR_TIMEOUT`），TTS 同理，让前端能直接展示明确排查原因。
+- [ ] **可选本地离线 `sherpa-onnx` ASR 提供方（`backend/app/core/config.py`、`voice_service.py`、`backend/.env.example`）**：
+  - 增加 `VOICE_ASR_PROVIDER`（`"openai" | "local_sherpa"`，默认 `"openai"`）与 `VOICE_LOCAL_ASR_MODEL_DIR`；采用懒加载 `sherpa_onnx` 与 `wave`/`array` 解析 16kHz PCM WAV（零新增强制依赖，`pyproject.toml` 保持不变），支持完全离线零费用运行。
+- [ ] **前端采集与交互修复（`recorder.ts`、`wakeWord.ts`、`assistant.ts`、`VoiceControl.tsx`）**：
+  - `recorder.ts`：检测 `context.sampleRate`，非 `16000 Hz` 时线性重采样为 `16000 Hz`；`manual` 模式禁用静音自动截断；`vad` 模式静音阈值调至 `1.1s` 并过滤 `< 0.35s` 短噪声。
+  - `wakeWord.ts`：允许句首短语气词（呃/啊/嗯/请问）及常见同音别名（你好小涂/你好小兔/小图助手等）。
+  - `assistant.ts` & `VoiceControl.tsx`：修复 `OFF` 态按住说话异步初始化被松手直接关闭的竞态；`STANDBY` 模式下瞬时错误不退出待命态，仅认证/余额/不可用等致命配置错误退出待命并保留清晰报错。
+- [ ] **回归测试与文档更新**：
+  - 后端新增 `401/402/429/timeout` 精准错误码映射与 `local_sherpa` 提供方单测（替身注入，离线可跑）。
+  - 前端新增 48kHz→16kHz 重采样、`manual` 模式不早截断、`vad` 1.1s 静音阈值、同音唤醒词容错与待命瞬时错误恢复单测。
+  - 更新 `docs/evidence/web-voice-interaction-verification.md` 与 `docs/progress/current-status.md`，执行全量测试与本地原子提交。
+
+### V2.1.2 验收标准
+```powershell
+python -m unittest discover -s tests -v
+ruff check .
+cd backend; .venv\Scripts\pytest -v; .venv\Scripts\ruff check .
+cd ..\frontend; npm run typecheck; npm run lint; npm test; npm run build
+```
 
 ---
 

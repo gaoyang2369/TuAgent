@@ -162,6 +162,33 @@ sherpa-onnx-wasm-kws-main.wasm
 sherpa-onnx-wasm-kws-main.data
 ```
 
+---
+
+## 7. v5.1.1 实机联调问题根因与修复规范（Stage V2.1）
+
+2026-12-08 本机真实环境联调发现两类现象（按住说话报“语音识别失败”、关键词唤醒未生效），经上游探针与音频链路复审确认 4 项根因并冻结修复规范：
+
+1. **上游状态码透传与日志可观测性（`backend/app/services/voice_service.py`）**：
+   - 实测硅基流动托管 `FunAudioLLM/SenseVoiceSmall` 虽标为免费，但账户余额为 0 时网关返回 `HTTP 402 (code=30001, account balance is insufficient)`；此前 `VoiceService` 捕获 `APIError` 后未记录日志且全部笼统映射为 `502 语音识别失败，请重试`。
+   - **修复要求**：记录脱敏后的结构化 warning 日志（含 `status_code`、`provider`、`model`，不含任何密钥）；细化前端可读中文错误提示：
+     - `401` / `403` → `502 VOICE_ASR_AUTH_FAILED`（“语音服务认证失败，请检查后端语音 API Key 配置”）
+     - `402` → `502 VOICE_ASR_QUOTA_EXHAUSTED`（“语音服务账户余额不足或免费额度不可用，请检查余额或更换语音提供方”）
+     - `429` → `429 RATE_LIMITED`（“上游语音服务请求过于频繁，请稍后重试”）
+     - 超时/网络错误 → `504 VOICE_ASR_TIMEOUT`（“语音识别超时，请重试”）
+     - TTS 同理记录脱敏日志并细化错误码。
+2. **采集端真实采样率重采样（`frontend/src/lib/voice/recorder.ts`）**：
+   - 部分 Windows 驱动或浏览器会忽略 `new AudioContext({ sampleRate: 16000 })` 而维持 `48000 / 44100 Hz`，此前 `wav()` 硬编码 `16000 Hz` 会导致音频被慢放至无法识别。
+   - **修复要求**：读取实际 `context.sampleRate`，若与 `16000` 不同则线性重采样至 `16000 Hz` 后再送入 `wav()` 与 KWS Worker；`limit` 与静音计数按实际采样率计算。
+3. **录音模式与静音截断策略修正（`recorder.ts`、`VoiceControl.tsx`、`assistant.ts`）**：
+   - `manual`（按住说话 / 点击录音）模式下**禁止静音早截断**，仅在松手、点击「结束录音」或达到时长上限时提交。
+   - `vad`（待命 / 追问）模式将静音结束阈值由 `0.65s` 调整为 `1.1s`，并丢弃 `< 0.35s` 的极短环境瞬态噪声，避免截断中文停顿与浪费上游配额。
+   - 「按住说话」按钮点击/长按语义：从 `OFF` 状态首次启动麦克风若处于异步初始化中（`opening`），提示“正在准备麦克风”并自动进入录音态，避免用户短按或初始化期间松手直接静默关闭。
+   - `STANDBY` 模式下遇到可恢复的瞬时错误（如网络抖动/超时/空识别）保留待命状态并显示非致命提示，仅在配置/认证/余额错误（`VOICE_ASR_UNAVAILABLE` / `VOICE_ASR_AUTH_FAILED` / `VOICE_ASR_QUOTA_EXHAUSTED`）或拒绝麦克风权限时退出待命。
+4. **中文唤醒词容错匹配（`frontend/src/lib/voice/wakeWord.ts`）**：
+   - 允许句首存在短语气词（如“呃/啊/嗯/请问”），并在匹配唤醒词时支持内置/可配置的常见中文同音近音词（如 `你好小图` 兼容 `你好小涂`、`你好小兔`、`你好小途`；`小图小图` 兼容 `小涂小涂`、`小图助手`），命中后剥离至唤醒词结束并返回后续提问文本。
+5. **可选离线本地 ASR 兜底（`backend/app/services/voice_service.py`）**：
+   - 新增可选配置 `VOICE_ASR_PROVIDER=openai|local_sherpa`（默认 `openai`）与 `VOICE_LOCAL_ASR_MODEL_DIR`；采用懒导入 `sherpa_onnx`，不写入强制基础依赖。部署者若不想依赖云端账户余额，只需在后端虚拟环境安装 `sherpa-onnx` 并指向解压后的 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-*-int8` 目录，即可实现零费用、零外网、~200ms CPU 本地中文工业语音识别。
+
 `keywords.txt` 每行包含模型使用的带声调拼音 token 和显示词。默认两组唤醒词及本地播报停止口令可写为以下三行。
 
 ```text
