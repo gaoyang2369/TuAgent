@@ -14,6 +14,9 @@ import { roleNames, useAuth } from "../store/auth";
 import { deviceDisplayName } from "../lib/devices";
 import { MONITOR_DEVICES } from "../lib/telemetrySignals";
 import Chart from "../components/Chart";
+import { TokenQuotaMeter } from "../components/TokenQuotaMeter";
+import { DailyUsageSection } from "../components/DailyUsageSection";
+import { UserQuotaModal } from "../components/UserQuotaModal";
 import { Select } from "../components/primitives";
 import {
   Empty,
@@ -38,6 +41,7 @@ export default function AdminPage() {
       "run_count" | "total_tokens" | "avg_duration_ms"
     >("run_count");
   const [editing, setEditing] = useState<ManagedUser>();
+  const [quotaUser, setQuotaUser] = useState<ManagedUser>();
   const overview = useAsync(
       useCallback(() => {
         void revision;
@@ -128,6 +132,7 @@ export default function AdminPage() {
             height={300}
           />
         </section>
+        <DailyUsageSection revision={revision} />
         <section className="table-card">
           <div className="section-header">
             <h2>用户管理</h2>
@@ -151,6 +156,7 @@ export default function AdminPage() {
               <thead>
                 <tr>
                   <th>用户</th>
+                  <th>今日配额 / 并发</th>
                   <th>邮箱</th>
                   <th>角色</th>
                   <th>账号状态</th>
@@ -164,6 +170,18 @@ export default function AdminPage() {
                       <strong>{item.display_name}</strong>
                       <small>@{item.username}</small>
                     </td>
+                    <td><div className="quota-cell">
+                      <TokenQuotaMeter quota={item.quota} />
+                      <small>并发 {item.quota.max_concurrent_runs}
+                        {Number(item.quota.daily_cost_limit_usd) > 0 && ` · 上限 ${item.quota.daily_cost_limit_usd} USD`}
+                      </small>
+                      <div className="quota-controls">
+                        <button onClick={() => setQuotaUser(item)} aria-label={`为 ${item.username} 配置配额`}>配置配额</button>
+                        {item.quota.is_custom && <Badge>自定义</Badge>}
+                        {(item.quota.remaining_tokens === 0 || (item.quota.remaining_cost_usd !== null && Number(item.quota.remaining_cost_usd) === 0))
+                          && <Badge tone="red">已用尽</Badge>}
+                      </div>
+                    </div></td>
                     <td>{item.email}</td>
                     <td>
                       <Select size="sm"
@@ -228,6 +246,9 @@ export default function AdminPage() {
       </div>
       {editing && <DeviceAssignmentModal user={editing} onClose={() => setEditing(undefined)}
         onSaved={() => { setEditing(undefined); setRevision((value) => value + 1); }} />}
+      {quotaUser && list.data && <UserQuotaModal user={quotaUser} defaults={list.data.quota_defaults}
+        onClose={() => setQuotaUser(undefined)}
+        onSaved={() => { setQuotaUser(undefined); setRevision((value) => value + 1); }} />}
     </>
   );
 }

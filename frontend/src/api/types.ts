@@ -6,6 +6,45 @@ export interface DeviceAccess {
 }
 export interface ManagedUser extends User {
   assigned_devices: string[];
+  quota: UserQuotaSummary;
+}
+type Usd = string | number;
+export interface QuotaDefaults {
+  daily_token_limit: number;
+  daily_cost_limit_usd: Usd;
+  max_concurrent_runs: number;
+}
+export type QuotaOverrides = { [K in keyof QuotaDefaults]: QuotaDefaults[K] | null };
+export type QuotaPatch = Partial<QuotaOverrides>;
+export interface QuotaStatus extends QuotaDefaults {
+  day: string;
+  used_tokens: number;
+  estimated_cost_usd: Usd;
+  remaining_tokens: number | null;
+  remaining_cost_usd: Usd | null;
+}
+export interface UserQuotaSummary extends QuotaStatus {
+  is_custom: boolean;
+  overrides: QuotaOverrides;
+}
+export interface UserPage extends Page<ManagedUser> {
+  quota_defaults: QuotaDefaults;
+}
+export interface DailyUsageSummary {
+  day: string;
+  items: {
+    user_id: string;
+    username: string;
+    display_name: string;
+    model_name: string;
+    runs: number;
+    failed_runs: number;
+    error_rate: number;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    estimated_cost_usd: Usd;
+  }[];
 }
 export interface User {
   id: string;

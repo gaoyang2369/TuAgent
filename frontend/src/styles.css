@@ -1689,6 +1689,33 @@
 .assignment-form { display: grid; gap: 1rem; }
 .assignment-form fieldset { display: grid; gap: .65rem; }
 
+.quota-cell, .quota-meter, .account-quota { display: grid; gap: 5px; }
+.quota-cell { min-width: 150px; }
+.quota-meter strong { font-family: var(--font-mono); font-size: 13px; }
+.quota-meter progress { width: 100%; height: 4px; border: 0; appearance: none; }
+.quota-meter progress::-webkit-progress-bar { background: var(--bg-subtle); border-radius: 4px; }
+.quota-meter progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
+.quota-meter progress.warning::-webkit-progress-value { background: var(--status-warn); }
+.quota-meter progress.exhausted::-webkit-progress-value { background: var(--status-fault); }
+.quota-controls, .quota-presets, .quota-actions, .quota-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.quota-controls button, .quota-presets button { font-size: 12px; padding: 3px 8px; }
+.quota-form { display: grid; gap: 18px; }
+.quota-form fieldset, .quota-form > label { display: grid; gap: 8px; min-width: 0; }
+.quota-form legend { margin-bottom: 8px; }
+.quota-form small, .usage-totals dt { color: var(--text-secondary); font-size: 12px; }
+.quota-modes label { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.quota-modes label:has(:checked) { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.quota-modes input { width: 14px; height: 14px; accent-color: var(--accent); }
+.quota-actions { justify-content: space-between; border-top: 1px solid var(--border-subtle); padding-top: 14px; }
+.usage-totals { display: flex; flex-wrap: wrap; gap: 12px 32px; padding: 12px 16px; margin: 0; background: var(--bg-subtle); }
+.usage-totals dd { margin: 3px 0 0; font: 600 16px var(--font-mono); }
+.daily-usage { margin-bottom: 24px; }
+.daily-usage label { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
+.daily-usage td:nth-child(n+3), .daily-usage th:nth-child(n+3) { text-align: right; }
+.account-quota { border-top: 1px solid var(--border-subtle); margin-top: 12px; padding-top: 12px; }
+.account-quota h3 { font-size: 13px; }
+.account-quota .quota-exhausted { color: var(--status-fault); }
+
 .voice-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .composer-region > .voice-control { margin: 4px 0; }
 .voice-control button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 8px; touch-action: manipulation; }

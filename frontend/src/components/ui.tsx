@@ -8,6 +8,9 @@ export function ErrorNotice({ error }: { error: unknown }) {
       <AlertCircle size={18} />
       <span>
         {error instanceof Error ? error.message : String(error)}
+        {error instanceof ApiError && error.code === "QUOTA_EXCEEDED" && (
+          <small>每日额度将于 UTC 次日 00:00 重置，也可联系管理员在管理后台调高配额。</small>
+        )}
         {error instanceof ApiError && (
           <small>
             {error.code}

@@ -15,7 +15,7 @@ import { manualsApi } from "../../api/manuals";
 import { diagnosesApi } from "../../api/diagnoses";
 import { adminApi } from "../../api/admin";
 import { useAuth } from "../../store/auth";
-import { tokens } from "../../test/fixtures";
+import { tokens, quotaDefaults } from "../../test/fixtures";
 vi.mock("../Chart", () => ({ default: () => null }));
 vi.mock("../PdfViewerPanel", () => ({ default: () => null }));
 beforeEach(() => {
@@ -31,7 +31,8 @@ it.each([
   const empty = { items: [], page: 1, page_size: 20, total: 0 };
   const spies = { sessions: vi.spyOn(sessionsApi, "list").mockResolvedValue(empty),
     manuals: vi.spyOn(manualsApi, "list").mockResolvedValue(empty), reports: vi.spyOn(diagnosesApi, "list").mockResolvedValue(empty),
-    users: vi.spyOn(adminApi, "users").mockResolvedValue(empty) };
+    users: vi.spyOn(adminApi, "users").mockResolvedValue({ ...empty, quota_defaults: quotaDefaults }) };
+  vi.spyOn(adminApi, "usageSummary").mockResolvedValue({ day: "2026-12-08", items: [] });
   vi.spyOn(telemetryApi, "sources").mockResolvedValue({ items: [] });
   vi.spyOn(adminApi, "overview").mockResolvedValue({ user_count: 1, session_count: 0, diagnosis_count: 0, manual_count: 0,
     last_7_days: { daily: [], run_count: 0, total_tokens: 0 } });

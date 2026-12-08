@@ -1,5 +1,18 @@
 import { MONITOR_DEVICES } from "../lib/telemetrySignals";
-import type { DiagnosisDetail, Message, Role } from "../api/types";
+import type { DiagnosisDetail, Message, QuotaOverrides, Role, UserQuotaSummary } from "../api/types";
+export const quotaDefaults = { daily_token_limit: 500000, daily_cost_limit_usd: "0", max_concurrent_runs: 2 };
+export const defaultOverrides: QuotaOverrides = { daily_token_limit: null, daily_cost_limit_usd: null, max_concurrent_runs: null };
+export function quotaFixture(overrides = defaultOverrides, used = 435000): UserQuotaSummary {
+  const limit = overrides.daily_token_limit ?? quotaDefaults.daily_token_limit;
+  const cost = overrides.daily_cost_limit_usd ?? quotaDefaults.daily_cost_limit_usd;
+  return {
+    day: new Date().toISOString().slice(0, 10), daily_token_limit: limit, daily_cost_limit_usd: cost,
+    max_concurrent_runs: overrides.max_concurrent_runs ?? quotaDefaults.max_concurrent_runs,
+    used_tokens: used, remaining_tokens: limit ? Math.max(0, limit - used) : null,
+    estimated_cost_usd: "0.125", remaining_cost_usd: Number(cost) ? Math.max(0, Number(cost) - 0.125) : null,
+    is_custom: Object.values(overrides).some((value) => value !== null), overrides,
+  };
+}
 export function accessFor(role: Role, devices = [...MONITOR_DEVICES] as string[]) {
   const permissions = ["telemetry:read", "manual:read_global", "agent:query_stats"];
   if (role !== "guest") permissions.push("manual:manage_private", "agent:diagnose", "agent:operational_report", "diagnosis:read_own");

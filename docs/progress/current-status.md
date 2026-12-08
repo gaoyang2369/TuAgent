@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：**v5.3 配额与用量管理闭环（Stage Q1～Q2）规划已冻结**（见 [ADR-015](../product/product-decisions.md#adr-015v53-配额与用量管理闭环管理员可视化配额配置按日用量明细与个人额度透明化)、[配额技术规范](../architecture/quota-management-spec.md) 与 [实施计划](../plans/quota-management-plan.md)），Q1 后端已验收（核心 186 项、后端 173 项及两处 Ruff 通过），待实施 Q2。v5.2.1 单入口语音输入已验收。[本轮验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)
+> **当前阶段**：v5.3 配额与用量管理已按 Q1 → Q2 验收。管理员可配置个人限额并按 UTC 日期核对用量，用户可在账户面板查看本人余额。[实施计划](../plans/quota-management-plan.md) · [验收报告与截图](../evidence/v5.3-quota-management/quota-management-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -28,9 +28,11 @@
 | v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | ✅ Stage V1、V2 与 V2.1 已验收 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md) |
 | v5.2 实时唤醒与光效 | 后端 WebSocket 流式 KWS（3.3M）、本地 SenseVoice INT8 极速转写、待命防误报与类小爱全屏边缘光效 | ✅ V3.1、V3.2 已验收 | [ADR-014](../product/product-decisions.md)、[语音规范第 8 节](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3)、[Stage V3 计划](../plans/web-voice-interaction-plan.md#stage-v3v52-实时流式唤醒本地极速转写与类小爱全屏唤醒感知) | [实时唤醒验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32) |
 | v5.2.1 单入口语音输入 | 唤醒前缀剥离、待命直连、文本答复 | ✅ 已验收 | [ADR-014 修订](../product/product-decisions.md) | [验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入) |
-| v5.3 配额与用量管理 | 统一配额零值语义、管理后台配额弹窗与按日用量明细、个人额度展示 | Q1 已验收，待实施 Q2 | [ADR-015](../product/product-decisions.md)、[配额技术规范](../architecture/quota-management-spec.md)、[配额实施计划](../plans/quota-management-plan.md) | Q1 核心 186、后端 173 项通过 |
+| v5.3 配额与用量管理 | 统一配额零值语义、管理后台配额弹窗与按日用量明细、个人额度展示 | ✅ Q1、Q2 已验收 | [ADR-015](../product/product-decisions.md)、[配额技术规范](../architecture/quota-management-spec.md)、[配额实施计划](../plans/quota-management-plan.md) | [Q1、Q2 验收](../evidence/v5.3-quota-management/quota-management-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.3 配额与用量管理**。统一 Token 与金额零值语义，以两次批量查询取得当页用户的配额和当日用量。管理端支持配置与恢复默认，工作台超限时保留请求 ID 和重置时间。[验收记录](../evidence/v5.3-quota-management/quota-management-verification.md)
 
 - **2026-12-08 · v5.3 配额与用量管理闭环规划冻结**。定位实机 `QUOTA_EXCEEDED` 原因（默认每日 50 万 Token 上限与管理端未接入 Stage M 配额接口），写入 [ADR-015](../product/product-decisions.md)、[配额技术规范](../architecture/quota-management-spec.md)、[API 契约](../architecture/api-contract.md) 与 [Stage Q1～Q2 实施计划](../plans/quota-management-plan.md)。
 

@@ -12,6 +12,7 @@
 | [v4.0 Harness 工程化](../plans/harness-engineering-plan.md) | [J 诊断基准](v4.0-harness/harness-stage-j-verification.md) · [K 检查点与幂等](v4.0-harness/harness-stage-k-verification.md) · [L 窗口预算](v4.0-harness/harness-stage-l-verification.md) · [M 限流与配额](v4.0-harness/harness-stage-m-verification.md) · [N 回放与指标](v4.0-harness/harness-stage-n-verification.md) |
 | [v5.0 权限治理](../plans/rbac-device-scope-plan.md) | [P1 服务与迁移](v5.0-rbac/rbac-stage-p1-verification.md) · [P2 Agent 运行时](v5.0-rbac/rbac-stage-p2-verification.md) · [P3 前端与端到端验收](v5.0-rbac/rbac-device-scope-verification.md) |
 | [v5.1 Web 语音交互](../plans/web-voice-interaction-plan.md) | [V1 语音服务、V2 工作台交互与 V2.1 实机修复](v5.1-web-voice/web-voice-interaction-verification.md) |
+| [v5.3 配额与用量管理](../plans/quota-management-plan.md) | [Q1、Q2 验收与桌面、移动端截图](v5.3-quota-management/quota-management-verification.md) |
 
 ## 新增证据
 

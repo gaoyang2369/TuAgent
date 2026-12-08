@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockVoice, playTestUtterance } from "./voiceFixture";
-import { accessFor, diagnosis, message, tokens } from "../src/test/fixtures";
+import { accessFor, defaultOverrides, diagnosis, message, quotaDefaults, quotaFixture, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
 test("Stage E cancels before run_start, follows only near the bottom and aborts on route navigation", async ({ page }) => {
@@ -327,6 +327,7 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
     ranges: string[] = [];
   const user = { ...tokens.user, role, ...accessFor(role, devices) };
   let assigned: string[] = [];
+  let colleagueQuota = quotaFixture({ ...defaultOverrides, daily_token_limit: 400000 });
   let current = structuredClone(initial),
     polls = 0,
     uploaded = false;
@@ -366,6 +367,7 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
       page_size: 20,
       total: items.length,
     });
+    if (path === "/users/me/quota") return send(quotaFixture());
     if (path === "/users/me")
       return send({
         ...user,
@@ -670,20 +672,34 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
           })),
         },
       });
+    if (path === "/admin/usage/summary") {
+      const day = url.searchParams.get("day");
+      return send({ day, items: day === colleagueQuota.day ? [{
+        user_id: "other", username: "colleague", display_name: "其他工程师", model_name: "diagnostic-model",
+        runs: 5, failed_runs: 1, error_rate: 0.2, input_tokens: 400000, output_tokens: 35000,
+        total_tokens: 435000, estimated_cost_usd: "0.125",
+      }] : [] });
+    }
     if (path === "/admin/users")
-      return send(
-        paged([
-          user,
+      return send({
+        quota_defaults: quotaDefaults,
+        ...paged([
+          { ...user, quota: quotaFixture() },
           {
             ...user,
             id: "other",
             username: "colleague",
             display_name: "其他工程师",
             assigned_devices: assigned,
+            quota: colleagueQuota,
             role: "engineer",
           },
         ]),
-      );
+      });
+    if (path === "/admin/users/other/quota" && method === "PATCH") {
+      colleagueQuota = quotaFixture({ ...colleagueQuota.overrides, ...req.postDataJSON() });
+      return send(colleagueQuota);
+    }
     if (path === "/admin/users/other/devices" && method === "PUT") {
       assigned = req.postDataJSON().table_names;
       return send({ user_id: "other", assigned_devices: assigned });
@@ -694,6 +710,67 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
   });
   return { errors, requests, ranges, pollCount: () => polls, setSession: (value: SessionDetail) => { current = value; } };
 }
+for (const width of [1280, 390]) {
+  test(`quota management, daily usage and account quota at ${width}px`, async ({ page }) => {
+    const audit = await fixtures(page, true);
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.goto("/admin");
+    const day = page.getByLabel("UTC 日期");
+    const usage = page.getByRole("table", { name: "按日用量与费用明细" });
+    await expect(usage).toContainText("diagnostic-model");
+    const today = await day.inputValue();
+    const row = page.getByRole("row").filter({ has: page.getByRole("button", { name: "为 colleague 配置配额" }) });
+    await expect(row).toContainText("已用尽");
+    const edit = row.getByRole("button", { name: "为 colleague 配置配额" });
+    const dialog = page.getByRole("dialog");
+    async function capture(view: string) {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      await page.screenshot({ animations: "disabled", path: `../docs/evidence/v5.3-quota-management/quota-${view}-${width}.png` });
+    }
+    await edit.scrollIntoViewIfNeeded();
+    await capture("admin");
+    await edit.click();
+    await dialog.getByRole("button", { name: "200 万" }).click();
+    await dialog.getByLabel(/最大并发运行数/).fill("4");
+    await capture("modal");
+    await dialog.getByRole("button", { name: "保存配额" }).click();
+    await expect(row).toContainText("435,000 / 2,000,000");
+    await expect(row).toContainText("并发 4");
+    await edit.click();
+    await dialog.getByRole("radio", { name: "不限额" }).check();
+    await dialog.getByRole("button", { name: "保存配额" }).click();
+    await expect(row).toContainText("435,000 / 不限");
+    await edit.click();
+    await dialog.getByRole("button", { name: "恢复系统默认" }).click();
+    await expect(row).toContainText("435,000 / 500,000");
+    await expect(row).not.toContainText("自定义");
+    await day.fill("2020-01-01");
+    await expect(page.getByText("所选 UTC 日期暂无运行记录")).toBeVisible();
+    await day.fill(today);
+    await expect(usage).toContainText("20%");
+    await page.getByRole("button", { name: "账户信息" }).click();
+    const account = page.locator(".account-popover");
+    await expect(account).toContainText("剩余 65,000 Token");
+    await capture("account");
+    expect(audit.errors).toEqual([]);
+  });
+}
+
+test("workspace shows quota recovery guidance and the failed request ID", async ({ page }) => {
+  await fixtures(page);
+  await page.route("**/api/v1/sessions/session-1/runs", (route) => route.fulfill({
+    status: 429, headers: { "X-Request-Id": "quota-e2e" },
+    json: { error: { code: "QUOTA_EXCEEDED", message: "今日诊断配额已用尽" } },
+  }));
+  await page.goto("/workspace?session=session-1");
+  await page.getByRole("textbox", { name: "诊断问题" }).fill("检查设备");
+  await page.getByRole("button", { name: "开始诊断" }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "QUOTA_EXCEEDED" });
+  await expect(alert).toContainText("UTC 次日 00:00");
+  await expect(alert).toContainText("管理后台调高配额");
+  await expect(alert).toContainText("quota-e2e");
+});
+
 test("real FastAPI health is reachable through the built frontend proxy", async ({
   request,
 }) => {

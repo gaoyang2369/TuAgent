@@ -15,6 +15,7 @@ import {
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { hasPermission, roleNames, useAuth } from "../store/auth";
 import { authApi } from "../api/auth";
+import { TokenQuotaMeter } from "./TokenQuotaMeter";
 import { Badge, ErrorNotice, Loading, useAction, useAsync } from "./ui";
 import { CommandPalette, Popover, type CommandItem } from "./primitives";
 import { telemetryApi } from "../api/telemetry";
@@ -115,6 +116,7 @@ function LayoutContent() {
                 <span>诊断归档<strong>{profile.data?.stats.diagnosis_record_count ?? "—"}</strong></span>
               </div>
               <ErrorNotice error={profile.error} />
+              <AccountQuota />
             </div>
           </Popover>
             <button
@@ -143,4 +145,20 @@ function LayoutContent() {
         loading={recent.loading} error={recent.error ? "最近会话加载失败，可重新打开重试。" : undefined} />
     </div></TelemetryOverviewProvider>
   );
+}
+
+function AccountQuota() {
+  const { data, error, loading } = useAsync(authApi.quota);
+  return <div className="account-quota">
+    <h3>今日 Token 额度</h3>
+    {loading && <Loading text="正在读取额度…" />}
+    <ErrorNotice error={error} />
+    {data && <>
+      <TokenQuotaMeter quota={data} />
+      {data.remaining_tokens !== null && data.remaining_tokens > 0 &&
+        <small>剩余 {data.remaining_tokens.toLocaleString("zh-CN")} Token</small>}
+      {(data.remaining_tokens === 0 || (data.remaining_cost_usd !== null && Number(data.remaining_cost_usd) === 0)) &&
+        <small className="quota-exhausted">今日{data.remaining_tokens === 0 ? "Token" : "费用"}配额已用尽，UTC 次日重置或联系管理员提额。</small>}
+    </>}
+  </div>;
 }

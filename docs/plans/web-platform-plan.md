@@ -174,3 +174,7 @@
 - [x] Stage V3.2。三级唤醒、实时 PCM 采集及全屏语音反馈。[浏览器验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32)
 
 - [x] v5.2.1。单入口语音待命、四态输入与默认关闭的后端合成扩展。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)
+
+## v5.3 配额与用量管理
+
+- [x] Stage Q1、Q2。每日限额、用户覆写与 UTC 用量聚合已接入管理后台和账户面板。[实施计划](quota-management-plan.md) · [验收记录](../evidence/v5.3-quota-management/quota-management-verification.md)
