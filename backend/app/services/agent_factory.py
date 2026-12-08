@@ -30,8 +30,12 @@ class RunOptions:
     history_search: HistorySearch | None = None
 
     @classmethod
-    def resolve(cls, session, request, settings, *, history_search=None):
-        scope = (request and request.manual_scope) or session.manual_scope
+    def resolve(
+        cls, session, request, settings, *, history_search=None, manual_scope=None
+    ):
+        scope = (
+            manual_scope or (request and request.manual_scope) or session.manual_scope
+        )
         primary, *extra = index_dirs(settings, session.user_id, scope)
         return cls(
             session.model_name or settings.llm_default_model,

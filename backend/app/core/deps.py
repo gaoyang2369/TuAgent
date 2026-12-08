@@ -6,6 +6,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tables import User
+from app.services.permission_service import (
+    CAPABILITIES,
+    AccessPolicy,
+    get_access_policy,
+)
 
 from .config import Settings
 from .errors import AppError, unauthorized
@@ -45,8 +50,15 @@ async def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+async def current_policy(db: Db, user: CurrentUser):
+    return await get_access_policy(db, user)
+
+
+Policy = Annotated[AccessPolicy, Depends(current_policy)]
+
+
 def require_admin(user: CurrentUser) -> User:
-    if user.role != "admin":
+    if "admin:manage" not in CAPABILITIES[user.role]:
         raise AppError(403, "FORBIDDEN", "需要管理员权限")
     return user
 

@@ -1,14 +1,29 @@
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
-from app.models.tables import DiagnosisRecord, Manual, RunTrace, Session, User
-from app.schemas.users import Profile, PublicUser, UpdateUser, UserPage, UserStats
+from app.models.tables import (
+    DiagnosisRecord,
+    Manual,
+    RunTrace,
+    Session,
+    User,
+    UserDeviceAssignment,
+)
+from app.schemas.users import (
+    ManagedUser,
+    Profile,
+    PublicUser,
+    UpdateUser,
+    UserPage,
+    UserStats,
+)
 
 from .ownership import user_scoped_query
+from .permission_service import ALL_DEVICES, get_access_policy, require_capability
 
 
 async def overview(db: AsyncSession):
@@ -71,15 +86,29 @@ async def profile(db: AsyncSession, user: User) -> Profile:
             .scalar_subquery()
         )
 
+    policy = await get_access_policy(db, user)
     counts = await db.execute(
         select(
             count(Session, Session.is_archived.is_(False)).label("session_count"),
-            count(DiagnosisRecord).label("diagnosis_record_count"),
-            count(Manual, Manual.scope == "private").label("private_manual_count"),
+            count(
+                DiagnosisRecord,
+                DiagnosisRecord.table_name.in_(policy.allowed_sources),
+                "diagnosis:read_own" in policy.capabilities,
+            ).label("diagnosis_record_count"),
+            count(
+                Manual,
+                Manual.scope == "private",
+                "manual:manage_private" in policy.capabilities,
+            ).label("private_manual_count"),
         )
     )
     return Profile(
         **PublicUser.model_validate(user).model_dump(),
+        permissions=sorted(policy.capabilities),
+        allowed_sources=sorted(policy.allowed_sources),
+        assigned_devices=sorted(policy.allowed_sources)
+        if user.role == "engineer"
+        else [],
         stats=UserStats(**counts.mappings().one()),
     )
 
@@ -101,7 +130,22 @@ async def list_users(db: AsyncSession, page: int, page_size: int, q: str) -> Use
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    return UserPage(items=rows.all(), total=total, page=page, page_size=page_size)
+    users = rows.all()
+    assignments = {user.id: [] for user in users}
+    for uid, source in await db.execute(
+        select(UserDeviceAssignment.user_id, UserDeviceAssignment.table_name)
+        .where(UserDeviceAssignment.user_id.in_(assignments))
+        .order_by(UserDeviceAssignment.table_name)
+    ):
+        assignments[uid].append(source)
+    items = [
+        ManagedUser(
+            **PublicUser.model_validate(user).model_dump(),
+            assigned_devices=assignments[user.id],
+        )
+        for user in users
+    ]
+    return UserPage(items=items, total=total, page=page, page_size=page_size)
 
 
 async def update_user(
@@ -111,7 +155,8 @@ async def update_user(
     if target is None:
         raise not_found()
     if target.id == admin.id and (
-        changes.role == "engineer" or changes.is_active is False
+        (changes.role is not None and changes.role != "admin")
+        or changes.is_active is False
     ):
         raise AppError(403, "FORBIDDEN", "管理员不能禁用自己或降低自己的角色")
     for field, value in changes.model_dump(exclude_unset=True).items():
@@ -119,3 +164,34 @@ async def update_user(
     await db.commit()
     await db.refresh(target)
     return target
+
+
+async def assign_devices(db, admin, user_id, table_names):
+    require_capability(await get_access_policy(db, admin), "admin:manage")
+    wanted = set(table_names)
+    if not wanted <= ALL_DEVICES:
+        raise AppError(400, "VALIDATION_ERROR", "设备编号无效")
+    target = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if target is None:
+        raise not_found()
+    assignment = UserDeviceAssignment
+    existing = set(
+        await db.scalars(
+            select(assignment.table_name)
+            .where(assignment.user_id == user_id)
+            .with_for_update()
+        )
+    )
+    await db.execute(
+        delete(assignment).where(
+            assignment.user_id == user_id, assignment.table_name.in_(existing - wanted)
+        )
+    )
+    db.add_all(
+        [
+            assignment(user_id=user_id, table_name=source, assigned_by=admin.id)
+            for source in wanted - existing
+        ]
+    )
+    await db.commit()
+    return {"user_id": user_id, "assigned_devices": sorted(wanted)}

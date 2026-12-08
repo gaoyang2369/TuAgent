@@ -48,8 +48,8 @@ class User(Base):
         String(255), comment="Argon2/bcrypt 密码哈希"
     )
     role: Mapped[str] = mapped_column(
-        Enum("engineer", "admin", create_constraint=True),
-        server_default="engineer",
+        Enum("guest", "engineer", "admin", create_constraint=True),
+        server_default="guest",
         comment="RBAC 角色",
     )
     is_active: Mapped[bool] = mapped_column(
@@ -72,6 +72,26 @@ class User(Base):
         UniqueConstraint("email", name="uk_users_email"),
         Index("idx_users_role_active", "role", "is_active"),
         {**MYSQL_OPTIONS, "comment": "平台用户表"},
+    )
+
+
+class UserDeviceAssignment(Base):
+    __tablename__ = "user_device_assignments"
+    id: Mapped[str] = mapped_column(CHAR(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", name="fk_uda_user", ondelete="CASCADE")
+    )
+    table_name: Mapped[str] = mapped_column(String(64))
+    assigned_by: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", name="fk_uda_admin", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTC_DATETIME, server_default=TimestampDefault()
+    )
+    __table_args__ = (
+        UniqueConstraint("user_id", "table_name", name="uk_user_device"),
+        Index("idx_user_device_table", "table_name"),
+        {**MYSQL_OPTIONS, "comment": "用户负责设备分配表"},
     )
 
 

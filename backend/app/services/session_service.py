@@ -11,6 +11,11 @@ from app.core.errors import AppError, not_found
 from app.models.tables import DiagnosisRecord, Message, Session
 from app.schemas.conversations import SessionDetail, SessionInfo, Window
 from app.services.ownership import require_owner, user_scoped_query
+from app.services.permission_service import (
+    get_access_policy,
+    manual_scope_for,
+    require_source_access,
+)
 
 
 async def paginate(db, query, page, size):
@@ -103,9 +108,16 @@ def tuagent_messages_to_db(messages, sid, run_id, first_seq):
 
 async def detail(db, user, sid):
     session = await active_session(db, user, sid)
+    policy = await get_access_policy(db, user)
+    if session.default_source:
+        require_source_access(policy, session.default_source)
     records = (
         user_scoped_query(DiagnosisRecord, user)
-        .where(DiagnosisRecord.session_id == session.id)
+        .where(
+            DiagnosisRecord.session_id == session.id,
+            DiagnosisRecord.table_name.in_(policy.allowed_sources),
+            "diagnosis:read_own" in policy.capabilities,
+        )
         .options(
             defer(DiagnosisRecord.record_json), defer(DiagnosisRecord.markdown_report)
         )
@@ -127,8 +139,14 @@ def session_window(session):
     )
 
 
-def apply_changes(session, data):
+async def apply_changes(db, user, session, data):
     changes = data.model_dump(exclude_unset=True)
+    policy = await get_access_policy(db, user)
+    if data.default_source:
+        require_source_access(policy, data.default_source)
+    changes["manual_scope"] = manual_scope_for(
+        policy, data.manual_scope, session.manual_scope
+    )
     mode = changes.get("default_window_mode", session.default_window_mode)
     if mode != session.default_window_mode:
         session.default_last_seconds = 3600 if mode == "last_seconds" else None
@@ -148,7 +166,7 @@ async def create(db, user, data):
         default_last_seconds=None,
         manual_scope="all",
     )
-    apply_changes(session, data)
+    await apply_changes(db, user, session, data)
     # Explicit NULL must override the DDL default (3600) for range/none.
     if session.default_last_seconds is None:
         session.default_last_seconds = null()
@@ -172,7 +190,7 @@ async def edit_session(db, user, sid, registry):
 
 async def update(db, user, sid, registry, data):
     async with edit_session(db, user, sid, registry) as session:
-        apply_changes(session, data)
+        await apply_changes(db, user, session, data)
     return session
 
 

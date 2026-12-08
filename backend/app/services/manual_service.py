@@ -12,18 +12,25 @@ from app.schemas.manuals import JobInfo, ManualInfo
 
 from .manual_jobs import same_scope, vector_status
 from .manual_storage import pdf_path, publish, remove_from_index, save_upload, scope_dir
+from .permission_service import CAPABILITIES
 
 
 def visible(user):
+    if "manual:manage_private" not in CAPABILITIES[user.role]:
+        return Manual.scope == "global"
     return or_(Manual.scope == "global", same_scope("private", user.id))
 
 
 def authorize_write(scope, user):
-    if scope == "global" and user.role != "admin":
+    if "manual:manage_private" not in CAPABILITIES[user.role]:
+        raise AppError(403, "FORBIDDEN", "游客仅可读取全局手册")
+    if scope == "global" and "manual:manage_global" not in CAPABILITIES[user.role]:
         raise AppError(403, "FORBIDDEN", "全局手册仅管理员可修改")
 
 
 async def get(db, user, manual_id, *, write=False):
+    if write:
+        authorize_write("private", user)
     manual = await db.scalar(
         select(Manual)
         .where(Manual.id == manual_id, visible(user))

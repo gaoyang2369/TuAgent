@@ -19,7 +19,7 @@ from app.schemas.users import Login, PublicUser, Register, Role, TokenPair
 
 
 async def create_user(
-    db: AsyncSession, data: Register, *, role: Role = "engineer"
+    db: AsyncSession, data: Register, *, role: Role = "guest"
 ) -> User:
     user = User(
         username=data.username,

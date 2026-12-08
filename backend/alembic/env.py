@@ -21,7 +21,19 @@ async def migrate():
     engine = business_engine(DatabaseSettings().business_url)
     try:
         async with engine.connect() as connection:
-            await connection.run_sync(configure)
+            if connection.dialect.name == "sqlite":
+                # Rebuilding users with inbound CASCADE keys requires an isolated
+                # migration connection with FK actions suspended for this transaction.
+                await connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                await connection.exec_driver_sql("BEGIN IMMEDIATE")
+                await connection.run_sync(configure)
+                if (
+                    await connection.exec_driver_sql("PRAGMA foreign_key_check")
+                ).first():
+                    raise RuntimeError("SQLite migration violated a foreign key")
+                await connection.commit()
+            else:
+                await connection.run_sync(configure)
     finally:
         await engine.dispose()
 

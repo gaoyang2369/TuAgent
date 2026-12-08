@@ -24,6 +24,11 @@ from app.services.agent_factory import RunOptions
 from app.services.diagnosis_service import accepted_record
 from app.services.history_tool import HistorySearch
 from app.services.ownership import require_owner, user_scoped_query
+from app.services.permission_service import (
+    get_access_policy,
+    manual_scope_for,
+    require_source_access,
+)
 from app.services.quota_service import check_admission
 from app.services.rate_limit import RateLimiterBackend
 from app.services.run_events import RunEvents, token_usage
@@ -205,6 +210,13 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
         ctx = context.get()
         if ctx:
             ctx.session_id = sid
+        policy = await get_access_policy(db, user)
+        source = (request and request.override_source) or session.default_source
+        if source:
+            require_source_access(policy, source)
+        scope = manual_scope_for(
+            policy, request and request.manual_scope, session.manual_scope
+        )
         fingerprint = None
         if idempotency_key is not None:
             if not re.fullmatch(r"[!-~]{1,128}", idempotency_key):
@@ -240,6 +252,7 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
             session,
             request,
             state.settings,
+            manual_scope=scope,
             history_search=HistorySearch(user.id, state.sessions),
         )
         user_limit = await check_admission(db, user, state.settings, options.model_name)

@@ -3,6 +3,11 @@ from sqlalchemy.orm import defer
 
 from app.models.tables import DiagnosisRecord, RunTrace
 from app.services.ownership import require_owner, user_scoped_query
+from app.services.permission_service import (
+    get_access_policy,
+    require_capability,
+    require_source_access,
+)
 from app.services.session_service import paginate
 
 
@@ -42,7 +47,11 @@ def accepted_record(row, session, run_id):
 
 
 async def diagnoses(db, user, page, size, table_name, primary_code, subject_type, q):
-    query = user_scoped_query(DiagnosisRecord, user)
+    policy = await get_access_policy(db, user)
+    require_capability(policy, "diagnosis:read_own")
+    query = user_scoped_query(DiagnosisRecord, user).where(
+        DiagnosisRecord.table_name.in_(policy.allowed_sources)
+    )
     for column, value in (
         (DiagnosisRecord.table_name, table_name),
         (DiagnosisRecord.primary_code, primary_code),
@@ -68,8 +77,16 @@ async def diagnoses(db, user, page, size, table_name, primary_code, subject_type
     )
 
 
-async def delete_record(db, user, rid):
+async def get_record(db, user, rid):
+    policy = await get_access_policy(db, user)
+    require_capability(policy, "diagnosis:read_own")
     record = await require_owner(db, DiagnosisRecord, rid, user)
+    require_source_access(policy, record.table_name)
+    return record
+
+
+async def delete_record(db, user, rid):
+    record = await get_record(db, user, rid)
     await db.delete(record)
     await db.commit()
 

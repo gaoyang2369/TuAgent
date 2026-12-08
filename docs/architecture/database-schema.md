@@ -44,7 +44,7 @@ CREATE TABLE users (
     email           VARCHAR(128) NOT NULL COMMENT '邮箱（唯一）',
     display_name    VARCHAR(64)  NOT NULL COMMENT '展示名称',
     password_hash   VARCHAR(255) NOT NULL COMMENT 'Argon2/bcrypt 密码哈希',
-    role            ENUM('engineer', 'admin') NOT NULL DEFAULT 'engineer' COMMENT 'RBAC 角色',
+    role            ENUM('guest', 'engineer', 'admin') NOT NULL DEFAULT 'guest' COMMENT 'RBAC 角色',
     is_active       TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '账号是否启用',
     last_login_at   DATETIME(3)  NULL COMMENT '最近登录时间 (UTC)',
     created_at      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -259,3 +259,7 @@ CREATE TABLE manual_jobs (
 
 - **PDF 索引写入串行化**：同一个 `index_dir`（`global` 目录或某个 `users/{user_id}` 目录）下的 `manuals.sqlite3` 写入由进程内 `asyncio.Lock`（按 `index_dir` 粒度）串行保护，复用 `tuagent.manual.index._publish()` 的原子替换机制，避免并发上传损坏 SQLite 文件。
 - **删除手册处理**：删除某份 `manuals` 记录时，同步删除对应 PDF 原件，并触发该 `index_dir` 的索引重建（或移除该 `document_key` 对应的 SQLite 记录及向量缓存），确保已删除手册不会被 Agent 再次召回。
+
+## v5.0 设备分配
+
+修订 `0005` 保留已有角色，工程师初始设备列表为空。分配表的设备与用户组合唯一，删除用户时级联清理分配，删除分配人时将 `assigned_by` 置空。回滚到 `0004` 会移除分配表，并将游客转换为停用的工程师，以避免旧版本恢复登录后扩大权限。表结构见[设备隔离规范](rbac-device-scope-spec.md)。

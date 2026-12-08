@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage P1** | 业务库 `0005` 迁移、统一策略中心 `permission_service` 与全量 REST/Service 鉴权收口 | `backend/alembic/versions/0005_*`、`backend/app/models/tables.py`、`schemas/users.py`、`services/permission_service.py`、`auth_service.py`、`user_service.py`、`api/v1/*` | ⬜ 待开始 |
+| **Stage P1** | 业务库 `0005` 迁移、统一策略中心 `permission_service` 与全量 REST/Service 鉴权收口 | `backend/alembic/versions/0005_*`、`backend/app/models/tables.py`、`schemas/users.py`、`services/permission_service.py`、`auth_service.py`、`user_service.py`、`api/v1/*` | ✅ 已验收 |
 | **Stage P2** | SDK 通用能力裁剪开关 + Web `AgentFactory` 角色裁剪 + `tool_guard` 设备参数硬拦截（防 Prompt 注入） | `src/tuagent/diagnosis/runner.py`、`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py` | ⬜ 待开始 |
 | **Stage P3** | 前端三角色权限适配、游客/空设备引导、管理后台设备分配 UI 与全链路 E2E 验收 | `frontend/src/api/*`、`store/auth.ts`、`components/AppLayout.tsx`、`DiagnosticSuggestions.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、`ManualsPage.tsx`、`AdminPage.tsx` | ⬜ 待开始 |
 
@@ -21,25 +21,25 @@
 ## Stage P1：数据库迁移 `0005` 与后端 REST/Service 权限收口
 
 ### P1.1 任务拆解
-- [ ] **数据库模型与迁移（`backend/app/models/tables.py`、`backend/alembic/versions/0005_rbac_and_device_assignments.py`）**：
+- [x] **数据库模型与迁移（`backend/app/models/tables.py`、`backend/alembic/versions/0005_rbac_and_device_assignments.py`）**：
   - `User.role` 扩展为 `Enum("guest", "engineer", "admin")`，默认 `"guest"`。
   - 新增 `UserDeviceAssignment` 模型与 `user_device_assignments` 表（`uk_user_device`、`idx_user_device_table`）。
   - 严禁修改 `0001`～`0004`；验证 `upgrade head` 与 `downgrade 0004` 在 SQLite（及 MySQL 方言 DDL 核对）通过。
-- [ ] **注册与用户管理服务（`auth_service.py`、`user_service.py`、`schemas/users.py`、`api/v1/users.py`）**：
+- [x] **注册与用户管理服务（`auth_service.py`、`user_service.py`、`schemas/users.py`、`api/v1/users.py`）**：
   - `Role = Literal["guest", "engineer", "admin"]`；`create_user()` 默认 `role="guest"`。
   - 修复 `update_user()` 自降级保护：`target.id == admin.id and ((changes.role is not None and changes.role != "admin") or changes.is_active is False)`。
   - 新增 `PUT /api/v1/admin/users/{user_id}/devices`，校验 `table_names` 均在 `device_registry.DEVICES` 白名单中，原子替换该用户设备分配。
   - `GET /users/me` 扩展返回 `permissions`、`allowed_sources`、`assigned_devices`；`GET /admin/users` 附带每用户的 `assigned_devices`。
-- [ ] **统一策略中心与接口拦截（`backend/app/services/permission_service.py`、`core/deps.py`、`api/v1/*`）**：
+- [x] **统一策略中心与接口拦截（`backend/app/services/permission_service.py`、`core/deps.py`、`api/v1/*`）**：
   - 实现 `get_access_policy(db, user)`、`require_capability`、`require_source_access`。
   - 接入 `/telemetry/*`（`overview` 缓存出站切片、`sources` 过滤、单设备端点校验 `403`）。
   - 接入 `/sessions/*` 与 `/runs`（创建/修改/运行/续跑均实时复验设备权限与 `guest` 的 `manual_scope` 限制）。
   - 接入 `/diagnoses/*`（`guest` 全部 `403`；`engineer` 叠加设备范围校验）。
   - 接入 `/manuals/*`（`guest` 仅读 `global` 且禁止上传/重建/删除）。
-- [ ] **测试与既有测试适配**：
+- [x] **测试与既有测试适配**：
   - 梳理既有后端测试中通过 `/auth/register` 注册并期待工程师权限的辅助夹具（改为显式创建工程师并分配所需设备，不削弱原有断言）。
   - 新增 `backend/tests/test_rbac_device_scope.py` 覆盖三角色、空设备工程师、越权访问、权限收回后旧会话续跑拦截与管理员自保护。
-- [ ] 同步更新 `docs/architecture/database-schema.md` 与 `docs/architecture/api-contract.md`。
+- [x] 同步更新 `docs/architecture/database-schema.md` 与 `docs/architecture/api-contract.md`。
 
 ### P1.2 验收标准
 ```powershell

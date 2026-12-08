@@ -15,7 +15,9 @@ from app.models.tables import (
     RunTrace,
     Session,
     User,
+    UserDeviceAssignment,
 )
+from app.services.device_registry import DEVICES
 from app.services.ownership import require_owner, user_scoped_query
 
 PASSWORD = "test-password"
@@ -52,8 +54,17 @@ def bearer(pair):
     return {"Authorization": "Bearer " + pair["access_token"]}
 
 
-async def account(client, name="engineer"):
-    assert (await register(client, name)).status_code == 201
+async def account(client, name="engineer", *, role="engineer", devices=None):
+    created = await register(client, name)
+    assert created.status_code == 201 and created.json()["role"] == "guest"
+    uid = created.json()["id"]
+    async with client.test_sessions.begin() as db:
+        await db.execute(update(User).where(User.id == uid).values(role=role))
+        if role == "engineer":
+            sources = [d.table_name for d in DEVICES] if devices is None else devices
+            db.add_all(
+                [UserDeviceAssignment(user_id=uid, table_name=s) for s in sources]
+            )
     response = await login(client, name)
     assert response.status_code == 200, response.text
     return response.json()
@@ -71,7 +82,7 @@ async def test_health(client):
 
 async def test_register_and_login(client, app):
     created = await register(client, role="admin", display_name="工程师")
-    assert created.status_code == 201 and created.json()["role"] == "engineer"
+    assert created.status_code == 201 and created.json()["role"] == "guest"
     for identifier in ("engineer", "engineer@example.com"):
         result = await login(client, identifier)
         assert result.status_code == 200
@@ -201,7 +212,7 @@ async def test_rbac_and_admin_filters(client, app):
     assert [u["username"] for u in listing["items"]] == ["engineer"]
     filtered = (await client.get("admin/users?q=OSS", headers=headers)).json()
     assert filtered["total"] == 1 and filtered["items"][0]["username"] == "boss"
-    for change in [{"role": "engineer"}, {"is_active": False}]:
+    for change in [{"role": "guest"}, {"role": "engineer"}, {"is_active": False}]:
         assert_error(
             await client.patch(admin_path, headers=headers, json=change),
             403,
@@ -241,7 +252,7 @@ async def add_resources(db, owner, scopes):
         run_id=run.run_id,
         title="test",
         summary="offline",
-        table_name="source",
+        table_name="sim_normal",
         subject_type="normal",
         profile_version="v1",
         requested_range_beijing="today",

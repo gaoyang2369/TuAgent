@@ -150,3 +150,7 @@
 - [x] Stage I（2026-12-01）：前端 `/monitor`、双联波形与边界事件阴影、长窗包络/事件柱下钻、Live 四种自动暂停、全局徽点和工作台预填双向联动完成。核心 145、后端 114、前端 187 项单测及 22 项模拟 E2E 全通过，Ruff / TypeScript / ESLint / 生产构建均退出 0；1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与文档，零新依赖。详见 [Stage I 验收与截图](../evidence/realtime-monitor-verification.md)。
 
 - [x] v3.2 P0/P1 精修（2026-12-01）：完成索引范围与快照/字典读取优化、完成后计时轮询、预设仅刷新 series、自定义浮层与图表标注、高清事件定位；核心 147、后端 115、前端 191 项单测及 24 项模拟 E2E 全通过。真实库热 overview 最大 96.00ms，all_events 四设备中位数均 <100ms，但逐次延迟仍有长尾待复验；完整样本与五张截图见 [监控验收记录](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01)。
+
+## v5.0 权限治理
+
+- [x] Stage P1。公开注册默认游客，设备分配、归档归属和手册范围已接入 REST 服务。 [验证记录](../evidence/rbac-stage-p1-verification.md)。

@@ -46,4 +46,5 @@ async def client(app):
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test/api/v1/"
         ) as client:
+            client.test_sessions = app.state.sessions
             yield client

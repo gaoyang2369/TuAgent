@@ -53,12 +53,13 @@ Authorization: Bearer <access_token>
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | `GET` | `/api/v1/health` | 公开 | Phase 1 检查业务库连通性，成功返回 `{"status":"ok","checks":{"app_database":"ok"}}` |
-| `POST` | `/api/v1/auth/register` | 公开 | 注册普通工程师账号（`username`, `email`, `password`, `display_name`） |
+| `POST` | `/api/v1/auth/register` | 公开 | 注册游客账号（`username`, `email`, `password`, `display_name`） |
 | `POST` | `/api/v1/auth/login` | 公开 | 登录，返回 `access_token`、`refresh_token` 与 `user` 基本信息 |
 | `POST` | `/api/v1/auth/refresh` | 公开 | 使用 `refresh_token` 轮换签发新的 `access_token` + `refresh_token` |
 | `POST` | `/api/v1/auth/logout` | 登录用户 | 吊销当前 `refresh_token` |
 | `GET` | `/api/v1/users/me` | 登录用户 | 获取当前登录用户信息与配额统计 |
 | `GET` | `/api/v1/admin/users` | `admin` | 分页查看用户列表、角色与启停状态 |
+| `PUT` | `/api/v1/admin/users/{user_id}/devices` | `admin` | 全量替换负责设备，接收 `table_names`，返回 `user_id` 和 `assigned_devices` |
 | `PATCH` | `/api/v1/admin/users/{user_id}` | `admin` | 修改用户 `role` 或 `is_active` 状态 |
 | `GET` | `/api/v1/users/me/quota` | 登录用户 | 本人当日用量、有效配额与余额 |
 | `PATCH` | `/api/v1/admin/users/{user_id}/quota` | `admin` | 部分更新指定用户配额，返回更新后的当日用量与有效限额 |
@@ -322,3 +323,7 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 - `tuagent_tokens_total{model,direction}` 按 input/output 累加，`tuagent_estimated_cost_usd_total{model}` 以美元计。
 
 参考规则涵盖运行失败率、模型轮次 P95、遥测查询超时和滚动 24 小时费用。部署时按实际业务预算调整美元阈值。[告警模板](../../deploy/alerts.yml)
+
+## v5.0 权限范围
+
+`GET /users/me` 返回能力列表 `permissions`、当前可访问设备 `allowed_sources`，以及工程师的 `assigned_devices`。管理列表包含各用户保留的设备分配。游客可查询全设备遥测和全局手册，工程师只可查询负责设备。诊断归档同时校验本人归属与设备范围。所有管理员自降级及自停用请求返回 403。完整权限矩阵、会话与手册规则见[设备隔离规范](rbac-device-scope-spec.md)。

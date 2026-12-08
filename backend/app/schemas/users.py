@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-Role = Literal["engineer", "admin"]
+Role = Literal["guest", "engineer", "admin"]
 Username = Annotated[
     str,
     StringConstraints(
@@ -65,12 +65,23 @@ class UserStats(BaseModel):
     private_manual_count: int
 
 
-class Profile(PublicUser):
+class ManagedUser(PublicUser):
+    assigned_devices: list[str]
+
+
+class DeviceAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    table_names: list[str]
+
+
+class Profile(ManagedUser):
+    permissions: list[str]
+    allowed_sources: list[str]
     stats: UserStats
 
 
 class UserPage(BaseModel):
-    items: list[PublicUser]
+    items: list[ManagedUser]
     total: int
     page: int
     page_size: int

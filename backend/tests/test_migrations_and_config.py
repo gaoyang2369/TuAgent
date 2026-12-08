@@ -18,6 +18,7 @@ from app.models.tables import Base
 TABLES = {
     "users",
     "user_quotas",
+    "user_device_assignments",
     "refresh_tokens",
     "sessions",
     "messages",
@@ -53,7 +54,7 @@ def test_migration_round_trip(db_url, migration_config):
                 f"PRAGMA foreign_key_list('{table.name}')"
             ).fetchall()
             assert {(row[3], row[2], row[4], row[6]) for row in foreign_keys} == {
-                (fk.parent.name, fk.column.table.name, fk.column.name, "CASCADE")
+                (fk.parent.name, fk.column.table.name, fk.column.name, fk.ondelete)
                 for fk in table.foreign_keys
             }
         keys = db.execute("PRAGMA index_xinfo('idx_sessions_user_active')").fetchall()
@@ -63,7 +64,7 @@ def test_migration_round_trip(db_url, migration_config):
             ("updated_at", 1),
         ]
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0004",
+            "0005",
         )
         command.downgrade(migration_config, "base")
         assert tables() == {"alembic_version"}
@@ -86,6 +87,8 @@ def test_mysql_offline_ddl(monkeypatch, migration_config):
         "DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)",
         "MEDIUMTEXT",
         "ENUM('engineer','admin')",
+        "ENUM('guest','engineer','admin')",
+        "ON DELETE SET NULL",
         "ON DELETE CASCADE",
     ):
         assert clause in sql

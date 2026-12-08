@@ -4,7 +4,13 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.core.deps import Admin, Config, CurrentUser, Db
-from app.schemas.users import Profile, PublicUser, UpdateUser, UserPage
+from app.schemas.users import (
+    DeviceAssignment,
+    Profile,
+    PublicUser,
+    UpdateUser,
+    UserPage,
+)
 from app.services import quota_service, user_service
 
 router = APIRouter(tags=["users"])
@@ -55,3 +61,8 @@ async def users(
 @router.patch("/admin/users/{user_id}", response_model=PublicUser)
 async def update_user(user_id: str, changes: UpdateUser, db: Db, admin: Admin):
     return await user_service.update_user(db, admin, user_id, changes)
+
+
+@router.put("/admin/users/{user_id}/devices")
+async def assign_devices(user_id: str, data: DeviceAssignment, db: Db, admin: Admin):
+    return await user_service.assign_devices(db, admin, user_id, data.table_names)
