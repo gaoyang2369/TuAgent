@@ -17,17 +17,23 @@
 - **合规规避浏览器安全策略**：用户点击「语音待命」开关产生显式用户手势，一次性申请麦克风权限（`navigator.mediaDevices.getUserMedia`）并解锁浏览器 `AudioContext` 播放权限。
 - **HTTPS 约束提示**：若页面运行在非 `https://` 且非 `localhost`/`127.0.0.1` 的不安全上下文中导致 `mediaDevices` 不可用，前端给出清晰中文提示（“语音功能需要 HTTPS 或本地 localhost 环境”），不静默失败。
 
-### 1.2 四态核心状态机
+### 1.2 语音交互状态机
 
 ```mermaid
 stateDiagram-v2
     [*] --> OFF
     OFF --> STANDBY : 点击开启语音待命
     OFF --> LISTENING : 按住说话 / Alt+V
-    STANDBY --> LISTENING : 命中唤醒词（如“你好小图”）
+    STANDBY --> RECOGNIZING : 联网检测短句 / 本地唤醒后转写
     STANDBY --> OFF : 点击关闭语音待命
-    LISTENING --> THINKING : VAD 检测静音停顿自动提交 / 手动发送
-    LISTENING --> STANDBY : 识别为空 / 取消（待命模式下）
+    LISTENING --> RECOGNIZING : VAD 收句 / 手动结束录音
+    LISTENING --> STANDBY : 待命时取消录音
+    RECOGNIZING --> LISTENING : 仅命中唤醒词，等待问题
+    RECOGNIZING --> THINKING : 转写成功并提交问题
+    RECOGNIZING --> STANDBY : 联网未命中 / 待命时转写为空
+    RECOGNIZING --> OFF : 单次录音转写为空
+    THINKING --> RECOGNIZING_STOP : 转写可能的中止指令
+    RECOGNIZING_STOP --> THINKING : 本轮分析仍在进行
     THINKING --> SPEAKING : SSE 回答完成，生成口播摘要并播报
     THINKING --> STANDBY : 用户中止 / 出错（待命模式下）
     SPEAKING --> FOLLOW_UP : 播报完成（开启 8s 连续追问窗）
@@ -38,7 +44,7 @@ stateDiagram-v2
 
 关键工程保护：
 1. **防回声自唤醒**：开启麦克风时强制请求 `echoCancellation: true`、`noiseSuppression: true`、`autoGainControl: true`；进入 `SPEAKING` 播报态期间自动挂起唤醒词检测，播报结束后延迟 `350ms` 再恢复拾音，杜绝扬声器回声触发误唤醒。
-2. **听觉与视觉反馈**：唤醒成功播放短促柔和提示音（Web Audio API 合成 880Hz/1100Hz 双音，零外部音频依赖）；状态徽章采用冷白精密风格微弱呼吸态展示（待命中 / 聆听中 / 分析中 / 播报中），并提供实时语音转写预览与“停止播报”按钮。
+2. **听觉与视觉反馈**。唤醒成功时播放 Web Audio 合成的 880Hz/1100Hz 双音。待命、聆听和追问时，麦克风电平按约 100ms 的音频窗口刷新。VAD 在自适应噪声底线基础上采用最低 RMS 阈值 0.0045。提交转写即显示“识别中…”，手动录音为空时提示检查麦克风输入或靠近重试。联网待命未命中时回显最多 32 个转写字符，3 秒后清除。分析与播报分别显示状态，播报期间提供停止按钮。
 3. **跨页面联动**：若用户在 `/monitor` 页面语音唤醒并说出问题，识别完成后携带转写文本与当前查看设备跳转到 `/workspace` 发起查询（遵守当前用户权限）。
 
 ---
@@ -124,7 +130,7 @@ frontend/src/
 │   ├── recorder.ts                  # getUserMedia + AudioWorklet/MediaRecorder + 静音检测
 │   ├── player.ts                    # 服务端音频流播放 & 浏览器 speechSynthesis 兜底 + 提示音 + 打断控制
 │   ├── speechText.ts                # 前端等价口播文本净化纯函数（零依赖、可单测）
-│   └── useVoiceAssistant.ts         # 四态状态机 React Hook（含连续追问定时器、回声防护、路由卸载清理）
+│   └── useVoiceAssistant.ts         # 语音状态机 React Hook 与路由卸载清理
 └── components/
     └── VoiceControl.tsx             # 冷白精密风语音待命开关、按住说话按钮、状态呼吸胶囊与字幕气泡
 ```
@@ -143,7 +149,7 @@ frontend/src/
    - `speech_sanitizer` 单测：正确剥离 ```` ```chart ```` JSON、代码块、Markdown 表格、URL 链接，并将 1500 字六章节报告收敛至 ≤260 字核心结论。
    - 语音 Key 纳入 `observation_secrets()` 脱敏校验。
 2. **前端单测（Vitest）**：
-   - 状态机转换测试（`OFF → STANDBY → LISTENING → THINKING → SPEAKING → FOLLOW_UP → STANDBY`）、打断测试（Barge-in）、一句话连说剥离唤醒词前缀测试、`speechText` 清洗测试、非 HTTPS 环境友好提示、页面切换/卸载释放麦克风流 (`MediaStreamTrack.stop()`)。
+   - 状态机转换测试（`OFF → STANDBY → RECOGNIZING → LISTENING → RECOGNIZING → THINKING → SPEAKING → FOLLOW_UP → STANDBY`）、打断测试（Barge-in）、一句话连说剥离唤醒词前缀测试、`speechText` 清洗测试、非 HTTPS 环境友好提示、页面切换/卸载释放麦克风流 (`MediaStreamTrack.stop()`)。
 3. **E2E 与视觉验收**：
    - 模拟 `/voice/config` 与 `/voice/asr` 验证工作台开启语音开关、按住说话提交问答、播报停止按钮以及 1280px / 390px 布局无挤压溢出。
 

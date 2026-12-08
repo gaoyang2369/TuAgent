@@ -13,15 +13,15 @@ async function microphone(rate: number, limit = 16000 * 4) {
     createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }) };
   const stream = { getTracks: () => [{ stop: vi.fn() }] };
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => stream } });
-  const clip = vi.fn(), heard = vi.fn();
-  const capture = new VoiceCapture(context as unknown as AudioContext, limit, clip, heard);
+  const clip = vi.fn(), heard = vi.fn(), level = vi.fn();
+  const capture = new VoiceCapture(context as unknown as AudioContext, limit, clip, heard, level);
   await capture.open(new AbortController().signal);
   function feed(seconds: number, value: number) {
     const samples = new Float32Array(Math.round(rate * seconds)).fill(value);
     for (let start = 0; start < samples.length; start += 1024)
       port.onmessage({ data: samples.subarray(start, start + 1024) });
   }
-  return { feed, capture, clip, heard };
+  return { feed, capture, clip, heard, level };
 }
 
 it("linearly interpolates non-integer sample positions and preserves 16 kHz input", () => {
@@ -57,5 +57,27 @@ it.each([16000, 44100, 48000])("drops short voiced noise and waits for 1.1 s of 
   expect(clip).not.toHaveBeenCalled();
   feed(0.01, 0);
   expect(clip).toHaveBeenCalledOnce();
+  capture.close();
+});
+
+it.each([16000, 48000])("reports normalized input levels in 100 ms windows at %i Hz, including silence", async (rate) => {
+  const { capture, feed, level, heard } = await microphone(rate);
+  capture.reset("vad");
+  feed(0.09, 0.005);
+  expect(level).not.toHaveBeenCalled();
+  feed(0.01, 0.005);
+  const quietLevel = level.mock.calls[0][0];
+  expect(quietLevel).toBeGreaterThan(0);
+  expect(quietLevel).toBeLessThan(1);
+  feed(0.25, 0.005);
+  expect(heard).toHaveBeenCalledOnce();
+  feed(0.2, 1);
+  expect(level).toHaveBeenLastCalledWith(1);
+  feed(0.25, 0);
+  expect(level).toHaveBeenLastCalledWith(0);
+  capture.reset("paused");
+  level.mockClear();
+  feed(0.2, 1);
+  expect(level).not.toHaveBeenCalled();
   capture.close();
 });

@@ -1452,3 +1452,33 @@ test("V2.1 first hold released during setup keeps manual recording ready", async
   await expect(page.getByRole("button", { name: "停止播报" })).toBeVisible();
   expect(uploads()).toBe(1);
 });
+
+test("voice input shows mic level, pending recognition, empty result and standby miss", async ({ page }) => {
+  const audit = await fixtures(page);
+  await mockVoice(page, "车间背景");
+  let finishAsr!: () => void;
+  const pending = new Promise<void>((resolve) => { finishAsr = resolve; });
+  await page.route("**/api/v1/voice/asr", async (route) => {
+    await pending;
+    await route.fulfill({ json: { text: "" } });
+  }, { times: 1 });
+  await page.goto("/workspace");
+  await page.getByRole("button", { name: "按住说话" }).click();
+  const meter = page.getByRole("meter", { name: "麦克风输入电平" });
+  await expect(meter).toHaveAttribute("value", "0");
+  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+  await expect(meter).not.toHaveAttribute("value", "0");
+  await page.getByRole("button", { name: "结束录音" }).click();
+  await expect(page.getByText("识别中…", { exact: true })).toBeVisible();
+  finishAsr();
+  await expect(page.getByRole("alert")).toHaveText("未识别到有效语音，请检查麦克风输入或靠近麦克风重试");
+
+  await page.getByRole("button", { name: "语音待命" }).click();
+  await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+  const miss = page.getByText("已听到「车间背景」，未命中唤醒词");
+  await expect(miss).toBeVisible();
+  await expect(miss).toBeHidden();
+  await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+  expect(audit.requests.filter((r) => r.path.endsWith("/runs"))).toHaveLength(0);
+});

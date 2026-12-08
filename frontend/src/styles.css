@@ -1695,6 +1695,8 @@
 .voice-control button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .voice-status, .voice-caption, .voice-error { font-size: 12px; overflow-wrap: anywhere; }
 .voice-status { display: inline-flex; align-items: center; gap: 5px; }
+.voice-level { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.voice-level meter { width: 3em; }
 .voice-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 @media (prefers-reduced-motion: no-preference) { .voice-status::before { animation: voice-pulse 1.6s ease-in-out infinite alternate; } }
 @keyframes voice-pulse { to { opacity: .35; } }

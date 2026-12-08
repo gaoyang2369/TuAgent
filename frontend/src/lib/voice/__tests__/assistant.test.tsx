@@ -53,6 +53,88 @@ beforeEach(() => {
 });
 afterEach(() => { assistant.close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it.each([false, true])("shows pending ASR and explains an empty manual transcript (standby=%s)", async (standby) => {
+  await assistant.open(standby);
+  if (standby) assistant.record();
+  let finish!: (response: { text: string }) => void;
+  vi.mocked(voiceApi.transcribe).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  frame(true); frame(true);
+  expect(assistant.view.level).toBeGreaterThan(0);
+  assistant.finishRecording();
+  expect(assistant.view).toMatchObject({ state: "RECOGNIZING", level: 0 });
+  assistant.record();
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(assistant.view.state).toBe("RECOGNIZING");
+  finish({ text: "  " });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(assistant.view).toMatchObject({ state: standby ? "STANDBY" : "OFF",
+    error: "未识别到有效语音，请检查麦克风输入或靠近麦克风重试" });
+  expect(question).not.toHaveBeenCalled();
+});
+
+it("explains a manual recording without any audio frames", async () => {
+  await assistant.open(false);
+  assistant.finishRecording();
+  expect(assistant.view.state).toBe("OFF");
+  expect(assistant.view.error).toContain("请检查麦克风输入");
+  expect(voiceApi.transcribe).not.toHaveBeenCalled();
+});
+
+it("ignores a late manual transcription after closing and reopening standby", async () => {
+  let finish!: (response: { text: string }) => void;
+  const asr = vi.mocked(voiceApi.transcribe).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await assistant.open(false);
+  frame(true); assistant.finishRecording();
+  assistant.close();
+  expect(asr.mock.calls[0][1]?.aborted).toBe(true);
+  await assistant.open(true);
+  finish({ text: "过期问题" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(assistant.view).toMatchObject({ state: "STANDBY", caption: "", error: "" });
+  expect(question).not.toHaveBeenCalled();
+});
+
+it("keeps analysis interruptible during ASR and ignores its result after the answer completes", async () => {
+  let finishRun!: (answer: string) => void;
+  let finishAsr!: (response: { text: string }) => void;
+  await assistant.open(true);
+  const run = assistant.run(() => new Promise((resolve) => { finishRun = resolve; }));
+  vi.mocked(voiceApi.transcribe).mockImplementationOnce(() => new Promise((resolve) => { finishAsr = resolve; }));
+  await utterance();
+  expect(assistant.view.state).toBe("RECOGNIZING_STOP");
+  assistant.record();
+  expect(interrupt).toHaveBeenCalledOnce();
+  finishRun("完成"); await run;
+  finishAsr({ text: "停止" }); await vi.advanceTimersByTimeAsync(0);
+  expect(interrupt).toHaveBeenCalledOnce();
+  expect(assistant.view.state).toBe("FOLLOW_UP");
+});
+
+it("shows only the latest standby miss for three seconds without waking", async () => {
+  await assistant.open(true);
+  vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "车间背景" }).mockResolvedValueOnce({ text: "设备正常" });
+  await utterance();
+  expect(states).toContain("RECOGNIZING");
+  expect(assistant.view).toMatchObject({ state: "STANDBY", caption: "已听到「车间背景」，未命中唤醒词" });
+  await vi.advanceTimersByTimeAsync(2000);
+  await utterance();
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(assistant.view.caption).toBe("已听到「设备正常」，未命中唤醒词");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(assistant.view).toMatchObject({ state: "STANDBY", caption: "" });
+  expect(chime).not.toHaveBeenCalled();
+  expect(question).not.toHaveBeenCalled();
+});
+
+it("keeps the accepted question caption when an earlier miss would expire", async () => {
+  await assistant.open(true);
+  vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "背景" }).mockResolvedValueOnce({ text: "你好小图，查电压" });
+  await utterance();
+  await utterance();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(assistant.view.caption).toBe("查电压");
+});
+
 it("wakes and listens, speaks only the answer, suppresses echo for 350 ms, and times out follow-up", async () => {
   await assistant.open(true);
   expect(getMedia).toHaveBeenCalledWith({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });

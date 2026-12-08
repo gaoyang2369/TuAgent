@@ -43,9 +43,12 @@ export class VoiceCapture {
   private quiet = 0;
   private voicedSamples = 0;
   private readonly inputLimit: number;
-  private floor = 0.003;
+  private floor = 0.0015;
+  private levelSamples = 0;
+  private levelEnergy = 0;
   constructor(private context: AudioContext, outputLimit: number,
-    private onClip: (samples: Float32Array) => void, private onSpeech: () => void) {
+    private onClip: (samples: Float32Array) => void, private onSpeech: () => void,
+    private onLevel: (level: number) => void) {
     this.inputLimit = Math.floor(outputLimit * context.sampleRate / sampleRate);
   }
 
@@ -66,6 +69,10 @@ export class VoiceCapture {
   reset(mode: typeof this.mode) {
     this.mode = mode;
     this.frames = []; this.preroll = []; this.length = this.quiet = 0; this.voicedSamples = 0;
+    if (mode === "paused") {
+      this.levelEnergy = this.levelSamples = 0;
+      this.onLevel(0);
+    }
   }
 
   private frame(frame: Float32Array) {
@@ -73,7 +80,15 @@ export class VoiceCapture {
     let energy = 0;
     for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length);
-    const voiced = rms > Math.max(0.009, this.floor * 3);
+    this.levelEnergy += energy;
+    this.levelSamples += frame.length;
+    if (this.levelSamples >= this.context.sampleRate * 0.1) {
+      // Map the last window's mean square from -60..0 dBFS onto the meter.
+      const db = 10 * Math.log10(this.levelEnergy / this.levelSamples);
+      this.onLevel(Math.round(Math.max(0, Math.min(1, 1 + db / 60)) * 100) / 100);
+      this.levelEnergy = this.levelSamples = 0;
+    }
+    const voiced = rms > Math.max(0.0045, this.floor * 3);
     if (!voiced && !this.voicedSamples) this.floor = this.floor * 0.95 + rms * 0.05;
     if (!voiced && !this.voicedSamples && this.mode === "vad") {
       this.preroll.push(frame);

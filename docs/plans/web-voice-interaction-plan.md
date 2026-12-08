@@ -45,6 +45,8 @@ cd backend; .venv\Scripts\pytest -v; .venv\Scripts\ruff check .
 cd ..\frontend; npm run typecheck; npm run lint; npm test; npm run build
 ```
 
+- [x] 浏览器交互反馈修复。补齐转写等待状态、手动空结果提示、实时麦克风电平与低音量检测、联网待命未命中短时字幕，并验证字幕到期和异步响应的处理。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
+
 ---
 
 ## Stage V1：后端语音服务、口播净化与鉴权限流接口

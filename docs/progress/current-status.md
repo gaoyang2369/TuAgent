@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.1.1 Stage V2.1 已验收。云端错误可定位，后端可选离线转写，浏览器录音、待命恢复和中文唤醒容错已修复。[阶段验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)
+> **当前阶段**：v5.1.1 Stage V2.1 及浏览器语音反馈修复已验收。工作台与监控页现可观察收音电平、转写进度和联网待命的唤醒词匹配结果。[阶段验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -28,6 +28,8 @@
 | v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | ✅ Stage V1、V2 与 V2.1 已验收 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · 浏览器语音反馈**。转写时显示“识别中…”，手动空转写提示检查麦克风。待命未命中时短暂显示听到的内容。前端 241 项单测通过，包含弱声输入、电平归零、字幕过期以及迟到响应的回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
 
 - **2026-12-08 · v5.1.1 实机语音联调修复**。真实 SenseVoice INT8 已在本机 CPU 上转写官方中文样本。44.1/48 kHz 重采样、手动录音停顿、短噪声过滤、首按提前松手及待命错误恢复均有回归。核心 186、后端 165、前端 232、Chromium 36 项通过。[V2.1 验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v21--2026-12-08)
 

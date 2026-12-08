@@ -166,3 +166,5 @@
 - [x] Stage V2。工作台与监控页语音输入、连续追问和最终答复播报通过全栈回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)。
 
 - [x] Stage V2.1。语音上游诊断、可选离线转写、真实采样率与待命恢复修复通过回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v21--2026-12-08)。
+
+- [x] 浏览器语音反馈。工作台和监控页显示麦克风电平、转写等待状态、空结果提示和未命中唤醒词的短时字幕。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)

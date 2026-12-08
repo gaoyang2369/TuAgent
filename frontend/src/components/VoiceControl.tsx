@@ -3,12 +3,14 @@ import { Mic, Radio, Square } from "lucide-react";
 import type { VoiceAssistant, VoiceState, VoiceView } from "../lib/voice/assistant";
 
 const labels: Record<VoiceState, string> = {
-  OFF: "", STANDBY: "待命中", LISTENING: "聆听中", THINKING: "分析中", SPEAKING: "播报中", FOLLOW_UP: "可继续追问",
+  OFF: "", STANDBY: "待命中", LISTENING: "聆听中", RECOGNIZING: "识别中…", THINKING: "分析中",
+  RECOGNIZING_STOP: "分析中 · 识别中…", SPEAKING: "播报中", FOLLOW_UP: "可继续追问",
 };
 
 export default function VoiceControl({ assistant, view }: { assistant: VoiceAssistant; view: VoiceView }) {
   const pressed = useRef<number | null>(null);
-  const suppressClick = useRef(false);
+  const thinking = view.state === "THINKING" || view.state === "RECOGNIZING_STOP";
+  const showLevel = view.state === "LISTENING" || view.state === "STANDBY" || view.state === "FOLLOW_UP";
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (!event.altKey || event.code !== "KeyV" || event.repeat || document.querySelector("dialog[open]")) return;
@@ -23,9 +25,10 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
       <Radio size={14} />语音待命
     </button>
     <button type="button" title="按住说话，松开发送；也可点击录音（Alt+V）" aria-keyshortcuts="Alt+V"
+      disabled={view.state === "RECOGNIZING"}
       onPointerDown={(e) => {
         if (e.button !== 0 || view.opening) return;
-        pressed.current = performance.now(); suppressClick.current = true;
+        pressed.current = performance.now();
         e.currentTarget.setPointerCapture(e.pointerId);
         assistant.record();
       }}
@@ -36,12 +39,16 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
         pressed.current = null;
       }}
       onPointerCancel={() => { pressed.current = null; assistant.close(); }}
-      onClick={() => { if (!suppressClick.current) assistant.record(); suppressClick.current = false; }}>
-      <Mic size={14} />{view.state === "LISTENING" ? "结束录音" : view.state === "THINKING" ? "中止分析" : "按住说话"}
+      onClick={(e) => { if (e.detail === 0) assistant.record(); }}>
+      <Mic size={14} />{view.state === "LISTENING" ? "结束录音" : thinking ? "中止分析" : "按住说话"}
     </button>
     {(view.opening || view.state !== "OFF") && <span className="voice-status" role="status">
       {view.opening ? "正在准备麦克风…" : labels[view.state]}
       {view.state === "STANDBY" && (view.local ? " · 本地唤醒" : " · 联网识别")}
+    </span>}
+    {showLevel && <span className="voice-level">
+      <meter aria-label="麦克风输入电平" min={0} max={1} value={view.level} />
+      {view.level ? "收音" : "静音"}
     </span>}
     {view.state === "SPEAKING" && <button type="button" onClick={() => assistant.stopSpeaking()}><Square size={12} />停止播报</button>}
     {view.state === "LISTENING" && <button type="button" onClick={() => assistant.cancelRecording()}>取消录音</button>}

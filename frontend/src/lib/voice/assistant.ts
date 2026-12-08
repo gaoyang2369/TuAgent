@@ -4,11 +4,12 @@ import { VoiceCapture, sampleRate, wav } from "./recorder";
 import { chime, playAnswer } from "./player";
 import { openWakeDetector, wakeQuestion } from "./wakeWord";
 
-export type VoiceState = "OFF" | "STANDBY" | "LISTENING" | "THINKING" | "SPEAKING" | "FOLLOW_UP";
+export type VoiceState = "OFF" | "STANDBY" | "LISTENING" | "RECOGNIZING" | "THINKING" | "RECOGNIZING_STOP" | "SPEAKING" | "FOLLOW_UP";
 export interface VoiceView {
   state: VoiceState;
   standby: boolean;
   opening: boolean;
+  level: number;
   caption: string;
   error: string;
   local: boolean;
@@ -17,7 +18,8 @@ export interface VoiceActions {
   question: (text: string, standby: boolean, source?: string) => Promise<void | string>;
   interrupt?: () => boolean;
 }
-const idle: VoiceView = { state: "OFF", standby: false, opening: false, caption: "", error: "", local: false };
+const idle: VoiceView = { state: "OFF", standby: false, opening: false, level: 0, caption: "", error: "", local: false };
+const emptySpeech = "未识别到有效语音，请检查麦克风输入或靠近麦克风重试";
 const stopCommand = /^(?:停止|停止生成|停止播报|暂停播报)[。！!，,\s]*$/;
 
 export class VoiceAssistant {
@@ -30,10 +32,15 @@ export class VoiceAssistant {
   private config?: VoiceConfig;
   private detector?: Awaited<ReturnType<typeof openWakeDetector>>;
   private timer?: ReturnType<typeof setTimeout>;
+  private captionTimer?: ReturnType<typeof setTimeout>;
   private revision = 0;
   constructor(private changed: (view: VoiceView) => void, private actions: () => VoiceActions) {}
 
   private update(patch: Partial<VoiceView>) {
+    if (patch.caption !== undefined) {
+      clearTimeout(this.captionTimer);
+      this.captionTimer = undefined;
+    }
     this.view = { ...this.view, ...patch };
     this.changed(this.view);
   }
@@ -90,7 +97,8 @@ export class VoiceAssistant {
       const limit = Math.min(sampleRate * 60, Math.floor((config.max_audio_bytes - 44) / 2));
       if (limit < 1) throw new Error("语音上传大小上限不足");
       const capture = this.capture = new VoiceCapture(context, limit,
-        (clip) => void this.handleClip(clip), () => this.speechStarted());
+        (clip) => void this.handleClip(clip), () => this.speechStarted(),
+        (level) => { if (level !== this.view.level) this.update({ level }); });
       await capture.open(scope.signal);
       scope.signal.throwIfAborted();
       const discovery = openWakeDetector(scope.signal).catch(() => undefined).then((detector) => {
@@ -126,6 +134,7 @@ export class VoiceAssistant {
   private listen(manual: boolean) {
     this.output?.abort();
     this.output = undefined;
+    this.update({ error: "", caption: this.captionTimer !== undefined ? "" : this.view.caption });
     this.transition("LISTENING", manual ? "manual" : "vad");
     if (!manual) this.timer = setTimeout(() => this.rest(), 8000);
   }
@@ -135,7 +144,9 @@ export class VoiceAssistant {
     switch (this.view.state) {
       case "OFF": void this.open(false); break;
       case "LISTENING": this.capture?.finish(); break;
-      case "THINKING": this.actions().interrupt?.(); break;
+      case "THINKING":
+      case "RECOGNIZING_STOP": this.actions().interrupt?.(); break;
+      case "RECOGNIZING": break;
       default: this.listen(true);
     }
   }
@@ -153,7 +164,11 @@ export class VoiceAssistant {
     if (!config || this.clipRequest || state === "OFF") return;
     const request = this.clipRequest = new AbortController();
     try {
-      if (!clip.length) { this.rest(); return; }
+      if (!clip.length) {
+        this.rest();
+        this.update({ error: emptySpeech });
+        return;
+      }
       if (state === "STANDBY" || state === "SPEAKING") {
         const hit = await this.detector?.detect(clip);
         if (revision !== this.revision) return;
@@ -168,15 +183,16 @@ export class VoiceAssistant {
         }
         if (hit !== undefined && !config.wake_words.includes(hit)) return;
       }
+      // Keep the revision and request alive while capture is paused for ASR.
+      this.update({ state: state === "THINKING" ? "RECOGNIZING_STOP" : "RECOGNIZING", error: "" });
       const { text } = await voiceApi.transcribe(wav(clip), request.signal);
       if (revision !== this.revision) return;
       const question = text.trim();
-      if (!question && this.view.standby && (state === "STANDBY" || state === "LISTENING")) {
+      if (!question && state !== "THINKING") {
         this.rest();
-        this.update({ error: "未识别到语音，请再说一次" });
+        this.update({ error: emptySpeech });
         return;
       }
-      if (this.view.error) this.update({ error: "" });
       if (stopCommand.test(question) && this.actions().interrupt?.()) {
         if (state !== "THINKING") this.rest();
         return;
@@ -184,7 +200,13 @@ export class VoiceAssistant {
       if (state === "THINKING") return;
       if (state === "STANDBY") {
         const tail = wakeQuestion(question, config.wake_words);
-        if (tail === null && !this.detector) return;
+        if (tail === null && !this.detector) {
+          const chars = Array.from(question);
+          const heard = chars.length > 32 ? chars.slice(0, 32).join("") + "…" : question;
+          this.update({ caption: `已听到「${heard}」，未命中唤醒词` });
+          this.captionTimer = setTimeout(() => this.update({ caption: "" }), 3000);
+          return;
+        }
         const prompt = tail ?? question;
         chime(this.context!);
         if (prompt) await this.ask(prompt);
@@ -192,8 +214,7 @@ export class VoiceAssistant {
           this.update({ caption: "请说问题" });
           this.listen(false);
         }
-      } else if (question) await this.ask(question);
-      else this.rest();
+      } else await this.ask(question);
     } catch (error) {
       if (revision !== this.revision) return;
       const fatal = (error instanceof ApiError && (error.status === 401 || error.status === 403 ||
@@ -206,7 +227,10 @@ export class VoiceAssistant {
       }
     } finally {
       if (this.clipRequest === request) this.clipRequest = undefined;
-      if (revision === this.revision) this.capture?.reset(state === "SPEAKING" && !this.detector ? "paused" : "vad");
+      if (revision === this.revision) {
+        this.capture?.reset(state === "SPEAKING" && !this.detector ? "paused" : "vad");
+        if (this.view.state !== state) this.update({ state });
+      }
     }
   }
 
