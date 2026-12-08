@@ -89,7 +89,7 @@ class ToolExecutor:
             tool_call_id=call.id,
             content=output.content,
             is_error=output.is_error,
-            error_code="tool_reported_error" if output.is_error else None,
+            error_code=(output.error_code or "tool_reported_error") if output.is_error else None,
             details=output.details,
         )
 

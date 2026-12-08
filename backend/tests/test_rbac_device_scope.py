@@ -1,12 +1,17 @@
+import json
 import sqlite3
 from contextlib import closing
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 from test_auth_and_isolation import account, add_resources, assert_error, bearer
+from test_conversations import events
 from test_realtime_monitor import MonitorTelemetry
+from tuagent import AssistantMessage, ModelReply, ModelToolResult, ToolCall
 
 from alembic import command
+from app.services import agent_factory
 from app.services.device_registry import DEVICES
 
 FIRST, _, THIRD, _ = (device.table_name for device in DEVICES)
@@ -152,3 +157,97 @@ async def test_assignment_replacement_and_revocation(client, app):
             403,
             "FORBIDDEN",
         )
+
+
+@pytest.mark.parametrize("role", ["guest", "engineer"])
+async def test_model_calls_respect_scope_before_execution(
+    client, app, monkeypatch, role
+):
+    app.state.settings.llm_api_key = SecretStr("fixture")
+    source = MonitorTelemetry()
+    app.state.agent_factory.source = source
+    seen = []
+
+    class Provider:
+        async def stream(self, request):
+            if isinstance(request.messages[-1], ModelToolResult):
+                yield ModelReply(AssistantMessage("完成"))
+                return
+            seen.append(request)
+            if role == "engineer":
+                calls = [
+                    ToolCall(
+                        "t",
+                        "query_telemetry",
+                        json.dumps(
+                            {
+                                "table_name": THIRD,
+                                "fields": ["dc_voltage"],
+                                "mode": "window",
+                                "last_seconds": 60,
+                            }
+                        ),
+                    )
+                ]
+            else:
+                calls = [
+                    ToolCall(name, "load_skill", json.dumps({"name": name}))
+                    for name in ("operational-report", "fault-diagnosis")
+                ]
+            yield ModelReply(AssistantMessage(tool_calls=tuple(calls)), "tool_calls")
+
+    monkeypatch.setattr(
+        agent_factory, "ChatCompletionsProvider", lambda *a, **k: Provider()
+    )
+    auth = bearer(await account(client, role=role, devices=[FIRST]))
+    sid = (await client.post("sessions", headers=auth, json={})).json()["id"]
+    frames = events(
+        await client.post(
+            f"sessions/{sid}/runs", headers=auth, json={"prompt": "分析设备"}
+        )
+    )
+    assert frames[-1][1]["status"] == "completed"
+    detail = (await client.get(f"sessions/{sid}", headers=auth)).json()
+    results = [m for m in detail["messages"] if m["role"] == "tool_result"]
+    names = {t.name for t in seen[0].tools}
+    if role == "guest":
+        assert names.isdisjoint({"submit_diagnosis_record", "search_diagnosis_history"})
+        assert all(
+            json.loads(m["content"])["available_skills"] == ["telemetry-analysis"]
+            for m in results
+        )
+        assert "游客只读权限" in seen[0].system_prompt
+    else:
+        assert results[0]["error_code"] == "FORBIDDEN_DEVICE"
+        assert results[0]["details_json"]["status"] == "forbidden_device"
+        assert THIRD not in seen[0].system_prompt
+        assert {"search_diagnosis_history", "submit_diagnosis_record"} <= names
+    assert source.reads == 0
+
+
+async def test_automatic_device_history_is_checked_after_revocation(client, app):
+    from test_conversations import ScriptedProvider, factory
+
+    engineer = await account(client)
+    auth = bearer(engineer)
+    admin = bearer(await account(client, "manager", role="admin"))
+    sid = (await client.post("sessions", headers=auth, json={})).json()["id"]
+    path = f"sessions/{sid}"
+    app.state.agent_factory = factory(ScriptedProvider())
+    app.state.settings.enable_run_flight_recorder = True
+    frames = events(
+        await client.post(path + "/runs", headers=auth, json={"prompt": "检查设备"})
+    )
+    rid = frames[0][1]["run_id"]
+    # The default source is null; only the persisted tool receipt identifies DEV-03.
+    url = "admin/users/" + engineer["user"]["id"] + "/devices"
+    assert (
+        await client.put(url, headers=admin, json={"table_names": [FIRST]})
+    ).status_code == 200
+    assert_error(await client.get(path, headers=auth), 403, "FORBIDDEN")
+    assert_error(
+        await client.post(path + "/runs", headers=auth, json={"prompt": "继续"}),
+        403,
+        "FORBIDDEN",
+    )
+    assert_error(await client.get(f"runs/{rid}/replay", headers=auth), 403, "FORBIDDEN")

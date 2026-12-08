@@ -154,3 +154,5 @@
 ## v5.0 权限治理
 
 - [x] Stage P1。公开注册默认游客，设备分配、归档归属和手册范围已接入 REST 服务。 [验证记录](../evidence/rbac-stage-p1-verification.md)。
+
+- [x] Stage P2。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [验证记录](../evidence/rbac-stage-p2-verification.md)。

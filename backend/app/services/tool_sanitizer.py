@@ -7,9 +7,9 @@ from dataclasses import replace
 from functools import partial
 
 from tuagent.manual.contracts import LookupArgs, SearchArgs
-from tuagent.telemetry.contracts import EventArgs, MetadataArgs, QueryArgs, SummaryArgs
-from tuagent.telemetry.health import HealthSummaryArgs
 from tuagent.tools import ToolOutput, ToolRegistry
+
+from .tool_guard import TELEMETRY_TOOLS
 
 _SOURCE_INTERNAL = {
     "model_verification", "model_verification_note", "source_sha256", "schema_name",
@@ -38,11 +38,6 @@ _SIGNAL_LABELS = {
     "motor_load_rate": "电机负载率", "pulse_frequency": "脉冲频率", "motor_power": "电机功率",
     "feedback_power": "回馈功率", "create_time": "记录创建时间", "actual_solution": "处置记录",
 }
-_TELEMETRY_TOOLS = (
-    ("get_signal_metadata", MetadataArgs), ("query_telemetry", QueryArgs),
-    ("summarize_telemetry", SummaryArgs), ("find_code_events", EventArgs),
-    ("summarize_device_health", HealthSummaryArgs),
-)
 _MANUAL_TOOLS = (("lookup_drive_code", LookupArgs), ("search_manual", SearchArgs))
 
 
@@ -130,6 +125,6 @@ def configure_tool_sanitizer(registry: ToolRegistry, aliases: Mapping[str, str])
 
         return execute
 
-    for manual, registrations in ((False, _TELEMETRY_TOOLS), (True, _MANUAL_TOOLS)):
+    for manual, registrations in ((False, TELEMETRY_TOOLS), (True, _MANUAL_TOOLS)):
         for name, model in registrations:
             registry.wrap_handler(name, model, partial(wrapper, manual))

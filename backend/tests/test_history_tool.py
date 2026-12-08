@@ -16,6 +16,7 @@ from tuagent import (
 from app.models.tables import DiagnosisRecord, RunTrace, Session
 from app.services import agent_factory
 from app.services.history_tool import HistorySearch
+from app.services.permission_service import ALL_DEVICES
 
 
 async def test_authenticated_run_searches_only_own_verified_archives(
@@ -125,7 +126,7 @@ async def test_history_limits_ordering_and_legacy_verified_rows(client, app):
             )
 
     registry = ToolRegistry()
-    HistorySearch(owner, app.state.sessions).register(registry)
+    HistorySearch(owner, app.state.sessions, ALL_DEVICES).register(registry)
     executor = ToolExecutor(registry)
     name = "search_diagnosis_history"
     assert executor.is_read_only(name)
@@ -142,3 +143,19 @@ async def test_history_limits_ordering_and_legacy_verified_rows(client, app):
     ):
         result = await executor.execute(ToolCall("read", name, json.dumps(args)))
         assert result.error_code == "invalid_arguments"
+
+
+async def test_history_filter_applies_when_model_omits_source(client, app):
+    from test_auth_and_isolation import add_resources
+    owner = (await account(client))["user"]["id"]
+    async with app.state.sessions.begin() as db:
+        await add_resources(db, owner, [])
+        _, hidden, *_ = await add_resources(db, owner, [])
+        hidden.table_name = "sim_f30002_overvoltage"
+    registry = ToolRegistry()
+    HistorySearch(owner, app.state.sessions, frozenset({"sim_normal"})).register(registry)
+    executor = ToolExecutor(registry)
+    result = await executor.execute(ToolCall("a","search_diagnosis_history","{}"))
+    assert [r["device_name"] for r in result.details["records"]] == ["1# 变频电机"]
+    denied = await executor.execute(ToolCall("b","search_diagnosis_history",json.dumps({"table_name":hidden.table_name})))
+    assert denied.error_code == "FORBIDDEN_DEVICE"

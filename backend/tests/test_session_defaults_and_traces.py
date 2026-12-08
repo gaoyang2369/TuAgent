@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+from conftest import engineer_policy
 from sqlalchemy import select
 from test_auth_and_isolation import account, assert_error, bearer
 from test_conversations import session
@@ -21,7 +22,7 @@ async def test_new_defaults_persist_and_legacy_patch_still_works(client, app):
     async with app.state.sessions.begin() as db:
         saved = await db.get(Session, data["id"])
         assert saved.default_last_seconds is None
-        options = RunOptions.resolve(saved, None, app.state.settings)
+        options = RunOptions.resolve(saved, None, app.state.settings, policy=engineer_policy(saved.user_id))
         assert options.window.mode == "none" and options.source is None
         assert len(options.extra_index_dirs) == 1
         assert pair["user"]["id"] in str(options.extra_index_dirs[0])

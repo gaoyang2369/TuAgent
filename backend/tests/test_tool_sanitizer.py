@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from conftest import engineer_policy
 from test_telemetry import MemoryTelemetry
 from tuagent import AssistantMessage, ModelReply, ToolCall, ToolOutput
 from tuagent.diagnosis import DiagnosisRecord, tool_receipts, verify_diagnosis_record
@@ -236,7 +237,7 @@ async def test_factory_sanitized_history_submits_verified_record(db_url, monkeyp
     factory.client = object()
     factory.source = source
     options = RunOptions("test", "sim_normal", Window(mode="none"), index,
-                         (tmp_path / "empty-private-index",) if multiple_indexes else ())
+                         (tmp_path / "empty-private-index",) if multiple_indexes else (), policy=engineer_policy())
     agent = factory(options, ())
     result = await agent.run("分析电压故障并归档")
     assert result.status == "completed", result
@@ -250,5 +251,5 @@ async def test_factory_sanitized_history_submits_verified_record(db_url, monkeyp
 
 
 def test_context_unknown_source_uses_safe_fallback():
-    options = RunOptions("test", "unknown-source", Window(mode="none"), Path("unused-index"))
+    options = RunOptions("test", "unknown-source", Window(mode="none"), Path("unused-index"), policy=engineer_policy())
     assert "当前目标设备：unknown-source" in context_prompt(options, device_aliases())

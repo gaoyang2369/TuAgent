@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,7 +16,13 @@ from app.schemas.conversations import Window
 from app.services.device_registry import device_aliases
 from app.services.history_tool import HistorySearch
 from app.services.manual_runtime import configure_manual_tools, index_dirs
+from app.services.permission_service import (
+    AccessPolicy,
+    manual_scope_for,
+    require_source_access,
+)
 from app.services.session_service import session_window
+from app.services.tool_guard import configure_tool_guard
 from app.services.tool_sanitizer import configure_tool_sanitizer
 
 
@@ -28,22 +34,30 @@ class RunOptions:
     index_dir: Path
     extra_index_dirs: tuple[Path, ...] = ()
     history_search: HistorySearch | None = None
+    policy: AccessPolicy = field(kw_only=True)
 
     @classmethod
-    def resolve(
-        cls, session, request, settings, *, history_search=None, manual_scope=None
-    ):
-        scope = (
-            manual_scope or (request and request.manual_scope) or session.manual_scope
+    def resolve(cls, session, request, settings, *, policy, sessions=None):
+        scope = manual_scope_for(
+            policy, request and request.manual_scope, session.manual_scope
+        )
+        source = (request and request.override_source) or session.default_source
+        if source:
+            require_source_access(policy, source)
+        history_search = (
+            HistorySearch(policy.user_id, sessions, policy.allowed_sources)
+            if sessions is not None and "diagnosis:read_own" in policy.capabilities
+            else None
         )
         primary, *extra = index_dirs(settings, session.user_id, scope)
         return cls(
             session.model_name or settings.llm_default_model,
-            (request and request.override_source) or session.default_source,
+            source,
             (request and request.override_window) or session_window(session),
             primary,
             tuple(extra),
             history_search,
+            policy=policy,
         )
 
 
@@ -68,6 +82,10 @@ def context_prompt(options, aliases):
         prompt += "\n会话显式默认时间窗：" + options.window.model_dump_json(
             exclude_none=True
         )
+    if "agent:diagnose" not in options.policy.capabilities:
+        prompt += "\n当前为游客只读权限，仅回答设备数据查询、统计分析和手册故障码解释。遇到深度诊断、根因归档或六章节运行报告请求时，提示联系管理员升级为工程师账号，禁止模拟正式诊断或运行报告。"
+    elif not aliases:
+        prompt += "\n尚未分配负责设备，请联系管理员。仅可解答纯手册故障码问题。"
     return prompt
 
 
@@ -108,7 +126,13 @@ class AgentFactory:
                 table_name=options.source,
                 **options.window.model_dump(exclude={"mode"}),
             )
-        aliases = device_aliases()
+        policy = options.policy
+        diagnose = "agent:diagnose" in policy.capabilities
+        aliases = {
+            key: label
+            for key, label in device_aliases().items()
+            if key in policy.allowed_sources
+        }
         agent = build_diagnosis_agent(
             ResilientModelProvider(provider, model_name=options.model_name),
             options.index_dir,
@@ -117,6 +141,9 @@ class AgentFactory:
             window=window,
             history=history,
             device_aliases=aliases,
+            allowed_sources=policy.allowed_sources,
+            allowed_skills=None if diagnose else ("telemetry-analysis",),
+            enable_diagnosis_record=diagnose,
             extra_system_prompt=context_prompt(options, aliases),
             max_run_seconds=self.settings.agent_max_run_seconds,
         )
@@ -124,7 +151,10 @@ class AgentFactory:
             agent, (options.index_dir, *options.extra_index_dirs), self.settings
         )
         configure_tool_sanitizer(agent.tools, aliases)
-        if options.history_search is not None:
+        configure_tool_guard(
+            agent.tools, policy.allowed_sources, diagnosis_record=diagnose
+        )
+        if diagnose and options.history_search is not None:
             options.history_search.register(agent.tools)
         return agent
 

@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -81,9 +81,9 @@ def _scope_event_handler(
     return events
 
 
-def load_builtin_diagnosis_skills() -> SkillRegistry:
+def load_builtin_diagnosis_skills(allowed_names: Collection[str] | None = None) -> SkillRegistry:
     skills = SkillRegistry()
-    skills.load_dir(Path(__file__).with_name("skills"))
+    skills.load_dir(Path(__file__).with_name("skills"), allowed_names=allowed_names)
     return skills
 
 
@@ -123,9 +123,12 @@ def build_diagnosis_agent(
     device_aliases: Mapping[str, str] | None = None,
     extra_system_prompt: str | None = None,
     enable_plan_tool: bool = True,
+    allowed_skills: Collection[str] | None = None,
+    enable_diagnosis_record: bool = True,
+    allowed_sources: Collection[str] | None = None,
 ) -> Agent:
     """Assemble a multi-turn G120 agent using its committed, uncompressed receipts."""
-    skills = load_builtin_diagnosis_skills()
+    skills = load_builtin_diagnosis_skills(allowed_skills)
     prompt = skills.catalog_prompt()
     prompt += "\n\n" + OUTPUT_DISCIPLINE
     if enable_plan_tool:
@@ -133,6 +136,8 @@ def build_diagnosis_agent(
     else:
         prompt += "\n本次未启用 update_plan，直接使用可用工具执行任务。"
     aliases = {**DEFAULT_DEVICE_ALIASES, **(device_aliases or {})}
+    if allowed_sources is not None:
+        aliases = {name: alias for name, alias in aliases.items() if name in allowed_sources}
     prompt += "\n内部选源映射（表名 -> 面向用户的设备显示名）：" + json.dumps(aliases, ensure_ascii=False)
     if window is not None:
         window.require_window()
@@ -158,9 +163,10 @@ def build_diagnosis_agent(
     if extra_system_prompt:
         prompt += "\n\n" + extra_system_prompt
     # The serial submit handler sees prior results even within the current tool batch.
-    register_diagnosis_record_tool(
-        registry, lambda: tool_receipts(agent.history), device_aliases=aliases
-    )
+    if enable_diagnosis_record:
+        register_diagnosis_record_tool(
+            registry, lambda: tool_receipts(agent.history), device_aliases=aliases
+        )
     agent = Agent(
         provider,
         system_prompt=prompt,

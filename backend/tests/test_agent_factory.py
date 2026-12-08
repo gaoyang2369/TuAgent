@@ -5,6 +5,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import engineer_policy
 from pydantic import ValidationError
 from tuagent.messages import AssistantMessage, UserMessage
 from tuagent.model import ModelReply
@@ -41,7 +42,7 @@ async def test_factory_injects_device_time_and_preserves_explicit_windows(
     settings = Settings(_env_file=None, llm_api_key="fixture-key", ollama_base_url="")
     factory = AgentFactory(settings)
     factory.client = object()  # No HTTP client or online model is needed in this test.
-    options = RunOptions("test", source, Window(**bounds), Path("unused-index"))
+    options = RunOptions("test", source, Window(**bounds), Path("unused-index"), policy=engineer_policy())
     history = (UserMessage("旧问题"), AssistantMessage("旧回答"))
     before = datetime.now(ZoneInfo("Asia/Shanghai"))
     agent = factory(options, history)
@@ -98,7 +99,7 @@ async def test_factory_run_timeout_is_effective(db_url, monkeypatch):
     factory = AgentFactory(settings)
     factory.client = object()
     agent = factory(
-        RunOptions("test", None, Window(mode="none"), Path("unused-index")), ()
+        RunOptions("test", None, Window(mode="none"), Path("unused-index"), policy=engineer_policy()), ()
     )
     result = await asyncio.wait_for(agent.run("超时测试"), 2)
     assert result.error_code == "run_timeout"

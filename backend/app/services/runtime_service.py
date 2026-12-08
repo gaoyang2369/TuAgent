@@ -15,19 +15,21 @@ from tuagent.messages import RunResult, UserMessage
 from tuagent.trace import TraceRecorder, compose_event_handlers
 
 from app.core.config import ModelPrice
-from app.core.errors import AppError, not_found
+from app.core.errors import AppError, not_found, unauthorized
 from app.core.logging import context
 from app.core.security import utc_now
 from app.models.tables import DiagnosisRecord, Message, RunTrace, Session, User
 from app.services import session_service
 from app.services.agent_factory import RunOptions
 from app.services.diagnosis_service import accepted_record
-from app.services.history_tool import HistorySearch
 from app.services.ownership import require_owner, user_scoped_query
 from app.services.permission_service import (
     get_access_policy,
-    manual_scope_for,
-    require_source_access,
+    record_tool_sources,
+    require_history_access,
+    require_recorded_access,
+    run_access_stamp,
+    trace_access_stamp,
 )
 from app.services.quota_service import check_admission
 from app.services.rate_limit import RateLimiterBackend
@@ -210,13 +212,14 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
         ctx = context.get()
         if ctx:
             ctx.session_id = sid
+        await db.refresh(user)
+        if not user.is_active:
+            raise unauthorized()
         policy = await get_access_policy(db, user)
-        source = (request and request.override_source) or session.default_source
-        if source:
-            require_source_access(policy, source)
-        scope = manual_scope_for(
-            policy, request and request.manual_scope, session.manual_scope
+        options = RunOptions.resolve(
+            session, request, state.settings, policy=policy, sessions=state.sessions
         )
+        await require_history_access(db, user, sid, policy)
         fingerprint = None
         if idempotency_key is not None:
             if not re.fullmatch(r"[!-~]{1,128}", idempotency_key):
@@ -246,15 +249,9 @@ async def start_run(db, user, sid, request, state, idempotency_key=None):
                     )
                 if ctx:
                     ctx.run_id = saved.run_id
+                require_recorded_access(policy, trace_access_stamp(saved), raw=True)
                 return await replay(db, user, saved, state.settings.sse_queue_maxsize)
         registry.require_idle(sid)
-        options = RunOptions.resolve(
-            session,
-            request,
-            state.settings,
-            manual_scope=scope,
-            history_search=HistorySearch(user.id, state.sessions),
-        )
         user_limit = await check_admission(db, user, state.settings, options.model_name)
         rid = str(uuid4())
         limiter: RateLimiterBackend = state.rate_limiter
@@ -308,6 +305,9 @@ async def create_run_trace(db, run, options, idempotency_key, fingerprint, regis
             started_at=now,
             model_name=options.model_name,
             status="running",
+            spans_json={
+                "access_scope": run_access_stamp(options.policy, options.source)
+            },
             idempotency_key=idempotency_key,
             request_fingerprint=fingerprint,
             heartbeat_at=now,
@@ -349,6 +349,15 @@ async def persist_progress(db, run, messages, end, turns, usage):
         messages, session.id, run.id, start + 1
     )
     db.add_all(rows)
+    if (
+        rows
+        and isinstance(saved.spans_json, dict)
+        and "access_scope" in saved.spans_json
+    ):
+        saved.spans_json = {
+            **saved.spans_json,
+            "access_scope": record_tool_sources(saved.spans_json["access_scope"], rows),
+        }
     now = utc_now()
     if rows:
         session.last_message_at = now
@@ -400,7 +409,7 @@ async def settle(run, result, trace, duration_ms, usage, sessions):
         )
         saved.status, saved.error_code = result.status, result.error_code
         saved.finished_at, saved.duration_ms = saved.heartbeat_at, duration_ms
-        saved.spans_json = trace
+        saved.spans_json = {**(saved.spans_json or {}), **trace}
         records = await db.scalars(
             run_records(run.user, run.session_id, run.id).order_by(
                 DiagnosisRecord.created_at, DiagnosisRecord.id

@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage P1** | 业务库 `0005` 迁移、统一策略中心 `permission_service` 与全量 REST/Service 鉴权收口 | `backend/alembic/versions/0005_*`、`backend/app/models/tables.py`、`schemas/users.py`、`services/permission_service.py`、`auth_service.py`、`user_service.py`、`api/v1/*` | ✅ 已验收 |
-| **Stage P2** | SDK 通用能力裁剪开关 + Web `AgentFactory` 角色裁剪 + `tool_guard` 设备参数硬拦截（防 Prompt 注入） | `src/tuagent/diagnosis/runner.py`、`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py` | ⬜ 待开始 |
+| **Stage P2** | SDK 通用能力裁剪开关 + Web `AgentFactory` 角色裁剪 + `tool_guard` 设备参数硬拦截（防 Prompt 注入） | `src/tuagent/diagnosis/runner.py`、`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py` | ✅ 已验收 |
 | **Stage P3** | 前端三角色权限适配、游客/空设备引导、管理后台设备分配 UI 与全链路 E2E 验收 | `frontend/src/api/*`、`store/auth.ts`、`components/AppLayout.tsx`、`DiagnosticSuggestions.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、`ManualsPage.tsx`、`AdminPage.tsx` | ⬜ 待开始 |
 
 ---
@@ -54,18 +54,18 @@ cd backend
 ## Stage P2：SDK 能力裁剪与 Agent 运行时防越权
 
 ### P2.1 任务拆解
-- [ ] **SDK 通用装配参数（`src/tuagent/diagnosis/runner.py`）**：
+- [x] **SDK 通用装配参数（`src/tuagent/diagnosis/runner.py`）**：
   - `build_diagnosis_agent()` 增加可选参数 `allowed_skills: Collection[str] | None = None` 与 `enable_diagnosis_record: bool = True`。
   - 当 `allowed_skills` 非空时仅注册白名单 Skill 并同步裁剪 `skills.catalog_prompt()`；当 `enable_diagnosis_record=False` 时不注册 `submit_diagnosis_record`。
   - 补充核心单测 `tests/test_agent_capability_scope.py`，确认默认调用行为 100% 不变。
-- [ ] **Web 运行时工具守卫与装配（`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py`）**：
+- [x] **Web 运行时工具守卫与装配（`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py`）**：
   - 新增 `configure_tool_guard(registry, allowed_sources)`，使用 `registry.wrap_handler(...)` 对全部遥测工具与 `submit_diagnosis_record` 执行运行时 `table_name in allowed_sources` 强校验，越权返回 `is_error=True, error_code="FORBIDDEN_DEVICE"`。
   - 更新 `HistorySearch` 支持 `allowed_sources` 过滤与越权设备拦截。
   - 更新 `RunOptions` 与 `AgentFactory`：
     - `guest`：`allowed_skills=("telemetry-analysis",)`、`enable_diagnosis_record=False`、不注册 `HistorySearch`、强制 `global` 手册索引、注入只读游客边界 Prompt。
     - `engineer`：仅注入负责设备的 `device_aliases`、启用 `tool_guard`；无负责设备时允许纯手册问答，遥测工具硬拦截。
     - `admin`：全量设备与全量工具。
-- [ ] **防 Prompt 注入越权回归测试**：
+- [x] **防 Prompt 注入越权回归测试**：
   - 在 `backend/tests/test_rbac_device_scope.py` 增加伪造模型输出越权工具调用的测试用例：
     1. `guest` 会话中工具列表不含 `submit_diagnosis_record`、`search_diagnosis_history`，调用 `load_skill("operational-report")` 或 `load_skill("fault-diagnosis")` 失败。
     2. `engineer`（仅绑定 `DEV-01`）会话中模型被诱导调用 `query_telemetry(table_name="sim_f30002_overvoltage")` 时被 `tool_guard` 直接阻断，底层遥测数据源零查询。

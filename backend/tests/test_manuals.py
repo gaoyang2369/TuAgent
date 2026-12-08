@@ -5,6 +5,7 @@ import shutil
 import threading
 from types import SimpleNamespace
 
+from conftest import engineer_policy
 from pydantic import SecretStr
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
@@ -243,7 +244,7 @@ def agent_for(app, owner, scope, history=()):
         default_end_ms=None,
         default_last_seconds=None,
     )
-    options = RunOptions.resolve(session, None, settings)
+    options = RunOptions.resolve(session, None, settings, policy=engineer_policy(owner))
     return app.state.agent_factory(options, history)
 
 

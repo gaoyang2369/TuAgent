@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.0 Stage P1 已验收。公开注册默认游客，设备分配、归档归属和手册范围已接入 REST 服务。 [阶段验收](../evidence/rbac-stage-p1-verification.md)
+> **当前阶段**：v5.0 Stage P2 已验收。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [阶段验收](../evidence/rbac-stage-p2-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -24,10 +24,12 @@
 | v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F～G 已完成 | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)、[v3.1 完整验收](../evidence/product-v3-1-refinement-verification.md) |
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 | v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已收官（Stage O 按需暂缓） | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md)、[Stage N 验收](../evidence/harness-stage-n-verification.md) |
-| v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P1 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | 待验收 |
+| v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P2 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | 待验收 |
 | v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | 📋 规划已冻结（Stage V1～V2 待实施，依赖 v5.0） | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | 待验收 |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · 权限治理 Stage P2**。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [验收记录](../evidence/rbac-stage-p2-verification.md)
 
 - **2026-12-08 · 权限治理 Stage P1**。公开注册默认游客，设备分配、归档归属和手册范围已接入 REST 服务。 [验收记录](../evidence/rbac-stage-p1-verification.md)
 

@@ -5,9 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tuagent.telemetry.contracts import TableName
 
 from app.core.errors import AppError
-from app.models.tables import User, UserDeviceAssignment
+from app.models.tables import Message, RunTrace, User, UserDeviceAssignment
 from app.schemas.users import Role
 from app.services.device_registry import DEVICES
+from app.services.ownership import user_scoped_query
 
 ALL_DEVICES = frozenset(device.table_name for device in DEVICES)
 READ = frozenset({"telemetry:read", "manual:read_global", "agent:query_stats"})
@@ -65,3 +66,77 @@ def manual_scope_for(policy, requested, default):
             raise AppError(403, "FORBIDDEN", "游客仅可读取全局手册")
         return "global"
     return requested or default
+
+
+def run_access_stamp(policy, source):
+    return {
+        "allowed": sorted(policy.allowed_sources),
+        "used": [source] if source else [],
+        "privileged": "agent:diagnose" in policy.capabilities,
+    }
+
+
+def record_tool_sources(stamp, rows):
+    used = set(stamp["used"])
+    for row in rows:
+        if (
+            row.role != "tool_result"
+            or row.is_error
+            or not isinstance(row.details_json, dict)
+        ):
+            continue
+        result = row.details_json
+        for key in ("source", "record"):
+            source = result.get(key)
+            if isinstance(source, dict) and source.get("table_name"):
+                used.add(source["table_name"])
+        if row.tool_name == "search_diagnosis_history":
+            names = {item["device_name"] for item in result.get("records", [])}
+            used.update(d.table_name for d in DEVICES if d.display_name in names)
+    return {**stamp, "used": sorted(used)}
+
+
+def trace_access_stamp(trace):
+    return (
+        trace.spans_json.get("access_scope")
+        if isinstance(trace.spans_json, dict)
+        else None
+    )
+
+
+def require_recorded_access(policy, stamp, *, raw=False):
+    # Legacy runs predate device isolation and could read every device and private manuals.
+    if stamp is None or stamp["privileged"]:
+        require_capability(policy, "agent:diagnose")
+    sources = ALL_DEVICES if stamp is None else stamp["allowed" if raw else "used"]
+    for source in sources:
+        require_source_access(policy, source)
+
+
+async def require_history_access(db, user, sid, policy):
+    if (
+        policy.allowed_sources == ALL_DEVICES
+        and "agent:diagnose" in policy.capabilities
+    ):
+        return
+    # A model turn and its answer can draw on every preceding turn. Check all
+    # retained runs, including those that selected devices only through tools.
+    runs = (
+        user_scoped_query(Message, user)
+        .where(Message.session_id == sid)
+        .with_only_columns(Message.run_id)
+        .distinct()
+    )
+    query = user_scoped_query(RunTrace, user).where(
+        RunTrace.session_id == sid, RunTrace.run_id.in_(runs)
+    )
+    stamps = await db.scalars(
+        query.with_only_columns(RunTrace.spans_json["access_scope"])
+    )
+    for stamp in stamps:
+        require_recorded_access(policy, stamp)
+    legacy = await db.scalar(
+        runs.where(Message.run_id.is_(None)).with_only_columns(Message.id).limit(1)
+    )
+    if legacy is not None:
+        require_recorded_access(policy, None)

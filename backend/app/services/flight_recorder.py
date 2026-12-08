@@ -14,6 +14,11 @@ from tuagent.redaction import redact_value
 from app.core.errors import not_found
 from app.models.tables import RunTrace
 from app.services.ownership import require_owner
+from app.services.permission_service import (
+    get_access_policy,
+    require_recorded_access,
+    trace_access_stamp,
+)
 
 
 def _uuid(value):
@@ -121,5 +126,7 @@ class FlightRecorder:
                 raise not_found()
         else:
             trace = await require_owner(db, RunTrace, rid, user)
+            policy = await get_access_policy(db, user)
+            require_recorded_access(policy, trace_access_stamp(trace), raw=True)
         turns = await asyncio.to_thread(self._read, trace.user_id, trace.run_id)
         return {"run_id": trace.run_id, "turns": turns}

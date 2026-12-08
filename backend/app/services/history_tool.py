@@ -13,6 +13,7 @@ from tuagent.tools import ToolContext, ToolOutput, ToolRegistry
 
 from app.models.tables import DiagnosisRecord
 from app.services.device_registry import device_aliases
+from app.services.tool_guard import forbidden_device
 
 NOTICE = "仅作历史参考，当前结论须以本次遥测取证为准"
 
@@ -28,6 +29,7 @@ class HistoryArgs(BaseModel):
 class HistorySearch:
     user_id: str
     sessions: async_sessionmaker[AsyncSession]
+    allowed_sources: frozenset[TableName]
 
     def register(self, registry: ToolRegistry) -> None:
         registry.register(
@@ -40,6 +42,8 @@ class HistorySearch:
 
     async def search(self, args: HistoryArgs, context: ToolContext) -> ToolOutput:
         # accepted_record is the archive writer, including for pre-checkpoint rows.
+        if args.table_name is not None and args.table_name not in self.allowed_sources:
+            return forbidden_device(self.allowed_sources)
         record = DiagnosisRecord
         query = select(
             record.id,
@@ -49,7 +53,9 @@ class HistorySearch:
             record.subject_type,
             record.summary,
             record.requested_range_beijing,
-        ).where(record.user_id == self.user_id)
+        ).where(
+            record.user_id == self.user_id, record.table_name.in_(self.allowed_sources)
+        )
         if args.table_name is not None:
             query = query.where(record.table_name == args.table_name)
         if args.primary_code is not None:

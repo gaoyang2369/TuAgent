@@ -9,6 +9,11 @@ from alembic.config import Config
 from alembic import command
 from app.core.config import BACKEND_DIR, Settings
 from app.main import create_app
+from app.services.permission_service import ALL_DEVICES, CAPABILITIES, AccessPolicy
+
+
+def engineer_policy(uid="fixture"):
+    return AccessPolicy(uid, "engineer", ALL_DEVICES, CAPABILITIES["engineer"])
 
 
 @pytest.fixture

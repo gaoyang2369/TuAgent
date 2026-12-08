@@ -18,6 +18,7 @@ class ToolOutput:
     content: str
     details: Any = None
     is_error: bool = False
+    error_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

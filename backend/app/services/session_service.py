@@ -14,6 +14,7 @@ from app.services.ownership import require_owner, user_scoped_query
 from app.services.permission_service import (
     get_access_policy,
     manual_scope_for,
+    require_history_access,
     require_source_access,
 )
 
@@ -109,6 +110,7 @@ def tuagent_messages_to_db(messages, sid, run_id, first_seq):
 async def detail(db, user, sid):
     session = await active_session(db, user, sid)
     policy = await get_access_policy(db, user)
+    await require_history_access(db, user, sid, policy)
     if session.default_source:
         require_source_access(policy, session.default_source)
     records = (

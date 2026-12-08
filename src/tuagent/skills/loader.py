@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from textwrap import dedent
@@ -97,14 +98,15 @@ class SkillRegistry:
             raise SkillLoadError(f"Duplicate skill name {skill.meta.name!r}")
         self._skills[skill.meta.name] = skill
 
-    def load_dir(self, root: Path) -> None:
+    def load_dir(self, root: Path, *, allowed_names: Collection[str] | None = None) -> None:
         """Add all immediate child skills together, in directory-name order."""
         if not root.is_dir():
             raise SkillLoadError(f"{root}: expected a skill directory")
         staged = SkillRegistry()
         staged._skills.update(self._skills)
         for path in sorted(root.glob("*/SKILL.md"), key=lambda path: path.parent.name):
-            staged.register(load_skill(path))
+            if allowed_names is None or path.parent.name in allowed_names:
+                staged.register(load_skill(path))
         self._skills = staged._skills
 
     def list(self) -> tuple[SkillMeta, ...]:
