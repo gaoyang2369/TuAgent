@@ -17,7 +17,7 @@
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/users.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage N** | **P1（运维）** | `X-Request-Id`/W3C `traceparent` 结构化日志、TTFT 埋点、Opt-in Flight Recorder 脱敏回放、Prometheus `/metrics` 与告警规则 | `src/tuagent/trace.py`、`loop.py`、`backend/app/core/logging.py`、`services/metrics.py`、`flight_recorder.py`、`api/v1/metrics.py`、`deploy/alerts.yml` | 第 3 批交付 | ✅ 已验收 |
-| **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0005_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⬜ 待开始 |
+| **Stage O** | **P2（扩容/验收）** | 多 Worker 扩展协议（`SessionLockBackend` + MySQL `SKIP LOCKED` 建库队列 + 可选 Redis 适配）、Prompt/模型配置级灰度、压测与灾备演练脚本 | `backend/alembic/versions/0005_*`、`backend/app/services/coordination.py`、`canary.py`、`manual_jobs.py`、`deploy/load_test.py`、`deploy/backup_restore.ps1` | 第 3 批交付（按需） | ⏸️ 按需暂缓（v4.0 以 Stage J～N 收官） |
 
 > **收敛建议**：如果时间和精力有限，优先完成 **Stage J + Stage K + Stage L + Stage M**（P0 + 核心 P1），即可覆盖评估闭环、崩溃自愈、幂等、长会话 Token 控制与费用限流 80%+ 的工程价值；Stage N 与 Stage O 按上线与面试展示需求顺序推进。
 
