@@ -6,6 +6,55 @@
 
 后端必须保持 **一个容器副本、一个 ASGI worker**。活跃运行注册表、会话锁、手册任务和索引写锁均为进程内状态，不能通过增加 worker/replica 实现横向扩容。迁移也只由这个实例执行。
 
+## 从 Windows 迁到已有业务 MySQL 的 Linux 主机
+
+如果 Windows 后端一直连接目标 Linux 上的业务库，切换时继续使用同一个库，现有账号及历史数据随即生效。下列步骤适用于私下传输的一体迁移包，包内 `TuAgent-migration/TuAgent/` 为项目，`TuAgent-migration/volume.tar` 保存卷根目录下的 `manuals/`、`baseline/` 和 `voice_models/`。普通 `git archive` 只包含受版本管理的源码。
+
+1. 通过 SSH 上传迁移包，在服务器首次部署到新的空目录。保留系统已有的 Docker Engine 和 Compose 插件。
+
+   ```bash
+   umask 077
+   mkdir ~/tuagent-cutover && tar -xzf ~/TuAgent-linux-migration.tar.gz -C ~/tuagent-cutover
+   cd ~/tuagent-cutover/TuAgent-migration/TuAgent
+   chmod 600 .env.docker
+   nano .env.docker
+   ```
+
+2. 迁移包内的 `.env.docker` 已选用外部 MySQL、容器内语音模型路径和 CPU 语音镜像。填写原业务库的 `APP_DATABASE_URL`、`JWT_SECRET_KEY`、`LLM_*`、`TELEMETRY_MYSQL_*` 以及浏览器实际使用的 `PUBLIC_API_BASE_URL`。需要沿用配额计价、向量服务等自定义设置时也将对应值转入此文件。`COMPOSE_PROFILES` 保持为空。应用业务库和只读遥测库各用自己的连接，宿主机用 `host.docker.internal` 或可达的内网地址。原业务库 URL 中已有的百分号编码可原样保留，含字面 `$` 的私有值用单引号包住。
+
+3. 在项目目录同一个 Bash 会话检查服务列表（应只有 `frontend` 和 `backend`）、构建镜像并读取原业务库的迁移版本。后端正式启动时才执行升级。
+
+   ```bash
+   dc() { docker compose --env-file .env.docker "$@"; }
+   dc config --quiet && dc config --services
+   dc build
+   dc run --rm --no-deps --entrypoint alembic backend current
+   ```
+
+4. 恢复文件到首次部署的空存储卷。这条命令以应用的 UID 10001 解包，保留手册的用户目录，并在目标卷已有文件时停止以避免覆盖。包在 Windows 上生成后如有上传、删除或重建手册，切换前须同步最新文件。
+
+   ```bash
+   dc run --rm --no-deps -T --entrypoint sh backend -ec '
+     cd /app/storage
+     test -z "$(find . -mindepth 1 -maxdepth 1 -print -quit)" || { echo "存储卷已有数据，请先核对" >&2; exit 1; }
+     tar --no-same-owner -xf -
+     test -s baseline/index/manuals.sqlite3
+     test -s voice_models/kws/keywords.txt
+     test -s voice_models/sense-voice/model.int8.onnx
+   ' < ../volume.tar
+   ```
+
+5. 确认业务库有可恢复的备份，在 Windows 停止原后端，随后在 Linux 执行：
+
+   ```bash
+   dc up -d --wait
+   dc ps
+   curl -fsS http://127.0.0.1:8080/api/v1/health
+   dc exec backend alembic current
+   ```
+
+   使用原管理员登录 `/admin`。用原手册所属账号打开旧 PDF，在工作台测试唤醒和转写。远程麦克风使用 HTTPS，也可以从 Windows 运行 `ssh -L 18080:127.0.0.1:8080 user@server` 后访问 `http://localhost:18080`。若启动失败，在同一会话运行 `dc logs --tail=100 backend`。
+
 ## Linux 首次部署（Docker Compose + 本地语音）
 
 以下步骤使用 Linux 上的 Docker Engine、Compose 插件和 Bash，默认新建业务 MySQL，使用 CPU 运行唤醒词和语音转写。
