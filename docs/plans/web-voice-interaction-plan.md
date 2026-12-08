@@ -16,6 +16,13 @@
 | **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ✅ 已验收 |
 | **Stage V2.1** | 实机联调修复：上游错误日志与精准中文诊断提示、真实采样率 16kHz 重采样、`manual`/`vad` 静音策略与按住说话竞态修复、唤醒词近音容错及可选本地 `sherpa-onnx` ASR 提供方 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`frontend/src/lib/voice/recorder.ts`、`wakeWord.ts`、`assistant.ts`、`components/VoiceControl.tsx`、对应单测与文档 | ✅ 已验收 |
 | **Stage V3（v5.2）** | 实时流式关键词唤醒（WebSocket KWS）、本地离线极速转写与连接池优化、待命静音防误报、类“小爱同学”全屏边缘流动光效 + 柔光玻璃悬浮岛 + 动态呼吸光球 | `backend/app/services/local_sherpa_kws.py`、`local_sherpa_asr.py`、`voice_service.py`、`api/v1/voice.py`、`scripts/setup_local_voice.py`、`deploy/nginx.conf`、`frontend/vite.config.ts`、`frontend/src/lib/voice/*`、`components/VoiceOverlay.tsx`、`VoiceControl.tsx`、`voice-overlay.css`、单测与 E2E | ✅ V3.1、V3.2 已验收 |
+| **v5.2.1** | 单入口语音待命、纯输入四态与服务端 TTS 开关 | 工作台、监控页、语音状态机、配置契约 | 已验收，见下方验收记录 |
+
+### v5.2.1 单入口语音输入
+
+- [x] 两页共用待命开关和 Alt+V，浮岛仅服务于收音和识别；提交与 SSE 生命周期解耦。
+- [x] WS 直连、唤醒词残留剥离、空后缀继续收音；保留 server_asr 下的 WASM 兼容路径和断线降级。
+- [x] 移除 Web 端语音合成与自动追问，保留双音提示和默认关闭的后端 TTS 扩展。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)
 
 > **未来可选扩展（Stage V4，按需单开）**：`companion/` Windows 本地常驻唤醒伴侣（系统托盘离线监听唤醒词 + `127.0.0.1` 通知已开页面或自动拉起浏览器）。当前 v5.2 聚焦 Web 内嵌极致体验，暂不实施桌面伴侣。
 

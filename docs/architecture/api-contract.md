@@ -328,16 +328,16 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 
 `GET /users/me` 返回能力列表 `permissions`、当前可访问设备 `allowed_sources`，以及工程师的 `assigned_devices`。管理列表包含各用户保留的设备分配。游客可查询全设备遥测和全局手册，工程师只可查询负责设备。诊断归档同时校验本人归属与设备范围。所有管理员自降级及自停用请求返回 403。完整权限矩阵、会话与手册规则见[设备隔离规范](rbac-device-scope-spec.md)。
 
-## Web 语音（v5.1）
+## Web 语音（v5.2.1）
 
-三条路由共用按登录用户计数的独立 60 秒窗口。超限返回 `429 RATE_LIMITED` 和 `Retry-After` 秒数。诊断仍由会话 runs 接口处理。
+配置、ASR 与 TTS 共用按登录用户计数的独立 60 秒窗口。超限返回 `429 RATE_LIMITED` 和 `Retry-After` 秒数。唤醒票据单独限流。诊断仍由会话 runs 接口处理。
 
 | 路径 | 输入及结果 |
 |---|---|
-| GET `/api/v1/voice/config` | 返回 `enabled`、`asr_available`、`asr_provider`（`local_sherpa`/`openai`）、`kws_mode`（`server_ws`/`server_asr`）、`tts_mode`（`server`/`browser`）、`wake_words`、`max_audio_bytes`。 |
+| GET `/api/v1/voice/config` | 返回 `enabled`、`asr_available`、`asr_provider`（`local_sherpa`/`openai`）、`kws_mode`（`server_ws`/`server_asr`）、`tts_mode`（`disabled` 默认，启用服务端合成时为 `server`）、`wake_words`、`max_audio_bytes`。 |
 | POST `/api/v1/voice/wake/ticket` | 鉴权用户换取 30 秒一次性 WebSocket 唤醒票据，返回 `ticket`、`expires_in`、`sample_rate`（16000）、`channels`（1）、`encoding`（`pcm_s16le`）；未启用后端流式 KWS 时返回 503 `VOICE_KWS_UNAVAILABLE`。 |
 | WS `/api/v1/voice/wake/ws?ticket=...` | 消费一次性票据建立实时唤醒流（每用户最多 1 条活跃连接）。客户端发送 16kHz Int16 PCM 二进制帧及 `{"type":"reset"|"ping"}` 文本帧；服务端推送 `ready`、`wake`（含 `keyword`）、`pong`、`error`。票据无效关闭码 `4401`，重复连接顶替旧连接关闭码 `4409`。 |
 | POST `/api/v1/voice/asr` | multipart 字段 audio，支持 audio/wav、webm、ogg、mpeg。返回 text、raw_text 和识别耗时 duration_ms。空音频、格式或大小不符返回 400。 |
-| POST `/api/v1/voice/tts` | JSON 字段 text、可选 sanitize（默认 true）。净化后校验字符上限，成功返回 audio/mpeg 流。 |
+| POST `/api/v1/voice/tts` | 后端可选扩展。语音总开关、`VOICE_TTS_ENABLED`（默认 false）或凭据未就绪时返回 503 `VOICE_TTS_UNAVAILABLE`。JSON 字段 text、可选 sanitize（默认 true）。净化后校验字符上限，成功返回 audio/mpeg 流。 |
 
 云 ASR/TTS 认证失败返回 502 `VOICE_{ASR|TTS}_AUTH_FAILED`，余额或额度不足返回 502 `VOICE_{ASR|TTS}_QUOTA_EXHAUSTED`，上游限流返回 429 `RATE_LIMITED` 和 `Retry-After`，网络故障或超时返回 504 `VOICE_{ASR|TTS}_TIMEOUT`，其他上游错误返回 502 `VOICE_{ASR|TTS}_FAILED`。关闭服务、缺少凭据或本地识别器不可用时返回 503 `VOICE_ASR_UNAVAILABLE` / `VOICE_TTS_UNAVAILABLE`。本地 ASR 只接受 16 kHz 单声道 16 位 PCM WAV，格式不符返回 400。语音配置及密钥覆盖顺序见 [语音技术规范](web-voice-interaction-spec.md)。

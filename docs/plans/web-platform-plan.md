@@ -172,3 +172,5 @@
 - [x] Stage V3.1。实时唤醒 WS、一次性票据与本地 CPU 模型部署。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)
 
 - [x] Stage V3.2。三级唤醒、实时 PCM 采集及全屏语音反馈。[浏览器验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32)
+
+- [x] v5.2.1。单入口语音待命、四态输入与默认关闭的后端合成扩展。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)

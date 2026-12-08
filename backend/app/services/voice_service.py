@@ -231,6 +231,14 @@ class VoiceService:
             await self.asr.aclose()
         await self.tts.aclose()
 
+    @property
+    def tts_available(self):
+        return (
+            self.settings.voice_enabled
+            and self.settings.voice_tts_enabled
+            and self.tts.available
+        )
+
     def config(self):
         enabled = self.settings.voice_enabled
         return {
@@ -238,7 +246,7 @@ class VoiceService:
             "asr_provider": self.settings.voice_asr_provider,
             "kws_mode": "server_ws" if enabled and self.kws.available else "server_asr",
             "asr_available": enabled and self.asr.available,
-            "tts_mode": "server" if enabled and self.tts.key else "browser",
+            "tts_mode": "server" if self.tts_available else "disabled",
             "wake_words": ["你好小图", "小图小图"],
             "max_audio_bytes": self.settings.voice_asr_max_bytes,
         }
@@ -255,7 +263,7 @@ class VoiceService:
         }
 
     async def speak(self, text, sanitize):
-        if not self.settings.voice_enabled or not self.tts.key:
+        if not self.tts_available:
             raise AppError(503, "VOICE_TTS_UNAVAILABLE", "服务端播报未启用")
         spoken = sanitize_for_speech(text) if sanitize else text.strip()
         if not spoken or len(spoken) > self.settings.voice_tts_max_chars:

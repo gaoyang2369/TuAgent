@@ -2,7 +2,6 @@
 interface VoiceDraft {
   text: string;
   source: string;
-  standby: boolean;
   userId: string;
 }
 let pending: (VoiceDraft & { nonce: string }) | undefined;

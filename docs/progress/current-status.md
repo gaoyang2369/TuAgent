@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：**v5.2（Stage V3）实时流式唤醒、本地极速转写与类小爱全屏唤醒感知已验收**（见 [ADR-014](../product/product-decisions.md#adr-014v52-实时流式关键词唤醒websocket-kws本地极速转写与类小爱全屏边缘唤醒感知)、[语音技术规范第 8 节](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3) 与 [Stage V3 实施计划](../plans/web-voice-interaction-plan.md#stage-v3v52-实时流式唤醒本地极速转写与类小爱全屏唤醒感知)）。v5.1.1 Stage V2.1 及浏览器语音反馈修复已验收。[阶段验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
+> **当前阶段**：**v5.2.1 单入口语音输入**。在 v5.2 实时唤醒基线上收敛为四态：待命开关或 Alt+V 开始输入，提交后立即回到待命。服务端合成默认关闭。[现行规范](../architecture/web-voice-interaction-spec.md) · [本轮验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -27,8 +27,11 @@
 | v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P3 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | [分阶段验收](../evidence/v5.0-rbac/rbac-device-scope-verification.md) |
 | v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | ✅ Stage V1、V2 与 V2.1 已验收 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md) |
 | v5.2 实时唤醒与光效 | 后端 WebSocket 流式 KWS（3.3M）、本地 SenseVoice INT8 极速转写、待命防误报与类小爱全屏边缘光效 | ✅ V3.1、V3.2 已验收 | [ADR-014](../product/product-decisions.md)、[语音规范第 8 节](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3)、[Stage V3 计划](../plans/web-voice-interaction-plan.md#stage-v3v52-实时流式唤醒本地极速转写与类小爱全屏唤醒感知) | [实时唤醒验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32) |
+| v5.2.1 单入口语音输入 | 唤醒前缀剥离、待命直连、文本答复 | 已验收 | [ADR-014 修订](../product/product-decisions.md) | [验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.2.1**。监控页与工作台共用待命开关和 Alt+V。识别完成即恢复待命，分析期间按原有会话方式显示回答。真实 Chromium 通过 Vite 代理连接本地 KWS/SenseVoice，连续唤醒指令提交为「查询设备电压。」。核心 186、后端 172、Vitest 260、Chromium 39 项通过。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入)
 
 - **2026-12-08 · v5.2 实时唤醒**。按 V3.1 → V3.2 完成短效票据、流式 KWS、SenseVoice 预热、浏览器断线降级与工作台/监控页全屏反馈。真实 Chromium 经 Vite 代理、本地 KWS 及 SenseVoice，将合成语音「查询设备电压」转写并提交到工作台。核心 186、后端 168、Vitest 261、Chromium 39 项通过。现场麦克风的误唤醒率与响应延迟仍待采样。[验收记录与启用方法](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32)
 

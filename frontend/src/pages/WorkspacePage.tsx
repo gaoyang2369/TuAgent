@@ -330,14 +330,13 @@ function ActiveConversation({
     return () => window.removeEventListener("beforeunload", warn);
   }, [running]);
   const creating = useRef(false);
-  const voice = useVoiceAssistant({
-    question: (text, _standby, source) => { setPrompt(text); return executeRun(text, source); },
-    interrupt: () => {
-      if (!activeControl.current || !controller.current) return false;
-      activeControl.current.cancel();
-      return true;
-    },
-  });
+  const voiceInputVersion = useRef(0);
+  function submitVoice(text: string, source?: string) {
+    voiceInputVersion.current++;
+    setPrompt(text);
+    void run(text, source);
+  }
+  const voice = useVoiceAssistant({ question: submitVoice });
   const voiceNonce = location.state?.voiceHandoff;
   useEffect(() => {
     if (!voiceNonce) return;
@@ -345,17 +344,13 @@ function ActiveConversation({
       const draft = takeVoiceDraft(voiceNonce, user?.id);
       if (!draft || !user?.allowed_sources?.includes(draft.source)) return;
       setSession((value) => ({ ...value, default_source: draft.source }));
-      setPrompt(draft.text);
-      void voice.assistant.open(draft.standby, draft);
+      voice.assistant.resumeHandoff(draft.text, draft.source);
     }, 0);
     return () => clearTimeout(timer);
   }, [voiceNonce, user, voice.assistant]);
-  function run(text: string | null) {
-    if (!controller.current && !creating.current && !action.busy)
-      return voice.assistant.run(() => executeRun(text));
-  }
-  async function executeRun(text: string | null, source = session.default_source) {
+  async function run(text: string | null, source = session.default_source) {
     if (controller.current || creating.current || action.busy) return;
+    const submittedVersion = voiceInputVersion.current;
     let sessionId = session.id;
     if (!sessionId) {
       if (!text) return;
@@ -398,7 +393,6 @@ function ActiveConversation({
     setActiveRun(undefined);
     let ended = false;
     let completedRun: string | undefined;
-    let answer = "";
     try {
       await streamRun(
         sessionId,
@@ -422,7 +416,6 @@ function ActiveConversation({
             }
             case "text_delta": {
               const d = event.data;
-              answer += d.delta;
               setTurns((t) => ({
                 ...t,
                 [d.turn]: (t[d.turn] || "") + d.delta,
@@ -430,7 +423,6 @@ function ActiveConversation({
               break;
             }
             case "assistant_tool_calls": {
-              answer = "";
               const d = event.data;
               setToolTurns((value) => [...new Set([...value, d.turn])]);
               autoOpen();
@@ -497,23 +489,19 @@ function ActiveConversation({
       if (abort.signal.aborted) throw new DOMException("Aborted", "AbortError");
       if (!ended)
         throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
-      if (text !== null) setPrompt("");
+      // A new spoken draft can arrive while this run is still streaming.
+      if (text !== null && submittedVersion === voiceInputVersion.current) setPrompt("");
       const updated = await sessionsApi.get(sessionId, abort.signal);
       if (mounted.current) {
         setSession(updated);
         setLivePrompt("");
         setLive(false);
         onChanged();
-        if (completedRun) {
-          const final = conversationView(updated.messages).messages.find((entry) => entry.processId === completedRun);
-          return displayDeviceText(visibleAnswer(final?.message.content || answer, true), sources);
-        }
       }
     } catch (e) {
       if (mounted.current) {
         setRunError(abort.signal.aborted ? new Error("已停止生成。请刷新会话结算状态后继续分析。") : e);
         if (!completedRun || abort.signal.aborted) setRunStatus("interrupted");
-        else return displayDeviceText(answer, sources);
       }
     } finally {
       // EOF does not authorize cancelling a server run that may still be settling.

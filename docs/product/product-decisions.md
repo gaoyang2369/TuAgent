@@ -169,3 +169,10 @@
      - 待命态零视觉打扰；唤醒进入 `LISTENING` 瞬间触发全屏四边流动冷色极光渐变光带（`fixed inset-0 pointer-events-none`）、底部柔光毛玻璃悬浮岛与随麦克风音量实时跳动的动态呼吸光球，并按 `聆听 / 识别与分析 / 播报 / 8 秒追问` 切换光色与律动频率，严格遵守 `prefers-reduced-motion`、不拦截页面操作、在 1280px/390px 零横向溢出。
 - **架构红线复核**：`src/tuagent/` 核心 SDK 与只读 `dcma` 零改动；无业务库表结构变更；音频流仅在内存中实时流转不落盘；`frontend/vite.config.ts` 与 `deploy/nginx.conf` 同步补齐 WebSocket Upgrade 代理支持。
 - **详细规范与实施计划**：见 [web-voice-interaction-spec.md](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3) 与 [web-voice-interaction-plan.md](../plans/web-voice-interaction-plan.md#stage-v3v52-实时流式唤醒本地极速转写与类小爱全屏唤醒感知)。
+
+
+### ADR-014 修订 · v5.2.1 单入口语音输入（2026-12-08）
+
+工作台与监控页通过「语音待命」开关接收指令。Alt+V 可从关闭或待命直接开始收音，再按一次提交。回答沿既有会话流显示为文本、表格和图表；语音输入提交后立即恢复待命。唤醒双音是 Web 端唯一声音反馈。
+
+配置指明 `server_ws` 时直接连接后端 KWS。`server_asr` 配置保留浏览器本地 WASM 检测。收音端剥离句首残留的唤醒词，仅听到唤醒词时继续等待指令。后端语音合成作为显式启用的扩展保留，`VOICE_TTS_ENABLED` 默认关闭。[现行交互规范](../architecture/web-voice-interaction-spec.md)

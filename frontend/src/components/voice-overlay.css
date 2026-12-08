@@ -8,11 +8,11 @@
   overflow: hidden;
   pointer-events: none;
 }
-.voice-overlay:is([data-state="RECOGNIZING"], [data-state="RECOGNIZING_STOP"], [data-state="THINKING"]) {
+.voice-overlay { transition: opacity 120ms ease-out, display 120ms allow-discrete; }
+.voice-overlay[hidden] { display: none; opacity: 0; }
+.voice-overlay[data-state="RECOGNIZING"] {
   --edge-a: #4c8dff; --edge-b: #8a64db; --tempo: 3s;
 }
-.voice-overlay[data-state="SPEAKING"] { --edge-a: #22bf99; --edge-b: #49b5ee; --tempo: 3.6s; }
-.voice-overlay[data-state="FOLLOW_UP"] { --edge-a: #8accc5; --edge-b: #8dbbd7; --tempo: 5s; }
 .voice-edges, .voice-pulse { position: absolute; inset: 0; }
 .voice-edges {
   background: linear-gradient(110deg, var(--edge-a), var(--edge-b), var(--edge-a));
@@ -70,7 +70,7 @@
 .voice-overlay[data-awaiting-speech="true"] { animation: voice-idle-fade 8s linear both; }
 @keyframes voice-idle-fade { 0%, 96% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .voice-overlay[data-awaiting-speech="true"], .voice-overlay *, .voice-overlay *::before { animation: none; transition: none; }
+  .voice-overlay, .voice-overlay[data-awaiting-speech="true"], .voice-overlay *, .voice-overlay *::before { animation: none; transition: none; }
   .voice-orb { transform: none; box-shadow: none; }
   .voice-wave i { height: calc(5px + var(--bar) * 13px); }
   .voice-edges { opacity: .75; }

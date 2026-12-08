@@ -1,11 +1,11 @@
-import { api, json, request } from "./client";
+import { api } from "./client";
 
 export interface VoiceConfig {
   enabled: boolean;
   asr_available: boolean;
   kws_mode?: "server_ws" | "server_asr";
   asr_provider?: "local_sherpa" | "openai";
-  tts_mode: "server" | "browser";
+  tts_mode: "server" | "disabled" | "browser";
   wake_words: string[];
   max_audio_bytes: number;
 }
@@ -17,8 +17,5 @@ export const voiceApi = {
     const form = new FormData();
     form.append("audio", audio, "voice.wav");
     return api<{ text: string }>("/voice/asr", { method: "POST", body: form, signal });
-  },
-  speech(text: string, signal: AbortSignal) {
-    return request("/voice/tts", { ...json("POST", { text }), signal });
   },
 };

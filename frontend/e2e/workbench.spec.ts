@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mockVoice } from "./voiceFixture";
+import { mockVoice, playTestUtterance } from "./voiceFixture";
 import { accessFor, diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
@@ -1358,44 +1358,53 @@ test("v5.0 unassigned engineer can ask manual questions without device reads", a
 });
 
 for (const width of [1280, 390]) {
-  test(`V2 voice hold to talk, final answer and stop playback at ${width}px`, async ({ page }) => {
+  test(`v5.2.1 single standby switch and Alt+V return to standby during the run at ${width}px`, async ({ page }) => {
     const audit = await fixtures(page);
     const uploads = await mockVoice(page, "查询 F30002");
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/sessions/*/runs", async route => { await gate; await route.fallback(); });
     await page.setViewportSize({ width, height: 840 });
-    await page.goto("/workspace");
-    await page.getByRole("button", { name: "语音待命" }).click();
+    await page.goto("/workspace?session=session-1");
+    const toggle = page.getByRole("button", { name: "语音待命" });
+    await expect(page.locator(".voice-control button")).toHaveCount(1);
+    await page.keyboard.press("Alt+v");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: "语音助手" })).toBeVisible();
+    await Promise.all([playTestUtterance(page), expect(page.getByRole("meter")).not.toHaveAttribute("value", "0")]);
+    const posted = page.waitForRequest(req => req.url().endsWith("/runs"));
+    await page.keyboard.press("Alt+v");
+    expect((await posted).postDataJSON()).toEqual({ prompt: "查询 F30002" });
     await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
-    const record = page.getByRole("button", { name: "按住说话" });
-    await record.scrollIntoViewIfNeeded();
-    const box = (await record.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
-    await expect(page.getByText("聆听中", { exact: true })).toBeVisible();
-    await page.waitForTimeout(400); // Exercise a held pointer, above the 300 ms click threshold.
-    await page.mouse.up();
-    const stop = page.getByRole("button", { name: "停止播报" });
-    await expect(stop).toBeVisible();
-    expect(uploads()).toBe(1);
-    expect(audit.requests.filter((c) => c.path.endsWith("/runs"))).toHaveLength(1);
-    await expect(page.locator("body")).toHaveAttribute("data-spoken", "流式诊断已完成，母线电压需现场复核。");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/web-voice-${width}.png` });
-    await stop.click();
-    await expect(page.getByText("可继续追问")).toBeVisible();
-    await page.getByRole("button", { name: "语音待命" }).click();
+    await expect(page.locator(".voice-overlay")).toBeHidden();
+    await expect(page.getByRole("button", { name: "停止生成" })).toBeVisible();
+    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/v521-standby-${width}.png` });
+    // The conversation still owns the in-flight run; newer voice input remains editable on settlement.
+    await page.keyboard.press("Alt+v");
+    await Promise.all([playTestUtterance(page), expect(page.getByRole("meter")).not.toHaveAttribute("value", "0")]);
+    await page.keyboard.press("Alt+v");
+    await expect.poll(uploads).toBe(2);
+    await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+    release();
+    await expect(page.getByRole("button", { name: "停止生成" })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "诊断问题" })).toHaveValue("查询 F30002");
+    expect(audit.requests.filter(req => req.path.endsWith("/runs"))).toHaveLength(1);
+    await page.keyboard.press("Alt+v");
+    await page.getByRole("button", { name: "取消语音输入" }).click();
+    await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+    await toggle.click();
     await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tracks")));
     await expect(page.locator("body")).toHaveAttribute("data-live-tracks", "0");
     expect(audit.errors).toEqual([]);
   });
 }
 
-test("V2 guest hears the completed permission reply through server MP3 after local wake", async ({ page }) => {
+test("guest submits a locally detected wake phrase without invoking either TTS provider", async ({ page }) => {
   const audit = await fixtures(page, false, { ...session, messages: [] }, "guest");
   const uploads = await mockVoice(page, "你好小图，生成运行报告");
   const reply = "当前游客账号可查询设备统计，请联系管理员开通运行报告权限。";
   await page.route("**/api/v1/voice/config", (route) => route.fulfill({ json: {
-    enabled: true, asr_available: true, tts_mode: "server", max_audio_bytes: 1048576, wake_words: ["你好小图"],
+    enabled: true, asr_available: true, kws_mode: "server_asr", tts_mode: "server", max_audio_bytes: 1048576, wake_words: ["你好小图"],
   } }));
   // Exercise the production Worker protocol with a deterministic Sherpa API double.
   await page.context().route("**/voice/kws/keywords.txt", (r) => r.fulfill({ body: "n ǐ h ǎo x iǎo t ú @你好小图" }));
@@ -1409,48 +1418,37 @@ test("V2 guest hears the completed permission reply through server MP3 after loc
       ["run_end", { status: "completed", can_continue: false }],
     ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify({ run_id: "guest-voice", ...data as object })}\n\n`).join("") });
   });
-  // MPEG-1 Layer III, 128 kbps, 44.1 kHz, zeroed (silent) audio frames.
-  const frame = Buffer.alloc(417);
-  frame.set([0xff, 0xfb, 0x90, 0]);
   let syntheses = 0;
-  await page.route("**/api/v1/voice/tts", (r) => {
-    expect(r.request().postDataJSON().text).toBe(reply); syntheses++;
-    return r.fulfill({ contentType: "audio/mpeg", body: Buffer.concat(Array(36).fill(frame)) });
-  });
+  page.on("request", req => { if (req.url().endsWith("/voice/tts")) syntheses++; });
+  const run = page.waitForResponse(resp => resp.url().endsWith("/runs"));
   await page.goto("/workspace?session=session-1");
   await page.getByRole("button", { name: "语音待命" }).click();
   await expect(page.getByText("待命中 · 本地唤醒")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
-  await expect(page.getByText("可继续追问")).toBeVisible();
-  expect(uploads()).toBe(1); expect(syntheses).toBe(1);
+  await run;
+  await expect(page.getByRole("button", { name: "停止生成" })).toHaveCount(0);
+  await expect(page.getByText("待命中 · 本地唤醒")).toBeVisible();
+  expect(uploads()).toBe(1); expect(syntheses).toBe(0);
   expect(await page.locator("body").getAttribute("data-spoken")).toBeNull();
   expect(audit.errors).toEqual([]);
 });
 
-test("V2.1 first hold released during setup keeps manual recording ready", async ({ page }) => {
+test("Alt+V opens once while configuration is pending and the switch cancels startup", async ({ page }) => {
   await fixtures(page);
   const uploads = await mockVoice(page, "查询 F30002");
   let allowConfig!: () => void;
   const pending = new Promise<void>((resolve) => { allowConfig = resolve; });
-  await page.route("**/api/v1/voice/config", async (route) => {
-    await pending;
-    await route.fallback();
-  });
+  await page.route("**/api/v1/voice/config", async route => { await pending; await route.fallback(); }, { times: 1 });
   await page.goto("/workspace");
-  const record = page.getByRole("button", { name: "按住说话" });
-  await record.hover();
-  await page.mouse.down();
+  await page.getByRole("textbox", { name: "诊断问题" }).press("Alt+v");
   await expect(page.getByText("正在准备麦克风…")).toBeVisible();
-  await page.waitForTimeout(400); // Release above the hold threshold, while config is pending.
-  await page.mouse.up();
-  allowConfig();
-  await expect(page.getByRole("button", { name: "结束录音" })).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
-  await page.waitForTimeout(1800); // Includes more than 1.1 seconds of silence after speech.
+  await page.keyboard.press("Alt+v");
+  const toggle = page.getByRole("button", { name: "语音待命" });
+  await toggle.click(); allowConfig();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
   expect(uploads()).toBe(0);
-  await page.getByRole("button", { name: "结束录音" }).click();
-  await expect(page.getByRole("button", { name: "停止播报" })).toBeVisible();
-  expect(uploads()).toBe(1);
 });
 
 test("voice input shows mic level, pending recognition, empty result and standby miss", async ({ page }) => {
@@ -1463,17 +1461,15 @@ test("voice input shows mic level, pending recognition, empty result and standby
     await route.fulfill({ json: { text: "" } });
   }, { times: 1 });
   await page.goto("/workspace");
-  await page.getByRole("button", { name: "按住说话" }).click();
+  await page.getByRole("textbox", { name: "诊断问题" }).press("Alt+v");
   const meter = page.getByRole("meter", { name: "麦克风输入电平" });
   await expect(meter).toHaveAttribute("value", "0");
-  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
-  await expect(meter).not.toHaveAttribute("value", "0");
-  await page.getByRole("button", { name: "结束录音" }).click();
+  await Promise.all([playTestUtterance(page), expect(meter).not.toHaveAttribute("value", "0")]);
+  await page.getByRole("button", { name: "结束收音并发送" }).click();
   await expect(page.getByText("识别中…", { exact: true })).toBeVisible();
   finishAsr();
   await expect(page.getByRole("alert")).toHaveText("未识别到有效语音，请检查麦克风输入或靠近麦克风重试");
 
-  await page.getByRole("button", { name: "语音待命" }).click();
   await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
   const miss = page.getByText("已听到「车间背景」，未命中唤醒词");
@@ -1487,13 +1483,15 @@ test("voice input shows mic level, pending recognition, empty result and standby
 for (const width of [1280, 390]) {
   test(`V3 streaming wake captures the next command at ${width}px`, async ({ page }) => {
     const audit = await fixtures(page);
-    const uploads = await mockVoice(page, "查询电压");
+    const uploads = await mockVoice(page, "你好小图，查询电压");
     await page.setViewportSize({ width, height: 840 });
     await page.route("**/api/v1/voice/config", (r) => r.fulfill({ json: {
       enabled: true, asr_available: true, asr_provider: "local_sherpa", kws_mode: "server_ws",
-      tts_mode: "browser", wake_words: ["你好小图", "小图小图"], max_audio_bytes: 1048576,
+      tts_mode: "disabled", wake_words: ["你好小图", "小图小图"], max_audio_bytes: 1048576,
     } }));
     await page.route("**/voice/wake/ticket", r => r.fulfill({ json: { ticket: "fixture-ticket" } }));
+    let probes = 0;
+    page.on("request", req => { if (req.url().endsWith("/voice/kws/keywords.txt")) probes++; });
     let frames = 0, resets = 0;
     let wake!: () => void;
     await page.routeWebSocket("**/voice/wake/ws?ticket=fixture-ticket", ws => {
@@ -1506,12 +1504,12 @@ for (const width of [1280, 390]) {
     });
     await page.goto("/workspace?session=session-1");
     const overlay = page.locator(".voice-overlay"), island = page.getByRole("region", { name: "语音助手" });
-    await expect(overlay).toHaveCount(0);
+    await expect(overlay).toBeHidden();
     await page.getByRole("button", { name: "语音待命" }).click();
     await expect(page.getByText("待命中 · 实时唤醒")).toBeVisible();
     await expect.poll(() => frames).toBeGreaterThan(1);
     expect(uploads()).toBe(0);
-    await expect(overlay).toHaveCount(0);
+    await expect(overlay).toBeHidden();
     wake();
     await expect(overlay).toHaveAttribute("data-state", "LISTENING");
     await expect(island).toBeVisible();
@@ -1524,11 +1522,15 @@ for (const width of [1280, 390]) {
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const send = (await page.getByRole("button", { name: "开始诊断" }).boundingBox())!;
     expect(send.y + send.height).toBeLessThanOrEqual(box.y);
-    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/v52-stream-wake-${width}.png` });
+    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/v521-stream-wake-${width}.png` });
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await overlay.locator(".voice-edges").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+    const posted = page.waitForRequest(req => req.url().endsWith("/runs"));
     await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
-    await expect(page.getByRole("button", { name: "停止播报" })).toBeVisible();
+    expect((await posted).postDataJSON()).toEqual({ prompt: "查询电压" });
+    await expect(page.getByText("待命中 · 实时唤醒")).toBeVisible();
+    await expect(overlay).toBeHidden();
+    expect(probes).toBe(0);
     expect(uploads()).toBe(1);
     expect(audit.requests.filter(r => r.path.endsWith("/runs"))).toHaveLength(1);
     expect(audit.errors).toEqual([]);

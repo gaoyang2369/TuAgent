@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 export async function mockVoice(page: Page, transcript: string) {
   let uploads = 0;
   await page.route("**/api/v1/voice/config", (route) => route.fulfill({ json: {
-    enabled: true, asr_available: true, tts_mode: "browser",
+    enabled: true, asr_available: true, tts_mode: "disabled",
     max_audio_bytes: 1024 * 1024, wake_words: ["你好小图"],
   } }));
   await page.route("**/api/v1/voice/asr", (route) => {
@@ -18,12 +18,18 @@ export async function mockVoice(page: Page, transcript: string) {
       const context = new AudioContext();
       await context.resume();
       const destination = context.createMediaStreamDestination();
-      const tone = context.createOscillator(), volume = context.createGain();
-      volume.gain.value = 0; tone.connect(volume).connect(destination); tone.start();
       window.addEventListener("voice-test-tone", () => {
-        volume.gain.setValueAtTime(0.2, context.currentTime);
-        volume.gain.setValueAtTime(0, context.currentTime + 0.5);
-      }, { once: true });
+        if (!destination.stream.active) return;
+        const tone = context.createOscillator(), volume = context.createGain();
+        volume.gain.value = 0.2;
+        tone.connect(volume).connect(destination);
+        tone.onended = () => {
+          tone.disconnect(); volume.disconnect();
+          window.dispatchEvent(new Event("voice-test-tone-ended"));
+        };
+        tone.start();
+        tone.stop(context.currentTime + 0.5);
+      });
       tracks.push(...destination.stream.getTracks());
       return destination.stream;
     } });
@@ -37,4 +43,12 @@ export async function mockVoice(page: Page, transcript: string) {
     });
   });
   return () => uploads;
+}
+
+// Finish the synthetic utterance before releasing the manual recording shortcut.
+export async function playTestUtterance(page: Page) {
+  await page.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener("voice-test-tone-ended", () => resolve(), { once: true });
+    window.dispatchEvent(new Event("voice-test-tone"));
+  }));
 }

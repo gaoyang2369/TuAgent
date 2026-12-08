@@ -38,9 +38,9 @@ export default function MonitorPage() {
 function MonitorView({ table, devices, canDiagnose, windowName, onSelect }: { table: string; devices: string[]; canDiagnose: boolean; windowName: MonitorWindow; onSelect: (table: string, window: MonitorWindow) => void }) {
   const overview = useTelemetryOverview(), visible = usePageVisible(), navigate = useNavigate();
   const userId = useAuth((state) => state.user?.id);
-  const voice = useVoiceAssistant({ question: async (text, standby) => {
+  const voice = useVoiceAssistant({ question: async (text) => {
     if (!userId) return;
-    const nonce = handoffVoice({ text, source: table, standby, userId });
+    const nonce = handoffVoice({ text, source: table, userId });
     await navigate("/workspace", { state: { voiceHandoff: nonce } });
   } });
   const [preset, setPreset] = useState("core"), [custom, setCustom] = useState<SignalName[]>(["dc_voltage", "speed_actual", "current_actual", "motor_temp"]);

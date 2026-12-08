@@ -64,7 +64,7 @@ async def test_auth_config_and_limits(app, client):
     second = bearer(await account(client, "second"))
     app.state.voice_limit.rpm = 2
     cfg = (await client.get("voice/config", headers=first)).json()
-    assert cfg["tts_mode"] == "browser" and not cfg["asr_available"]
+    assert cfg["tts_mode"] == "disabled" and not cfg["asr_available"]
     resp = await client.post("voice/tts", headers=first, json={"text": "结论"})
     assert (
         resp.status_code == 503
@@ -80,6 +80,7 @@ async def test_audio_roundtrip(app, client, monkeypatch):
         _env_file=None,
         voice_api_key="shared",
         voice_asr_api_key="asr-secret",
+        voice_tts_enabled=True,
         voice_tts_api_key="tts-secret",
         voice_asr_max_bytes=8,
     )
@@ -173,6 +174,7 @@ async def test_upstream_errors_are_actionable_and_redacted(
             voice_api_key=key,
             voice_base_url="https://user:password@voice.test:4040/private-path?token=url-secret",
             voice_asr_model="sense/" + key,
+            voice_tts_enabled=True,
             voice_tts_model="cosy/" + key,
         )
     )
@@ -273,7 +275,7 @@ async def test_local_asr_lazy_offline_concurrent_decode(model_dir, monkeypatch):
         )
     )
     assert (
-        service.config()["asr_available"] and service.config()["tts_mode"] == "browser"
+        service.config()["asr_available"] and service.config()["tts_mode"] == "disabled"
     )
     for audio, mime in [
         (b"bad", "audio/wav"),
@@ -430,3 +432,35 @@ def test_streaming_kws_defaults_and_reset(model_dir, monkeypatch):
     assert session.accept_pcm16(bytes(3200)) == "小图小图"
     spotter.reset_stream.assert_called_once_with(session.stream)
     session.close()
+
+
+@pytest.mark.parametrize(
+    "enabled,tts_enabled,key,mode",
+    [
+        (True, False, "configured", "disabled"),
+        (False, True, "configured", "disabled"),
+        (True, True, "", "disabled"),
+        (True, True, "configured", "server"),
+    ],
+)
+async def test_tts_opt_in(app, client, monkeypatch, enabled, tts_enabled, key, mode):
+    settings = Settings(
+        _env_file=None,
+        voice_enabled=enabled,
+        voice_api_key=key,
+        voice_tts_enabled=tts_enabled,
+    )
+    app.state.voice = VoiceService(settings)
+    auth = bearer(await account(client, role="guest"))
+    config = (await client.get("voice/config", headers=auth)).json()
+    assert config["tts_mode"] == mode
+    assert config["asr_available"] == bool(enabled and key)
+    if mode == "disabled":
+        upstream = Mock(
+            side_effect=AssertionError("disabled TTS contacted its provider")
+        )
+        monkeypatch.setattr(app.state.voice.tts, "speak", upstream)
+        result = await client.post("voice/tts", headers=auth, json={"text": "测试"})
+        assert result.status_code == 503
+        assert result.json()["error"]["code"] == "VOICE_TTS_UNAVAILABLE"
+        upstream.assert_not_called()

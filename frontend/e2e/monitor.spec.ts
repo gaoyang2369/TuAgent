@@ -166,6 +166,7 @@ test("V2 monitor wake phrase submits once with the selected device", async ({ pa
   await page.goto(`/monitor?device=${MONITOR_DEVICES[2]}`);
   const created = page.waitForRequest((req) => req.url().endsWith("/sessions") && req.method() === "POST");
   const asked = page.waitForRequest((req) => req.url().endsWith("/runs"));
+  await expect(page.locator(".voice-control button")).toHaveCount(1);
   await page.getByRole("button", { name: "语音待命" }).click();
   await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -173,6 +174,8 @@ test("V2 monitor wake phrase submits once with the selected device", async ({ pa
   expect((await created).postDataJSON()).toEqual({ default_source: MONITOR_DEVICES[2] });
   expect((await asked).postDataJSON()).toEqual({ prompt: "检查电压" });
   await expect(page).toHaveURL(/workspace\?session=monitor-session/);
+  await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+  await expect(page.locator(".voice-overlay")).toBeHidden();
   expect(uploads()).toBe(1);
   expect(audit.created()).toBe(1);
 })
