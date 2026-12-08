@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage V1** | 后端可插拔 `VoiceService`（OpenAI 兼容 ASR/TTS）、口播摘要净化器、工业热词纠偏与限流接口 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`speech_sanitizer.py`、`api/v1/voice.py`、`api/v1/router.py`、`backend/.env.example`、`backend/tests/test_voice.py` | ⬜ 待开始 |
+| **Stage V1** | 后端可插拔 `VoiceService`（OpenAI 兼容 ASR/TTS）、口播摘要净化器、工业热词纠偏与限流接口 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`speech_sanitizer.py`、`api/v1/voice.py`、`api/v1/router.py`、`backend/.env.example`、`backend/tests/test_voice.py` | ✅ 已验收 |
 | **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ⬜ 待开始 |
 
 > **未来可选扩展（Stage V3，按需单开）**：`companion/` Windows 本地常驻唤醒伴侣（系统托盘离线监听唤醒词 + `127.0.0.1` 通知已开页面或自动拉起浏览器）。当前 v5.1 不实施。
@@ -22,18 +22,18 @@
 ## Stage V1：后端语音服务、口播净化与鉴权限流接口
 
 ### V1.1 任务拆解
-- [ ] **配置与密钥脱敏（`backend/app/core/config.py`、`backend/.env.example`、`deploy/.env.docker.example`）**：
+- [x] **配置与密钥脱敏（`backend/app/core/config.py`、`backend/.env.example`、`.env.docker.example`）**：
   - 增加 `VOICE_ENABLED`、`VOICE_API_KEY`、`VOICE_BASE_URL`、`VOICE_ASR_*`、`VOICE_TTS_*`、`VOICE_REQUESTS_PER_MINUTE_PER_USER` 配置字段。
   - 将 `voice_api_key`、`voice_asr_api_key`、`voice_tts_api_key` 全部纳入 `Settings.observation_secrets()` 脱敏清单。
-- [ ] **口播净化器（`backend/app/services/speech_sanitizer.py`）**：
+- [x] **口播净化器（`backend/app/services/speech_sanitizer.py`）**：
   - 剥离 ```` ```chart ```` 块、代码块、HTML、URL 链接、Markdown 符号与表格。
   - 长报告（>260 字）自动收敛至核心结论 + “详细分析与图表已展示在屏幕上”。
   - 编写完整纯函数单测，覆盖真实六章节运行报告与含图表诊断回答。
-- [ ] **可插拔语音服务（`backend/app/services/voice_service.py`）**：
+- [x] **可插拔语音服务（`backend/app/services/voice_service.py`）**：
   - 复用 `openai.AsyncOpenAI` 实现 `OpenAICompatibleASRProvider`（默认指向 SiliconFlow `FunAudioLLM/SenseVoiceSmall`）与 `OpenAICompatibleTTSProvider`（默认 `FunAudioLLM/CosyVoice2-0.5B`）。
   - 实现轻量工业热词后处理纠偏（故障码/报警码与设备编号归一化）。
   - 复用或扩展进程内滑动窗口限流器，独立限制每用户每分钟语音调用次数；所有音频仅内存流转不落盘。
-- [ ] **REST 路由与测试（`backend/app/api/v1/voice.py`、`router.py`、`backend/tests/test_voice.py`）**：
+- [x] **REST 路由与测试（`backend/app/api/v1/voice.py`、`router.py`、`backend/tests/test_voice.py`）**：
   - 实现 `GET /api/v1/voice/config`、`POST /api/v1/voice/asr`、`POST /api/v1/voice/tts`。
   - 校验 `CurrentUser` JWT 鉴权、文件大小上限、MIME 白名单、未配置 Key 优雅回退与限流 `429`。
   - 同步更新 `docs/architecture/api-contract.md`。

@@ -69,6 +69,21 @@ class ModelPrice(BaseModel):
 
 class Settings(DatabaseSettings):
     llm_api_key: SecretStr = SecretStr("")
+    voice_enabled: bool = True
+    voice_api_key: SecretStr = SecretStr("")
+    voice_base_url: str = "https://api.siliconflow.cn/v1"
+    voice_asr_api_key: SecretStr = SecretStr("")
+    voice_asr_base_url: str = ""
+    voice_asr_model: str = "FunAudioLLM/SenseVoiceSmall"
+    voice_asr_max_bytes: PositiveInt = 10 * 1024 * 1024
+    voice_asr_timeout_seconds: PositiveInt = 20
+    voice_tts_api_key: SecretStr = SecretStr("")
+    voice_tts_base_url: str = ""
+    voice_tts_model: str = "FunAudioLLM/CosyVoice2-0.5B"
+    voice_tts_voice: str = "FunAudioLLM/CosyVoice2-0.5B:alex"
+    voice_tts_max_chars: PositiveInt = 600
+    voice_tts_timeout_seconds: PositiveInt = 20
+    voice_requests_per_minute_per_user: PositiveInt = 30
     llm_base_url: str = "https://api.deepseek.com"
     llm_default_model: str = "deepseek-chat"
     default_manual_index_dir: Path = BACKEND_DIR.parent / ".manual" / "index"
@@ -100,6 +115,9 @@ class Settings(DatabaseSettings):
             self.jwt_secret_key,
             self.llm_api_key,
             self.metrics_token,
+            self.voice_api_key,
+            self.voice_asr_api_key,
+            self.voice_tts_api_key,
             self.telemetry_mysql_password,
         )
         secrets = {value.get_secret_value() for value in values}

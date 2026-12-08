@@ -158,3 +158,7 @@
 - [x] Stage P2。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [验证记录](../evidence/rbac-stage-p2-verification.md)。
 
 - [x] Stage P3。前端按账号权限显示导航、工作台建议、监控和手册操作，管理员可全量替换工程师负责设备。 [验证记录](../evidence/rbac-device-scope-verification.md)。
+
+## v5.1 Web 语音交互
+
+- [x] Stage V1。语音配置、鉴权限流、工业词规范化与摘要播报接口。[验收记录](../evidence/web-voice-interaction-verification.md)。

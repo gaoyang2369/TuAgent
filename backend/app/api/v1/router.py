@@ -15,10 +15,12 @@ from . import (
     telemetry,
     traces,
     users,
+    voice,
 )
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(auth.router)
+router.include_router(voice.router)
 router.include_router(users.router)
 router.include_router(sessions.router)
 router.include_router(runs.router)

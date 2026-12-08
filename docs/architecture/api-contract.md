@@ -327,3 +327,15 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 ## v5.0 权限范围
 
 `GET /users/me` 返回能力列表 `permissions`、当前可访问设备 `allowed_sources`，以及工程师的 `assigned_devices`。管理列表包含各用户保留的设备分配。游客可查询全设备遥测和全局手册，工程师只可查询负责设备。诊断归档同时校验本人归属与设备范围。所有管理员自降级及自停用请求返回 403。完整权限矩阵、会话与手册规则见[设备隔离规范](rbac-device-scope-spec.md)。
+
+## Web 语音（v5.1）
+
+三条路由共用按登录用户计数的独立 60 秒窗口。超限返回 `429 RATE_LIMITED` 和 `Retry-After` 秒数。诊断仍由会话 runs 接口处理。
+
+| 路径 | 输入及结果 |
+|---|---|
+| GET `/api/v1/voice/config` | 返回 enabled、asr_available、tts_mode（server/browser）、wake_words、max_audio_bytes。 |
+| POST `/api/v1/voice/asr` | multipart 字段 audio，支持 audio/wav、webm、ogg、mpeg。返回 text、raw_text 和识别耗时 duration_ms。空音频、格式或大小不符返回 400。 |
+| POST `/api/v1/voice/tts` | JSON 字段 text、可选 sanitize（默认 true）。净化后校验字符上限，成功返回 audio/mpeg 流。 |
+
+关闭服务或缺少相应凭据时返回 503 VOICE_ASR_UNAVAILABLE / VOICE_TTS_UNAVAILABLE。上游请求失败返回 502。语音配置及密钥覆盖顺序见 [语音技术规范](web-voice-interaction-spec.md)。
