@@ -176,3 +176,12 @@
 工作台与监控页通过「语音待命」开关接收指令。Alt+V 可从关闭或待命直接开始收音，再按一次提交。回答沿既有会话流显示为文本、表格和图表；语音输入提交后立即恢复待命。唤醒双音是 Web 端唯一声音反馈。
 
 配置指明 `server_ws` 时直接连接后端 KWS。`server_asr` 配置保留浏览器本地 WASM 检测。收音端剥离句首残留的唤醒词，仅听到唤醒词时继续等待指令。后端语音合成作为显式启用的扩展保留，`VOICE_TTS_ENABLED` 默认关闭。[现行交互规范](../architecture/web-voice-interaction-spec.md)
+
+## ADR-015：v5.3 配额与用量管理闭环（管理员可视化配额配置、按日用量明细与个人额度透明化）
+- **背景**：v4.0 Harness Stage M 已在后端落库 `user_quotas` 并启用每用户每日默认 50 万 Token 配额拦截（`429 QUOTA_EXCEEDED`），但当时仅完成后端 API（`/users/me/quota`、`/admin/users/{id}/quota`、`/admin/usage/summary`），前端管理后台与个人侧栏均未接入；实机连续测试 4～5 轮完整诊断触发 `QUOTA_EXCEEDED` 时，管理员在 `/admin` 看不到任何配额配置入口，普通用户事前也看不到剩余额度。同时此前 `daily_cost_limit_usd = 0` 表示不限费用而 `daily_token_limit = 0` 却表示禁止运行，零值语义不对称。
+- **决策**：
+  1. **零迁移统一配额语义**：保持 `user_quotas` 表结构不变；统一 `daily_token_limit = 0` 与 `daily_cost_limit_usd = 0` 均为“关闭该项限额（不限额，对应剩余量返回 `null`）”，`PATCH` 显式传 `null` 则清除个人覆写恢复系统默认；停用用户访问或限制诊断继续由既有 `is_active` 开关与三角色权限体系承担。
+  2. **后端批量聚合消除 N+1**：`GET /api/v1/admin/users` 批量查询当页用户的 `user_quotas` 与 UTC 当日 `run_traces` 聚合，随每个 `ManagedUser` 返回 `quota` 摘要并在分页根返回 `quota_defaults`；`GET /api/v1/admin/usage/summary` 左连接 `users` 补充 `username` 与 `display_name`，向后兼容全部既有字段。
+  3. **管理后台与个人侧栏前端闭环**：在 `/admin` 用户管理表新增「今日配额 / 并发」列与 `UserQuotaModal` 配置弹窗（支持系统默认 / 不限额 / 自定义档位、费用上限与最大并发），并新增「按日用量与费用明细」卡片；在侧栏账户 Popover 接入 `/users/me/quota` 展示今日额度与进度，在 `QUOTA_EXCEEDED` 报错处给出清晰的重置/提额指引。
+- **架构红线复核**：零数据库迁移、零 `src/tuagent/` 核心 SDK 修改、零只读 `dcma` 写入、零新增前后端依赖。
+- **详细规范与实施计划**：见 [quota-management-spec.md](../architecture/quota-management-spec.md) 与 [quota-management-plan.md](../plans/quota-management-plan.md)。
