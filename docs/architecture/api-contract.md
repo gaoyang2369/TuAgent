@@ -334,7 +334,9 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 
 | 路径 | 输入及结果 |
 |---|---|
-| GET `/api/v1/voice/config` | 返回 enabled、asr_available、tts_mode（server/browser）、wake_words、max_audio_bytes。 |
+| GET `/api/v1/voice/config` | 返回 `enabled`、`asr_available`、`asr_provider`（`local_sherpa`/`openai`）、`kws_mode`（`server_ws`/`server_asr`）、`tts_mode`（`server`/`browser`）、`wake_words`、`max_audio_bytes`。 |
+| POST `/api/v1/voice/wake/ticket` | 鉴权用户换取 30 秒一次性 WebSocket 唤醒票据，返回 `ticket`、`expires_in`、`sample_rate`（16000）、`channels`（1）、`encoding`（`pcm_s16le`）；未启用后端流式 KWS 时返回 503 `VOICE_KWS_UNAVAILABLE`。 |
+| WS `/api/v1/voice/wake/ws?ticket=...` | 消费一次性票据建立实时唤醒流（每用户最多 1 条活跃连接）。客户端发送 16kHz Int16 PCM 二进制帧及 `{"type":"reset"|"ping"}` 文本帧；服务端推送 `ready`、`wake`（含 `keyword`）、`pong`、`error`。票据无效关闭码 `4401`，重复连接顶替旧连接关闭码 `4409`。 |
 | POST `/api/v1/voice/asr` | multipart 字段 audio，支持 audio/wav、webm、ogg、mpeg。返回 text、raw_text 和识别耗时 duration_ms。空音频、格式或大小不符返回 400。 |
 | POST `/api/v1/voice/tts` | JSON 字段 text、可选 sanitize（默认 true）。净化后校验字符上限，成功返回 audio/mpeg 流。 |
 
