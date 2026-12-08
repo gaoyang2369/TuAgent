@@ -162,6 +162,16 @@ sherpa-onnx-wasm-kws-main.wasm
 sherpa-onnx-wasm-kws-main.data
 ```
 
+`keywords.txt` 每行包含模型使用的带声调拼音 token 和显示词。默认两组唤醒词及本地播报停止口令可写为以下三行。
+
+```text
+n ǐ h ǎo x iǎo t ú @你好小图
+x iǎo t ú x iǎo t ú @小图小图
+t íng zh ǐ b ō b ào @停止播报
+```
+
+开启后显示「本地唤醒」表示 Worker 已创建关键词识别器。待命时仅命中唤醒词的短句进入 ASR。播报期间只处理本地停止口令，按钮和 Alt+V 也可打断。没有本地模型时，播报期间暂停拾音，可用按钮打断。播报结束后间隔 350 毫秒再开启 8 秒追问，单次模式超时释放麦克风，待命模式超时恢复唤醒检测。
+
 ---
 
 ## 7. v5.1.1 实机联调问题根因与修复规范（Stage V2.1）
@@ -187,14 +197,15 @@ sherpa-onnx-wasm-kws-main.data
 4. **中文唤醒词容错匹配（`frontend/src/lib/voice/wakeWord.ts`）**：
    - 允许句首存在短语气词（如“呃/啊/嗯/请问”），并在匹配唤醒词时支持内置/可配置的常见中文同音近音词（如 `你好小图` 兼容 `你好小涂`、`你好小兔`、`你好小途`；`小图小图` 兼容 `小涂小涂`、`小图助手`），命中后剥离至唤醒词结束并返回后续提问文本。
 5. **可选离线本地 ASR 兜底（`backend/app/services/voice_service.py`）**：
-   - 新增可选配置 `VOICE_ASR_PROVIDER=openai|local_sherpa`（默认 `openai`）与 `VOICE_LOCAL_ASR_MODEL_DIR`；采用懒导入 `sherpa_onnx`，不写入强制基础依赖。部署者若不想依赖云端账户余额，只需在后端虚拟环境安装 `sherpa-onnx` 并指向解压后的 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-*-int8` 目录，即可实现零费用、零外网、~200ms CPU 本地中文工业语音识别。
+   - 新增可选配置 `VOICE_ASR_PROVIDER=openai|local_sherpa`（默认 `openai`）与 `VOICE_LOCAL_ASR_MODEL_DIR`；采用懒导入 `sherpa_onnx`，不写入强制基础依赖。部署者若不想依赖云端账户余额，只需在后端虚拟环境安装 `sherpa-onnx` 并将 `VOICE_LOCAL_ASR_MODEL_DIR` 指向包含 `model.int8.onnx` 和 `tokens.txt` 的解压目录。重启后端后，首次有效 WAV 请求加载模型，后续请求复用识别器。CPU 推理耗时取决于设备和录音时长。
 
-`keywords.txt` 每行包含模型使用的带声调拼音 token 和显示词。默认两组唤醒词及本地播报停止口令可写为以下三行。
+### 7.1 启用服务端离线识别
 
-```text
-n ǐ h ǎo x iǎo t ú @你好小图
-x iǎo t ú x iǎo t ú @小图小图
-t íng zh ǐ b ō b ào @停止播报
+在后端虚拟环境按需安装 `sherpa-onnx`，下载并解压官方 SenseVoice INT8 模型。在后端私有配置中设置以下两项后重启服务。Docker 部署须将模型放在后端容器可读取的目录，变量取容器内路径。[SenseVoice 官方模型与测试录音](https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html)
+
+```ini
+VOICE_ASR_PROVIDER=local_sherpa
+VOICE_LOCAL_ASR_MODEL_DIR=/path/to/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17
 ```
 
-开启后显示「本地唤醒」表示 Worker 已创建关键词识别器。待命时仅命中唤醒词的短句进入 ASR。播报期间只处理本地停止口令，按钮和 Alt+V 也可打断。没有本地模型时，播报期间暂停拾音，可用按钮打断。播报结束后间隔 350 毫秒再开启 8 秒追问，单次模式超时释放麦克风，待命模式超时恢复唤醒检测。
+登录后通过 `GET /api/v1/voice/config` 的 `asr_available` 检查软件包和模型文件是否就位。浏览器展示的「联网识别」表示它将有声短句提交给 TuAgent 后端。在上述配置下，转写由后端 CPU 执行。TTS 独立配置，语音通用 Key 和 TTS Key 均为空时走浏览器播报。

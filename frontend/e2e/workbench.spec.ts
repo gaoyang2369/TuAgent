@@ -1426,3 +1426,29 @@ test("V2 guest hears the completed permission reply through server MP3 after loc
   expect(await page.locator("body").getAttribute("data-spoken")).toBeNull();
   expect(audit.errors).toEqual([]);
 });
+
+test("V2.1 first hold released during setup keeps manual recording ready", async ({ page }) => {
+  await fixtures(page);
+  const uploads = await mockVoice(page, "查询 F30002");
+  let allowConfig!: () => void;
+  const pending = new Promise<void>((resolve) => { allowConfig = resolve; });
+  await page.route("**/api/v1/voice/config", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto("/workspace");
+  const record = page.getByRole("button", { name: "按住说话" });
+  await record.hover();
+  await page.mouse.down();
+  await expect(page.getByText("正在准备麦克风…")).toBeVisible();
+  await page.waitForTimeout(400); // Release above the hold threshold, while config is pending.
+  await page.mouse.up();
+  allowConfig();
+  await expect(page.getByRole("button", { name: "结束录音" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+  await page.waitForTimeout(1800); // Includes more than 1.1 seconds of silence after speech.
+  expect(uploads()).toBe(0);
+  await page.getByRole("button", { name: "结束录音" }).click();
+  await expect(page.getByRole("button", { name: "停止播报" })).toBeVisible();
+  expect(uploads()).toBe(1);
+});

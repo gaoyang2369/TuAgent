@@ -1,5 +1,6 @@
 import { renderHook, act } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/client";
 import { voiceApi } from "../../../api/voice";
 import { VoiceAssistant, type VoiceActions } from "../assistant";
 import { useVoiceAssistant } from "../useVoiceAssistant";
@@ -24,8 +25,8 @@ function frame(loud: boolean) {
   port.onmessage?.({ data: new Float32Array(1024).fill(loud ? 0.15 : 0) });
 }
 async function utterance() {
-  frame(true); frame(true);
-  for (let i = 0; i < 12; ++i) frame(false);
+  for (let i = 0; i < 6; ++i) frame(true);
+  for (let i = 0; i < 18; ++i) frame(false);
   await vi.advanceTimersByTimeAsync(0);
 }
 beforeEach(() => {
@@ -33,6 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("isSecureContext", true);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: getMedia.mockResolvedValue(stream) } });
   vi.stubGlobal("AudioContext", class {
+    sampleRate = 16000;
     audioWorklet = { addModule: vi.fn() };
     resume = vi.fn(); close = vi.fn(async () => {});
     createMediaStreamSource() { return { connect: vi.fn(), disconnect: vi.fn() }; }
@@ -103,7 +105,10 @@ it("routes a spoken stop to the running session and ignores an answer after clos
   await assistant.open(false);
   vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "查设备" }).mockResolvedValueOnce({ text: "停止" });
   interrupt.mockReturnValue(true);
-  await utterance(); await utterance();
+  await utterance();
+  assistant.finishRecording();
+  await vi.advanceTimersByTimeAsync(0);
+  await utterance();
   expect(interrupt).toHaveBeenCalledOnce();
   assistant.close(); done("过期回答"); await vi.advanceTimersByTimeAsync(0);
   expect(playAnswer).not.toHaveBeenCalled();
@@ -137,4 +142,39 @@ it("cleans visual Markdown, truncates long reports and matches wake words only a
   const spoken = speechText("# 报告\n## 综合健康结论\n存在过压。" + "详细数据。".repeat(300));
   expect(spoken).toMatch(/^存在过压。.*详细分析与图表已展示在屏幕上。$/);
   expect(spoken.length).toBeLessThanOrEqual(260);
+});
+
+it.each(["VOICE_ASR_TIMEOUT", "RATE_LIMITED", "network", "empty"])("keeps the microphone armed after %s and accepts the next wake phrase", async (code) => {
+  await assistant.open(true);
+  const asr = vi.mocked(voiceApi.transcribe);
+  if (code === "empty") asr.mockResolvedValueOnce({ text: "" });
+  else asr.mockRejectedValueOnce(code === "network" ? new TypeError("Failed to fetch") : new ApiError(code === "RATE_LIMITED" ? 429 : 504, code, "请稍后再试"));
+  await utterance();
+  expect(assistant.view.state).toBe("STANDBY");
+  expect(assistant.view.error).not.toBe("");
+  expect(track.stop).not.toHaveBeenCalled();
+  asr.mockResolvedValueOnce({ text: "嗯，请问你好小兔，查询转速" });
+  await utterance();
+  expect(assistant.view.error).toBe("");
+  expect(question).toHaveBeenCalledWith("查询转速", true);
+});
+
+it.each(["VOICE_ASR_AUTH_FAILED","VOICE_ASR_QUOTA_EXHAUSTED","VOICE_ASR_UNAVAILABLE"])("closes standby on %s", async (code) => {
+  await assistant.open(true);
+  vi.mocked(voiceApi.transcribe).mockRejectedValueOnce(new ApiError(502, code, "请检查语音配置"));
+  await utterance();
+  expect(assistant.view.state).toBe("OFF");
+  expect(assistant.view.error).toBe("请检查语音配置");
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it("uses only aliases for configured wake words and preserves the original question", () => {
+  for (const alias of ["你好小涂","你好小兔","你好小途"])
+    expect(wakeQuestion("呃，啊 " + alias + "，查 F30002？", ["你好小图"])).toBe("查 F30002？");
+  for (const alias of ["小涂小涂","小图助手"])
+    expect(wakeQuestion("请问，" + alias, ["小图小图"])).toBe("");
+  expect(wakeQuestion("请问助理，查电压", ["请问助理"])).toBe("查电压");
+  expect(wakeQuestion("请介绍你好小涂。", ["你好小图"])).toBeNull();
+  expect(wakeQuestion("小图助手", ["你好小图"])).toBeNull();
+  expect(wakeQuestion("啊小土你好，查电压", ["自定义"], { 自定义: ["小土你好"] })).toBe("查电压");
 });

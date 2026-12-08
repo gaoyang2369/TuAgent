@@ -1,3 +1,4 @@
+import { ApiError } from "../../api/client";
 import { voiceApi, type VoiceConfig } from "../../api/voice";
 import { speechText } from "./speechText";
 
@@ -59,7 +60,7 @@ async function playStream(body: ReadableStream<Uint8Array>, signal: AbortSignal)
   }
 }
 
-export async function playAnswer(context: AudioContext, answer: string, mode: VoiceConfig["tts_mode"], signal: AbortSignal) {
+export async function playAnswer(context: AudioContext, answer: string, mode: VoiceConfig["tts_mode"], signal: AbortSignal, onFallback?: (message: string) => void) {
   const spoken = speechText(answer);
   if (!spoken) return;
   if (mode === "server") {
@@ -78,7 +79,10 @@ export async function playAnswer(context: AudioContext, answer: string, mode: Vo
         } finally { node.stop(); node.disconnect(); }
       }
       return;
-    } catch { signal.throwIfAborted(); }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof ApiError) onFallback?.(error.message);
+    }
   }
   if (!window.speechSynthesis) throw new Error("浏览器没有可用的语音播报引擎");
   signal.throwIfAborted();

@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.1 Web 语音 V1、V2 已验收；2026-12-08 实机联调定位到上游 SiliconFlow 402 余额校验及 4 项前后端音频交互缺陷，已冻结 **Stage V2.1 实机联调修复规范与计划**，待实施。[阶段验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)
+> **当前阶段**：v5.1.1 Stage V2.1 已验收。云端错误可定位，后端可选离线转写，浏览器录音、待命恢复和中文唤醒容错已修复。[阶段验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -25,9 +25,11 @@
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md) |
 | v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已收官（Stage O 按需暂缓） | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/v4.0-harness/harness-stage-j-verification.md)、[Stage K 验收](../evidence/v4.0-harness/harness-stage-k-verification.md)、[Stage L 验收](../evidence/v4.0-harness/harness-stage-l-verification.md)、[Stage M 验收](../evidence/v4.0-harness/harness-stage-m-verification.md)、[Stage N 验收](../evidence/v4.0-harness/harness-stage-n-verification.md) |
 | v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P3 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | [分阶段验收](../evidence/v5.0-rbac/rbac-device-scope-verification.md) |
-| v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | 🔧 Stage V1～V2 已验收，Stage V2.1 实机联调修复待实施 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md) |
+| v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | ✅ Stage V1、V2 与 V2.1 已验收 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.1.1 实机语音联调修复**。真实 SenseVoice INT8 已在本机 CPU 上转写官方中文样本。44.1/48 kHz 重采样、手动录音停顿、短噪声过滤、首按提前松手及待命错误恢复均有回归。核心 186、后端 165、前端 232、Chromium 36 项通过。[V2.1 验收](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v21--2026-12-08)
 
 - **2026-12-08 · 验收证据归档**。Web 平台 Phase 0～5、UI v2 和 v3～v5.1 各专项的验收报告与截图已按实施计划归档。[验证证据索引](../evidence/README.md)
 
@@ -143,7 +145,7 @@
 ## 4. 已知限制与下一步
 
 - **v5.0 P1～P3 已验收**。现有工程师升级后从空设备范围开始，由管理员在后台分配。历史会话与回放的兼容策略见 [P2 验收](../evidence/v5.0-rbac/rbac-stage-p2-verification.md)。
-- **v5.1 V1、V2 已验收**。现场复验项为实际中文唤醒模型、工业噪声下的识别率、回声与云服务延迟。配置 Key 与放置本地模型的方法见 [语音规范](../architecture/web-voice-interaction-spec.md#6-v51-启用与本地唤醒模型部署)。
+- **v5.1.1 V2.1 已验收**。真实设备麦克风、工业噪声下的唤醒命中率、回声与云服务延迟仍待现场复测。配置 Key 与放置本地模型的方法见 [语音规范](../architecture/web-voice-interaction-spec.md#6-v51-启用与本地唤醒模型部署)。
 - **v4.0 Harness Stage J～N 已收官，Stage O（P2）按需暂缓**。当前运行指标为单 Worker 进程内统计，重启后重新累计。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。若未来需多 Worker 横向扩容或灰度演练，可按 [Harness 实施计划](../plans/harness-engineering-plan.md) 直接启动 Stage O。
 - **v3.2 真实库常态性能已验证，长尾仍需收敛**：热缓存 overview 最大 96.00ms，四设备 1h all_events 中位数均低于 100ms，但部分请求超过阈值，最大 5368.70ms（其中连接/事务启动 5336.46ms）。尚不能宣称逐次 `<100ms`；后续复验连接启动抖动、数据库负载、长窗及持续采集下的端到端表现。本轮浏览器使用模拟 API，数据库基准直接调用 MySQLTelemetrySource，只读访问 dcma，未调用真实模型。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。

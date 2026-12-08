@@ -31,7 +31,7 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
       }}
       onPointerUp={() => {
         if (pressed.current !== null && performance.now() - pressed.current > 300) {
-          if (assistant.view.opening) assistant.close(); else assistant.finishRecording();
+          if (!assistant.view.opening) assistant.finishRecording();
         }
         pressed.current = null;
       }}
@@ -40,7 +40,7 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
       <Mic size={14} />{view.state === "LISTENING" ? "结束录音" : view.state === "THINKING" ? "中止分析" : "按住说话"}
     </button>
     {(view.opening || view.state !== "OFF") && <span className="voice-status" role="status">
-      {view.opening ? "准备麦克风…" : labels[view.state]}
+      {view.opening ? "正在准备麦克风…" : labels[view.state]}
       {view.state === "STANDBY" && (view.local ? " · 本地唤醒" : " · 联网识别")}
     </span>}
     {view.state === "SPEAKING" && <button type="button" onClick={() => assistant.stopSpeaking()}><Square size={12} />停止播报</button>}

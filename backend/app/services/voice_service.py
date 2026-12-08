@@ -1,15 +1,22 @@
 """Audio providers operate on in-memory clips. Diagnosis uses the session API."""
 
+import logging
 import re
 from contextlib import AsyncExitStack
 from time import monotonic
+from urllib.parse import urlsplit
 
-from openai import APIError, AsyncOpenAI
+import httpx
+from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
 from starlette.responses import StreamingResponse
+from tuagent.redaction import redact_text
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.services.local_sherpa_asr import LocalSherpaASRProvider
 from app.services.speech_sanitizer import sanitize_for_speech
+
+logger = logging.getLogger(__name__)
 
 DIGITS = str.maketrans("零〇一二两三四五六七八九", "001223456789")
 UNITS = {"十": 10, "百": 100, "千": 1000, "万": 10000}
@@ -52,11 +59,70 @@ def normalize_transcript(text: str) -> str:
 
 
 class AudioProvider:
-    def __init__(self, key, url, timeout, model):
+    def __init__(self, key, url, timeout, model, secrets):
+        self.secrets = secrets
         self.key = key
         self.url = url
         self.timeout = timeout
         self.model = model
+
+    @property
+    def available(self):
+        return bool(self.key)
+
+    def upstream_error(self, operation, exc):
+        status = exc.status_code if isinstance(exc, APIStatusError) else None
+        label = "语音识别" if operation == "ASR" else "语音合成"
+        prefix = f"VOICE_{operation}"
+        if status in (401, 403):
+            error = AppError(
+                502,
+                prefix + "_AUTH_FAILED",
+                "语音服务认证失败，请检查后端语音 API Key 配置",
+            )
+        elif status == 402:
+            error = AppError(
+                502,
+                prefix + "_QUOTA_EXHAUSTED",
+                "语音服务账户余额不足或免费额度不可用，请检查余额或更换语音提供方",
+            )
+        elif status == 429:
+            retry = exc.response.headers.get("Retry-After", "")
+            error = AppError(
+                429,
+                "RATE_LIMITED",
+                "上游语音服务请求过于频繁，请稍后重试",
+                headers={
+                    "Retry-After": retry if re.fullmatch(r"[0-9]{1,6}", retry) else "1"
+                },
+            )
+        elif isinstance(exc, (APIConnectionError, httpx.TransportError)) or status in (
+            408,
+            504,
+        ):
+            error = AppError(504, prefix + "_TIMEOUT", label + "超时，请重试")
+        else:
+            error = AppError(502, prefix + "_FAILED", label + "失败，请重试")
+        origin = urlsplit(self.url)
+        host = origin.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        if origin.port is not None:
+            host += f":{origin.port}"
+        logger.warning(
+            "voice_upstream_error",
+            extra={
+                "event": "voice_upstream_error",
+                "error_code": error.code,
+                "status_code": status,
+                "provider": "openai",
+                "model": redact_text(self.model, self.secrets),
+                "service_origin": redact_text(
+                    f"{origin.scheme}://{host}", self.secrets
+                ),
+            },
+        )
+        return error
 
     def client(self):
         return AsyncOpenAI(
@@ -66,19 +132,22 @@ class AudioProvider:
 
 class OpenAICompatibleASRProvider(AudioProvider):
     async def transcribe(self, audio, mime):
-        async with self.client() as client:
-            result = await client.audio.transcriptions.create(
-                model=self.model, file=(f"clip.{MIME_EXT[mime]}", audio, mime)
-            )
-            return result.text
+        try:
+            async with self.client() as client:
+                result = await client.audio.transcriptions.create(
+                    model=self.model, file=(f"clip.{MIME_EXT[mime]}", audio, mime)
+                )
+                return result.text
+        except APIError as exc:
+            raise self.upstream_error("ASR", exc) from None
 
 
 class SpeechStream(StreamingResponse):
     """Release the upstream HTTP stream even on downstream disconnect."""
 
-    def __init__(self, response, stack):
+    def __init__(self, chunks, stack):
         super().__init__(
-            response.iter_bytes(),
+            chunks,
             media_type="audio/mpeg",
             headers={"Cache-Control": "no-store"},
         )
@@ -100,44 +169,55 @@ class OpenAICompatibleTTSProvider(AudioProvider):
                     model=self.model, input=text, voice=voice, response_format="mp3"
                 )
             )
-            return SpeechStream(response, stack.pop_all())
+
+            async def chunks():
+                try:
+                    async for chunk in response.iter_bytes():
+                        yield chunk
+                except httpx.TransportError as exc:
+                    raise self.upstream_error("TTS", exc) from None
+
+            return SpeechStream(chunks(), stack.pop_all())
 
 
 class VoiceService:
     def __init__(self, settings: Settings):
         self.settings = settings
         shared = settings.voice_api_key.get_secret_value()
-        self.asr = OpenAICompatibleASRProvider(
-            settings.voice_asr_api_key.get_secret_value() or shared,
-            settings.voice_asr_base_url or settings.voice_base_url,
-            settings.voice_asr_timeout_seconds,
-            settings.voice_asr_model,
-        )
+        secrets = settings.observation_secrets()
+        if settings.voice_asr_provider == "local_sherpa":
+            self.asr = LocalSherpaASRProvider(settings.voice_local_asr_model_dir)
+        else:
+            self.asr = OpenAICompatibleASRProvider(
+                settings.voice_asr_api_key.get_secret_value() or shared,
+                settings.voice_asr_base_url or settings.voice_base_url,
+                settings.voice_asr_timeout_seconds,
+                settings.voice_asr_model,
+                secrets,
+            )
         self.tts = OpenAICompatibleTTSProvider(
             settings.voice_tts_api_key.get_secret_value() or shared,
             settings.voice_tts_base_url or settings.voice_base_url,
             settings.voice_tts_timeout_seconds,
             settings.voice_tts_model,
+            secrets,
         )
 
     def config(self):
         enabled = self.settings.voice_enabled
         return {
             "enabled": enabled,
-            "asr_available": enabled and bool(self.asr.key),
+            "asr_available": enabled and self.asr.available,
             "tts_mode": "server" if enabled and self.tts.key else "browser",
             "wake_words": ["你好小图", "小图小图"],
             "max_audio_bytes": self.settings.voice_asr_max_bytes,
         }
 
     async def transcribe(self, audio, mime):
-        if not self.settings.voice_enabled or not self.asr.key:
+        if not self.settings.voice_enabled or not self.asr.available:
             raise AppError(503, "VOICE_ASR_UNAVAILABLE", "语音识别服务未启用")
         start = monotonic()
-        try:
-            raw = await self.asr.transcribe(audio, mime)
-        except APIError:
-            raise AppError(502, "VOICE_ASR_FAILED", "语音识别失败，请重试") from None
+        raw = await self.asr.transcribe(audio, mime)
         return {
             "text": normalize_transcript(raw),
             "raw_text": raw,
@@ -152,5 +232,5 @@ class VoiceService:
             raise AppError(400, "VALIDATION_ERROR", "播报文本为空或超过长度上限")
         try:
             return await self.tts.speak(spoken, self.settings.voice_tts_voice)
-        except APIError:
-            raise AppError(502, "VOICE_TTS_FAILED", "语音合成失败，请重试") from None
+        except APIError as exc:
+            raise self.tts.upstream_error("TTS", exc) from None

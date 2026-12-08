@@ -1,11 +1,18 @@
 import workerUrl from "./kws-worker.js?url&no-inline";
 
-export function wakeQuestion(text: string, words: string[]) {
+const wakeAliases: Record<string, string[]> = {
+  "你好小图": ["你好小涂", "你好小兔", "你好小途"],
+  "小图小图": ["小涂小涂", "小图助手"],
+};
+
+export function wakeQuestion(text: string, words: string[], aliases = wakeAliases) {
   const leading = /^[\s，,。.!！?？、：:]+/;
   const trimmed = text.replace(leading, "");
-  for (const word of words) {
+  const filler = /^(?:(?:呃|啊|嗯|请问)[\s，,。.!！?？、：:]*){0,3}/;
+  const candidates = words.flatMap((word) => [word, ...(Object.hasOwn(aliases, word) ? aliases[word] : [])]);
+  for (const word of candidates.filter(Boolean).sort((a, b) => b.length - a.length)) {
     const pattern = [...word].map((c) => c.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&")).join("[\\s，,]*");
-    const prefix = trimmed.match(new RegExp("^" + pattern));
+    const prefix = trimmed.match(new RegExp(filler.source + pattern));
     if (prefix) return trimmed.slice(prefix[0].length).replace(leading, "").trim();
   }
   return null;

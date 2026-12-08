@@ -1,3 +1,4 @@
+import { ApiError } from "../../api/client";
 import { voiceApi, type VoiceConfig } from "../../api/voice";
 import { VoiceCapture, sampleRate, wav } from "./recorder";
 import { chime, playAnswer } from "./player";
@@ -81,7 +82,7 @@ export class VoiceAssistant {
     try {
       if (window.isSecureContext === false || !navigator.mediaDevices?.getUserMedia)
         throw new Error("语音功能需要 HTTPS 或本地 localhost 环境及支持麦克风的浏览器");
-      const context = this.context = new AudioContext({ sampleRate });
+      const context = this.context = new AudioContext();
       const [config] = await Promise.all([voiceApi.config(scope.signal), context.resume()]);
       scope.signal.throwIfAborted();
       if (!config.enabled || !config.asr_available) throw new Error("语音识别未启用，请联系管理员配置语音服务");
@@ -126,7 +127,7 @@ export class VoiceAssistant {
     this.output?.abort();
     this.output = undefined;
     this.transition("LISTENING", manual ? "manual" : "vad");
-    this.timer = setTimeout(() => this.rest(), 8000);
+    if (!manual) this.timer = setTimeout(() => this.rest(), 8000);
   }
 
   record() {
@@ -170,6 +171,12 @@ export class VoiceAssistant {
       const { text } = await voiceApi.transcribe(wav(clip), request.signal);
       if (revision !== this.revision) return;
       const question = text.trim();
+      if (!question && this.view.standby && (state === "STANDBY" || state === "LISTENING")) {
+        this.rest();
+        this.update({ error: "未识别到语音，请再说一次" });
+        return;
+      }
+      if (this.view.error) this.update({ error: "" });
       if (stopCommand.test(question) && this.actions().interrupt?.()) {
         if (state !== "THINKING") this.rest();
         return;
@@ -188,7 +195,15 @@ export class VoiceAssistant {
       } else if (question) await this.ask(question);
       else this.rest();
     } catch (error) {
-      if (revision === this.revision) this.failed(error);
+      if (revision !== this.revision) return;
+      const fatal = (error instanceof ApiError && (error.status === 401 || error.status === 403 ||
+        ["VOICE_ASR_AUTH_FAILED", "VOICE_ASR_QUOTA_EXHAUSTED", "VOICE_ASR_UNAVAILABLE"].includes(error.code))) ||
+        (error instanceof DOMException && error.name === "NotAllowedError");
+      if (!this.view.standby || fatal) this.failed(error);
+      else {
+        if (state === "LISTENING") this.rest();
+        this.update({ error: error instanceof ApiError ? error.message : "语音识别暂时中断，请稍后再试" });
+      }
     } finally {
       if (this.clipRequest === request) this.clipRequest = undefined;
       if (revision === this.revision) this.capture?.reset(state === "SPEAKING" && !this.detector ? "paused" : "vad");
@@ -212,7 +227,8 @@ export class VoiceAssistant {
       this.transition("SPEAKING", this.detector ? "vad" : "paused");
       const output = this.output = new AbortController();
       try {
-        await playAnswer(this.context!, answer, this.config!.tts_mode, output.signal);
+        await playAnswer(this.context!, answer, this.config!.tts_mode, output.signal,
+          (message) => this.update({ error: message }));
         if (!output.signal.aborted) this.followUp();
       } catch (error) {
         if (!output.signal.aborted) this.failed(error);

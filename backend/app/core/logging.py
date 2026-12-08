@@ -39,6 +39,9 @@ class JsonFormatter(logging.Formatter):
             "duration_ms": getattr(record, "duration_ms", None),
             "error_code": getattr(record, "error_code", None),
         }
+        if data["event"] == "voice_upstream_error" and record.name == "app.services.voice_service":
+            for key in ("status_code", "provider", "model", "service_origin"):
+                data[key] = getattr(record, key)
         for key in ("request_id", "trace_id", "user_id", "session_id", "run_id"):
             data[key] = getattr(ctx, key, None)
         return json.dumps(data, ensure_ascii=False)

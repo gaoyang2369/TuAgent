@@ -164,3 +164,5 @@
 - [x] Stage V1。语音配置、鉴权限流、工业词规范化与摘要播报接口。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)。
 
 - [x] Stage V2。工作台与监控页语音输入、连续追问和最终答复播报通过全栈回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)。
+
+- [x] Stage V2.1。语音上游诊断、可选离线转写、真实采样率与待命恢复修复通过回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v21--2026-12-08)。

@@ -1,6 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -72,6 +72,8 @@ class Settings(DatabaseSettings):
     voice_enabled: bool = True
     voice_api_key: SecretStr = SecretStr("")
     voice_base_url: str = "https://api.siliconflow.cn/v1"
+    voice_asr_provider: Literal["openai", "local_sherpa"] = "openai"
+    voice_local_asr_model_dir: str = ""
     voice_asr_api_key: SecretStr = SecretStr("")
     voice_asr_base_url: str = ""
     voice_asr_model: str = "FunAudioLLM/SenseVoiceSmall"

@@ -3,6 +3,19 @@ import workletUrl from "./pcm-worklet.js?url&no-inline";
 export const sampleRate = 16000;
 export const micConstraints = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
 
+export function resampleTo16k(input: Float32Array, inputRate: number) {
+  if (inputRate === sampleRate) return input;
+  const step = inputRate / sampleRate;
+  const output = new Float32Array(Math.round(input.length / step));
+  for (let i = 0; i < output.length; i++) {
+    const position = Math.min(i * step, input.length - 1);
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    output[i] = input[left] + (input[right] - input[left]) * (position - left);
+  }
+  return output;
+}
+
 export function wav(samples: Float32Array) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
@@ -28,10 +41,13 @@ export class VoiceCapture {
   private preroll: Float32Array[] = [];
   private length = 0;
   private quiet = 0;
-  private heard = false;
+  private voicedSamples = 0;
+  private readonly inputLimit: number;
   private floor = 0.003;
-  constructor(private context: AudioContext, private limit: number,
-    private onClip: (samples: Float32Array) => void, private onSpeech: () => void) {}
+  constructor(private context: AudioContext, outputLimit: number,
+    private onClip: (samples: Float32Array) => void, private onSpeech: () => void) {
+    this.inputLimit = Math.floor(outputLimit * context.sampleRate / sampleRate);
+  }
 
   async open(signal: AbortSignal) {
     const stream = await navigator.mediaDevices.getUserMedia(micConstraints);
@@ -49,7 +65,7 @@ export class VoiceCapture {
 
   reset(mode: typeof this.mode) {
     this.mode = mode;
-    this.frames = []; this.preroll = []; this.length = this.quiet = 0; this.heard = false;
+    this.frames = []; this.preroll = []; this.length = this.quiet = 0; this.voicedSamples = 0;
   }
 
   private frame(frame: Float32Array) {
@@ -58,32 +74,42 @@ export class VoiceCapture {
     for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length);
     const voiced = rms > Math.max(0.009, this.floor * 3);
-    if (!voiced && !this.heard) this.floor = this.floor * 0.95 + rms * 0.05;
-    if (!voiced && !this.heard && this.mode === "vad") {
+    if (!voiced && !this.voicedSamples) this.floor = this.floor * 0.95 + rms * 0.05;
+    if (!voiced && !this.voicedSamples && this.mode === "vad") {
       this.preroll.push(frame);
-      if (this.preroll.length > 3) this.preroll.shift();
+      if (this.preroll.length > Math.ceil(0.19 * this.context.sampleRate / frame.length)) this.preroll.shift();
       return;
     }
-    if (voiced && !this.heard) {
-      this.onSpeech(); this.heard = true;
+    if (voiced && !this.voicedSamples) {
       this.frames.push(...this.preroll);
       this.length += this.preroll.reduce((sum, f) => sum + f.length, 0);
       this.preroll = [];
     }
     this.frames.push(frame); this.length += frame.length;
     this.quiet = voiced ? 0 : this.quiet + frame.length;
-    if ((this.heard && this.quiet >= sampleRate * 0.65) || this.length >= this.limit) this.finish();
+    const threshold = this.mode === "vad" ? Math.round(this.context.sampleRate * 0.35) : 1;
+    const before = this.voicedSamples;
+    if (voiced) this.voicedSamples += frame.length;
+    if (before < threshold && this.voicedSamples >= threshold) this.onSpeech();
+
+    if (this.length >= this.inputLimit ||
+        (this.mode === "vad" && this.quiet >= Math.round(this.context.sampleRate * 1.1))) this.finish();
   }
 
   finish() {
-    const clip = new Float32Array(Math.min(this.length, this.limit));
+    if (this.mode === "paused") return;
+    if (this.mode === "vad" && this.voicedSamples < Math.round(this.context.sampleRate * 0.35)) {
+      this.reset("vad");
+      return;
+    }
+    const clip = new Float32Array(Math.min(this.length, this.inputLimit));
     let offset = 0;
     for (const frame of this.frames) {
       const count = Math.min(frame.length, clip.length - offset);
       clip.set(frame.subarray(0, count), offset); offset += count;
     }
     this.reset("paused");
-    this.onClip(clip);
+    this.onClip(resampleTo16k(clip, this.context.sampleRate));
   }
 
   close() {

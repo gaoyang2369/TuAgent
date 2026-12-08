@@ -15,14 +15,14 @@ export async function mockVoice(page: Page, transcript: string) {
     // Drive the real capture worklet with a synthetic audio track.
     const tracks: MediaStreamTrack[] = [];
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => {
-      const context = new AudioContext({ sampleRate: 16000 });
+      const context = new AudioContext();
       await context.resume();
       const destination = context.createMediaStreamDestination();
       const tone = context.createOscillator(), volume = context.createGain();
       volume.gain.value = 0; tone.connect(volume).connect(destination); tone.start();
       window.addEventListener("voice-test-tone", () => {
         volume.gain.setValueAtTime(0.2, context.currentTime);
-        volume.gain.setValueAtTime(0, context.currentTime + 0.35);
+        volume.gain.setValueAtTime(0, context.currentTime + 0.5);
       }, { once: true });
       tracks.push(...destination.stream.getTracks());
       return destination.stream;

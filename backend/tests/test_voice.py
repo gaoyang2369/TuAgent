@@ -1,5 +1,13 @@
 import asyncio
+import json
+import logging
+import sys
+import wave
+from importlib.machinery import ModuleSpec
+from io import BytesIO, StringIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -7,6 +15,7 @@ from openai import AsyncOpenAI
 from test_auth_and_isolation import account, bearer
 
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.services.speech_sanitizer import GUIDE, sanitize_for_speech
 from app.services.voice_service import VoiceService, normalize_transcript
 
@@ -135,3 +144,175 @@ async def test_concurrent_voice_requests_share_one_window(app, client):
     )
     assert sorted(r.status_code for r in responses) == [200] * 3 + [429] * 5
     assert all(r.headers.get("retry-after") for r in responses if r.status_code == 429)
+
+
+@pytest.mark.parametrize("operation", ["asr", "tts"])
+@pytest.mark.parametrize(
+    "upstream,status,suffix,hint",
+    [
+        (401, 502, "AUTH_FAILED", "认证失败"),
+        (403, 502, "AUTH_FAILED", "认证失败"),
+        (402, 502, "QUOTA_EXHAUSTED", "余额不足"),
+        (429, 429, "RATE_LIMITED", "过于频繁"),
+        ("timeout", 504, "TIMEOUT", "超时"),
+        ("connect", 504, "TIMEOUT", "超时"),
+        (500, 502, "FAILED", "失败"),
+    ],
+)
+async def test_upstream_errors_are_actionable_and_redacted(
+    client, app, monkeypatch, operation, upstream, status, suffix, hint
+):
+    output = StringIO()
+    monkeypatch.setattr(logging.getLogger("app").handlers[0], "stream", output)
+    key = "private-test-credential"
+    service = app.state.voice = VoiceService(
+        Settings(
+            _env_file=None,
+            voice_api_key=key,
+            voice_base_url="https://user:password@voice.test:4040/private-path?token=url-secret",
+            voice_asr_model="sense/" + key,
+            voice_tts_model="cosy/" + key,
+        )
+    )
+    provider = getattr(service, operation)
+
+    def upstream_request(request):
+        if upstream == "timeout":
+            raise httpx.ReadTimeout("private upstream detail", request=request)
+        if upstream == "connect":
+            raise httpx.ConnectError("private upstream detail", request=request)
+        return httpx.Response(
+            upstream,
+            json={"error": "private upstream detail"},
+            headers={"Retry-After": "12"},
+        )
+
+    monkeypatch.setattr(
+        provider,
+        "client",
+        lambda: AsyncOpenAI(
+            api_key=key,
+            max_retries=0,
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(upstream_request)
+            ),
+        ),
+    )
+    headers = bearer(await account(client, role="guest"))
+    payload = (
+        {"files": {"audio": ("clip.wav", b"wav", "audio/wav")}}
+        if operation == "asr"
+        else {"json": {"text": "口播"}}
+    )
+    result = await client.post("voice/" + operation, headers=headers, **payload)
+    code = suffix if status == 429 else f"VOICE_{operation.upper()}_{suffix}"
+    assert result.status_code == status and result.json()["error"]["code"] == code
+    assert hint in result.json()["error"]["message"]
+    if status == 429:
+        assert result.headers["retry-after"] == "12"
+    log_lines = output.getvalue().splitlines()
+    warnings = [
+        json.loads(line)
+        for line in log_lines
+        if '"event": "voice_upstream_error"' in line
+    ]
+    assert len(warnings) == 1
+    warning = warnings[0]
+    assert warning["level"] == "WARNING" and warning["error_code"] == code
+    assert (
+        warning["provider"] == "openai"
+        and warning["service_origin"] == "https://voice.test:4040"
+    )
+    assert warning["model"].endswith("/[REDACTED]")
+    assert warning["status_code"] == (upstream if isinstance(upstream, int) else None)
+    assert warning["request_id"] == result.headers["x-request-id"]
+    for secret in (
+        key,
+        "password",
+        "url-secret",
+        "private-path",
+        "private upstream detail",
+    ):
+        assert secret not in str(warnings) + result.text
+
+
+def pcm_wav(rate=16000):
+    data = BytesIO()
+    with wave.open(data, "wb") as wav:
+        wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes([0, 128, 0, 0, 0, 64]))
+    return data.getvalue()
+
+
+@pytest.fixture
+def model_dir(db_url):
+    return Path(db_url.removeprefix("sqlite+aiosqlite:///")).parent
+
+
+async def test_local_asr_lazy_offline_concurrent_decode(model_dir, monkeypatch):
+    recognizer = Mock()
+    streams = [Mock(), Mock()]
+    for stream in streams:
+        stream.result.text = "F三万零二"
+    recognizer.create_stream.side_effect = list(streams)
+    factory = Mock(return_value=recognizer)
+    module = SimpleNamespace(
+        __spec__=ModuleSpec("sherpa_onnx", None),
+        OfflineRecognizer=SimpleNamespace(from_sense_voice=factory),
+    )
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", module)
+    for name in ("model.int8.onnx", "tokens.txt"):
+        (model_dir / name).touch()
+    service = VoiceService(
+        Settings(
+            _env_file=None,
+            voice_asr_provider="local_sherpa",
+            voice_local_asr_model_dir=str(model_dir),
+        )
+    )
+    assert (
+        service.config()["asr_available"] and service.config()["tts_mode"] == "browser"
+    )
+    for audio, mime in [
+        (b"bad", "audio/wav"),
+        (pcm_wav(48000), "audio/wav"),
+        (b"ogg", "audio/ogg"),
+    ]:
+        with pytest.raises(AppError) as exc:
+            await service.transcribe(audio, mime)
+        assert exc.value.status == 400
+    factory.assert_not_called()
+    answers = await asyncio.gather(
+        *(service.transcribe(pcm_wav(), "audio/wav") for _ in range(2))
+    )
+    factory.assert_called_once_with(
+        model=str(model_dir / "model.int8.onnx"),
+        tokens=str(model_dir / "tokens.txt"),
+        provider="cpu",
+        use_itn=True,
+    )
+    assert [result["text"] for result in answers] == ["F30002", "F30002"]
+    for stream in streams:
+        rate, samples = stream.accept_waveform.call_args.args
+        assert rate == 16000 and list(samples) == [-1, 0, 0.5]
+        assert stream in [
+            call.args[0] for call in recognizer.decode_stream.call_args_list
+        ]
+
+
+async def test_local_asr_missing_files_or_optional_package(model_dir, monkeypatch):
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", None)
+    service = VoiceService(
+        Settings(
+            _env_file=None,
+            voice_asr_provider="local_sherpa",
+            voice_local_asr_model_dir=str(model_dir),
+            voice_api_key="cloud-key",
+        )
+    )
+    for name in ("tokens.txt", "model.int8.onnx"):
+        (model_dir / name).touch()
+        assert not service.config()["asr_available"]
+        with pytest.raises(AppError) as exc:
+            await service.transcribe(pcm_wav(), "audio/wav")
+        assert exc.value.code == "VOICE_ASR_UNAVAILABLE"

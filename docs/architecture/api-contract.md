@@ -338,4 +338,4 @@ PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回
 | POST `/api/v1/voice/asr` | multipart 字段 audio，支持 audio/wav、webm、ogg、mpeg。返回 text、raw_text 和识别耗时 duration_ms。空音频、格式或大小不符返回 400。 |
 | POST `/api/v1/voice/tts` | JSON 字段 text、可选 sanitize（默认 true）。净化后校验字符上限，成功返回 audio/mpeg 流。 |
 
-关闭服务或缺少相应凭据时返回 503 VOICE_ASR_UNAVAILABLE / VOICE_TTS_UNAVAILABLE。上游请求失败返回 502。语音配置及密钥覆盖顺序见 [语音技术规范](web-voice-interaction-spec.md)。
+云 ASR/TTS 认证失败返回 502 `VOICE_{ASR|TTS}_AUTH_FAILED`，余额或额度不足返回 502 `VOICE_{ASR|TTS}_QUOTA_EXHAUSTED`，上游限流返回 429 `RATE_LIMITED` 和 `Retry-After`，网络故障或超时返回 504 `VOICE_{ASR|TTS}_TIMEOUT`，其他上游错误返回 502 `VOICE_{ASR|TTS}_FAILED`。关闭服务、缺少凭据或本地识别器不可用时返回 503 `VOICE_ASR_UNAVAILABLE` / `VOICE_TTS_UNAVAILABLE`。本地 ASR 只接受 16 kHz 单声道 16 位 PCM WAV，格式不符返回 400。语音配置及密钥覆盖顺序见 [语音技术规范](web-voice-interaction-spec.md)。
