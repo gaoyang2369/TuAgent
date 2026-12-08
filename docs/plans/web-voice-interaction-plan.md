@@ -66,7 +66,7 @@ cd backend
 - [x] **单测、E2E 与证据留档**：
   - 新增前端 Vitest 单测覆盖四态状态机、唤醒词连说剥离、打断、回声锁、口播净化与资源释放。
   - 新增 Playwright 模拟语音 E2E 回归，核验 1280px / 390px 布局无横向溢出。
-  - 写入验收证据 `docs/evidence/web-voice-interaction-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
+  - 写入验收证据 `docs/evidence/v5.1-web-voice/web-voice-interaction-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
 
 ### V2.2 验收标准
 ```powershell
@@ -89,4 +89,4 @@ TuAgent v5.1 Web 内嵌语音唤醒与交互功能开发。
 每个 Stage 完成后运行对应全套测试与 lint，并按规范做本地原子提交。
 ```
 
-阶段结果与桌面、移动工作台截图见 [V1、V2 验收记录](../evidence/web-voice-interaction-verification.md)。
+阶段结果与桌面、移动工作台截图见 [V1、V2 验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)。

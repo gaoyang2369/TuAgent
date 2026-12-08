@@ -1,7 +1,7 @@
 # TuAgent 实时监控与告警可视化面板技术规范（v3.2 Monitor）
 
 > **状态**：已确认（产品决策见 [ADR-010](../product/product-decisions.md#adr-010v32-实时监控与告警可视化面板--独立监控页四维触发条件分层波形下钻与工作台双向联动)）
-> **实施验收**：2026-12-01 Stage H～I 及 P0/P1 功能精修已完成；见 [后端验收](../evidence/realtime-monitor-stage-h-verification.md) 与 [完整验收、真实库基准及截图](../evidence/realtime-monitor-verification.md)。真实库热缓存 overview 最大 96.00ms，1h all_events 四设备中位数均低于 100ms；部分事件请求存在长尾，逐次延迟目标尚未全部满足。
+> **实施验收**：2026-12-01 Stage H～I 及 P0/P1 功能精修已完成；见 [后端验收](../evidence/v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md) 与 [完整验收、真实库基准及截图](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md)。真实库热缓存 overview 最大 96.00ms，1h all_events 四设备中位数均低于 100ms；部分事件请求存在长尾，逐次延迟目标尚未全部满足。
 >
 > **目标范围**：跨越 `backend/`（轻量只读遥测聚合接口）与 `frontend/`（独立 `/monitor` 实时监控页、ECharts 双联同步波形与事件标注、工作台双向联动）。
 >

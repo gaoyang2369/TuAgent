@@ -50,4 +50,4 @@ Phase 5 后端已通过 CORS 暴露 `Content-Disposition`；同源部署由 Ngin
 
 真实验收入口为仓库根目录的 `backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run`，调用 `e2e/live-acceptance.mjs`。它与常规 `test:e2e` 分离，**会创建临时账号、真实上传 PDF，并在模型已配置时产生模型用量**。脚本自动启动生产预览与后端，最后删除临时账号及私有目录并检查端口释放；运行前请阅读部署文档的前置条件。
 
-当前验收见 [v3.1 收尾验收](../docs/evidence/product-v3-1-final-cleanup-verification.md)。历史验证证据见 [Phase 4](../docs/evidence/phase-4-verification.md) 与 [Phase 5](../docs/evidence/phase-5-final-acceptance.md)。
+当前验收见 [v3.1 收尾验收](../docs/evidence/v3.1-refinement/product-v3-1-final-cleanup-verification.md)。历史验证证据见 [Phase 4](../docs/evidence/web-platform/phase-4/phase-4-verification.md) 与 [Phase 5](../docs/evidence/web-platform/phase-5/phase-5-final-acceptance.md)。

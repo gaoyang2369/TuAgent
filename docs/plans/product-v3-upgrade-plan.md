@@ -57,7 +57,7 @@ ruff check .
 - `src/tuagent/` 无任何 `backend` / `frontend` / Web 框架依赖。
 - 完成原子提交：`feat(core): 新增规划工具、优化健康汇总单次扫表趋势桶并重构运行报告规程`。
 
-验收结果（2026-12-01）：139 项核心测试全部通过（原有 125 + 新增 14），全仓 Ruff 通过；100 组混合窗口的 900 项旧实现对比全部一致。详见 [Stage A 验收记录](../evidence/product-v3-stage-a-verification.md)。Stage A 验收范围为核心 SDK，后续阶段状态见下方。
+验收结果（2026-12-01）：139 项核心测试全部通过（原有 125 + 新增 14），全仓 Ruff 通过；100 组混合窗口的 900 项旧实现对比全部一致。详见 [Stage A 验收记录](../evidence/v3-upgrade/product-v3-stage-a-verification.md)。Stage A 验收范围为核心 SDK，后续阶段状态见下方。
 
 ---
 
@@ -93,7 +93,7 @@ cd backend
 - 全部后端测试与 `ruff check` 零错误通过；全仓 `ruff check .` 通过。
 - 完成原子提交：`feat(backend): 新增设备台账映射、SSE 规划事件及智能会话默认策略`。
 
-验收结果（2026-12-01）：后端 73 项测试全部通过（原有 44 + 新增 29），后端及全仓 Ruff 通过；核心 SDK、前端、根依赖和数据库模型/迁移未改动。详见 [Stage B 验收记录](../evidence/product-v3-stage-b-verification.md)。Stage B 验收范围为后端，后续阶段状态见下方。
+验收结果（2026-12-01）：后端 73 项测试全部通过（原有 44 + 新增 29），后端及全仓 Ruff 通过；核心 SDK、前端、根依赖和数据库模型/迁移未改动。详见 [Stage B 验收记录](../evidence/v3-upgrade/product-v3-stage-b-verification.md)。Stage B 验收范围为后端，后续阶段状态见下方。
 
 ---
 
@@ -133,7 +133,7 @@ npm run build
 - 四项命令全部退出 0，无类型、Lint、测试与构建错误。
 - 完成原子提交：`feat(frontend): 重构工作台思考过程分流、自动显隐规划面板并精简上下文栏`。
 
-验收结果（2026-12-01）：前端四项必验命令全部通过，118 项 Vitest（原 94 + 新增 24）、11 项模拟 Chromium E2E（排除 real FastAPI）通过；没有新增 npm 依赖。详见 [Stage C 验收记录](../evidence/product-v3-stage-c-verification.md)。后续阶段状态见下方。
+验收结果（2026-12-01）：前端四项必验命令全部通过，118 项 Vitest（原 94 + 新增 24）、11 项模拟 Chromium E2E（排除 real FastAPI）通过；没有新增 npm 依赖。详见 [Stage C 验收记录](../evidence/v3-upgrade/product-v3-stage-c-verification.md)。后续阶段状态见下方。
 
 ---
 
@@ -166,7 +166,7 @@ npm run build
 - 四项命令全部退出 0。
 - 完成原子提交：`feat(frontend): 支持报告内嵌 ECharts 交互图表及一键复制导出`。
 
-验收结果（2026-12-01）：前端四项必验命令通过，154 项 Vitest（原 118 + 新增 36）、12 项模拟 Chromium E2E（排除 real FastAPI）通过；复用 ECharts 6.0，未增加 npm 依赖。三类图表安全校验、流式实例保留、引用预览与回答复制/导出已交付。详见 [Stage D 验收记录](../evidence/product-v3-stage-d-verification.md)。Stage E 验收范围与结果见下方。
+验收结果（2026-12-01）：前端四项必验命令通过，154 项 Vitest（原 118 + 新增 36）、12 项模拟 Chromium E2E（排除 real FastAPI）通过；复用 ECharts 6.0，未增加 npm 依赖。三类图表安全校验、流式实例保留、引用预览与回答复制/导出已交付。详见 [Stage D 验收记录](../evidence/v3-upgrade/product-v3-stage-d-verification.md)。Stage E 验收范围与结果见下方。
 
 ---
 
@@ -197,11 +197,11 @@ npm run build
     2. 选 `3# 变频电机` 问“给出近一周运行状态报告” → 右侧规划面板自动展开实时推进、主对话无旁白/无重试自语、输出 6 章节解读报告 + 2～3 张可悬停看数的 ECharts 图表、答完自动收起右侧面板；
     3. 选 `3# 变频电机` 问“最近有没有异常？” → 默认查最近 1 小时并给出清晰中文结论。
 - [x] **归档验收证据与更新看板**：
-  - 写入 `docs/evidence/product-v3-upgrade-verification.md`；
+  - 写入 `docs/evidence/v3-upgrade/product-v3-upgrade-verification.md`；
   - 同步勾选本计划复选框并更新 `docs/progress/current-status.md`。
 
 ### E.3 验收标准
 - 全仓三端测试、Lint、Typecheck、Build、E2E 全部通过。
 - 完成原子提交：`feat: 完成 v3 产品化交互细节打磨与全栈验收留档`。
 
-验收结果（2026-12-01）：核心 139 项、后端 73 项、前端 177 项单测及 14 项模拟 Chromium E2E 全部通过；全仓/后端 Ruff、前端 Typecheck、Lint、Build 全部通过。全部 Stage A～E 的本轮授权范围完成，详见 [v3 完整验收记录](../evidence/product-v3-upgrade-verification.md)。真实模型三场景、Docker 与生产容量验证仍按该记录列出的边界单独复验。
+验收结果（2026-12-01）：核心 139 项、后端 73 项、前端 177 项单测及 14 项模拟 Chromium E2E 全部通过；全仓/后端 Ruff、前端 Typecheck、Lint、Build 全部通过。全部 Stage A～E 的本轮授权范围完成，详见 [v3 完整验收记录](../evidence/v3-upgrade/product-v3-upgrade-verification.md)。真实模型三场景、Docker 与生产容量验证仍按该记录列出的边界单独复验。

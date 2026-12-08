@@ -12,7 +12,7 @@
 
 | 阶段 | 优先级 | 目标 | 核心改动范围 | 建议节奏 | 状态 |
 |---|---|---|---|---|---|
-| **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
+| **Stage J** | **P0（首选）** | 端到端诊断基准评估框架（冻结任务集、工具轨迹与证据评分、质量×成本联合回归） | `tests/diagnosis_eval/`、`docs/evidence/v4.0-harness/harness-stage-j-verification.md` | 第 1 批交付 | ✅ 已验收 |
 | **Stage K** | **P0（核心）** | Turn 级增量检查点落盘、启动孤儿对账续跑、跨请求 `Idempotency-Key` 防重 | `src/tuagent/loop.py`、`agent.py`、`backend/alembic/versions/0002_*`、`backend/app/models/tables.py`、`runtime_service.py`、`api/v1/runs.py`、`main.py` | 第 1 批交付 | ✅ 已验收 |
 | **Stage L** | **P1（高价值）** | Token 精确窗口预算与分级上下文压缩、SDK 单 Run Token 硬上限、用户隔离历史归档检索工具 | `src/tuagent/context.py`、`loop.py`、`diagnosis/runner.py`、`backend/app/services/history_tool.py`、`agent_factory.py` | 第 2 批交付 | ✅ 已验收 |
 | **Stage M** | **P1（高价值）** | 模型 429/5xx 弹性退避、有界 SSE 队列、全局/用户并发速率限流、模型价目与日配额治理 | `src/tuagent/providers/resilient.py`、`backend/alembic/versions/0003_*`、`backend/app/services/quota_service.py`、`rate_limit.py`、`run_events.py`、`api/v1/users.py` | 第 2 批交付 | ✅ 已验收 |
@@ -38,7 +38,7 @@
 
 ### J.3 验收标准
 
-2026-12-07 已完成。20/20 道离线诊断任务、160 项核心测试与全仓 Ruff 均通过。详见 [Stage J 验收记录](../evidence/harness-stage-j-verification.md)。
+2026-12-07 已完成。20/20 道离线诊断任务、160 项核心测试与全仓 Ruff 均通过。详见 [Stage J 验收记录](../evidence/v4.0-harness/harness-stage-j-verification.md)。
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -46,7 +46,7 @@ python -m tests.diagnosis_eval.runner --mode offline-smoke
 ruff check .
 ```
 - 无新增根 `pyproject.toml` 依赖；不触碰真实 `dcma` 与 `backend/`、`frontend/`。
-- 将验证证据写入 `docs/evidence/harness-stage-j-verification.md`，勾选本阶段，更新 `docs/progress/current-status.md`，执行本地原子 `git commit`。
+- 将验证证据写入 `docs/evidence/v4.0-harness/harness-stage-j-verification.md`，勾选本阶段，更新 `docs/progress/current-status.md`，执行本地原子 `git commit`。
 
 ---
 
@@ -73,7 +73,7 @@ ruff check .
 
 ### K.3 验收标准
 
-2026-12-07 验收记录见 [Stage K 检查点、恢复与幂等重放](../evidence/harness-stage-k-verification.md)。
+2026-12-07 验收记录见 [Stage K 检查点、恢复与幂等重放](../evidence/v4.0-harness/harness-stage-k-verification.md)。
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -82,7 +82,7 @@ cd backend
 .venv\Scripts\pytest -v
 .venv\Scripts\ruff check .
 ```
-- 验证证据写入 `docs/evidence/harness-stage-k-verification.md`，更新 `docs/progress/current-status.md`，原子提交 Git。
+- 验证证据写入 `docs/evidence/v4.0-harness/harness-stage-k-verification.md`，更新 `docs/progress/current-status.md`，原子提交 Git。
 
 ---
 
@@ -104,7 +104,7 @@ cd backend
 
 ### L.3 验收标准
 
-2026-12-07 验收记录见 [Stage L 窗口预算、原始证据与历史检索](../evidence/harness-stage-l-verification.md)。
+2026-12-07 验收记录见 [Stage L 窗口预算、原始证据与历史检索](../evidence/v4.0-harness/harness-stage-l-verification.md)。
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -114,7 +114,7 @@ cd backend
 .venv\Scripts\pytest -v
 .venv\Scripts\ruff check .
 ```
-- 根 `pyproject.toml` 基础依赖保持仅 `pydantic>=2,<3`。证据写入 `docs/evidence/harness-stage-l-verification.md` 并原子提交。
+- 根 `pyproject.toml` 基础依赖保持仅 `pydantic>=2,<3`。证据写入 `docs/evidence/v4.0-harness/harness-stage-l-verification.md` 并原子提交。
 
 ---
 
@@ -138,9 +138,9 @@ cd backend
 
 ### M.3 验收标准
 
-2026-12-07 已完成，见 [Stage M 验收记录](../evidence/harness-stage-m-verification.md)。
+2026-12-07 已完成，见 [Stage M 验收记录](../evidence/v4.0-harness/harness-stage-m-verification.md)。
 
-同 Stage K 验收命令全部通过，新增测试覆盖 429 退避、首包后不重试、背压不卡死、配额超限与管理员 RBAC 拦截；证据写入 `docs/evidence/harness-stage-m-verification.md` 并原子提交。
+同 Stage K 验收命令全部通过，新增测试覆盖 429 退避、首包后不重试、背压不卡死、配额超限与管理员 RBAC 拦截；证据写入 `docs/evidence/v4.0-harness/harness-stage-m-verification.md` 并原子提交。
 
 ---
 
@@ -160,9 +160,9 @@ cd backend
   - 编写 `deploy/alerts.yml` 告警规则模板与 `backend/tests/test_observability.py`。
 
 ### N.3 验收标准
-核心与后端全套测试和 Ruff 通过；确认默认关闭 Flight Recorder 时无额外磁盘写入、开启后回放内容无明文密钥且非归属普通用户访问返回 404/403；证据写入 `docs/evidence/harness-stage-n-verification.md` 并原子提交。
+核心与后端全套测试和 Ruff 通过；确认默认关闭 Flight Recorder 时无额外磁盘写入、开启后回放内容无明文密钥且非归属普通用户访问返回 404/403；证据写入 `docs/evidence/v4.0-harness/harness-stage-n-verification.md` 并原子提交。
 
-2026-12-08 已完成，见 [Stage N 验收记录](../evidence/harness-stage-n-verification.md)。
+2026-12-08 已完成，见 [Stage N 验收记录](../evidence/v4.0-harness/harness-stage-n-verification.md)。
 
 ---
 
@@ -182,7 +182,7 @@ cd backend
   - 在本机执行离线多用户压测验收，在有 Docker 的主机补充容器运行态与恢复实测记录。
 
 ### O.3 验收标准
-核心与后端全套测试、Ruff 及 `deploy/validate_config.py` 全通过；压测脚本跑通并输出延迟/错误率/内存基线；证据写入 `docs/evidence/harness-stage-o-verification.md` 并原子提交。
+核心与后端全套测试、Ruff 及 `deploy/validate_config.py` 全通过；压测脚本跑通并输出延迟/错误率/内存基线；证据写入 `docs/evidence/v4.0-harness/harness-stage-o-verification.md` 并原子提交。
 
 ---
 
@@ -209,7 +209,7 @@ cd backend
    - python -m unittest discover -s tests -v
    - python -m tests.diagnosis_eval.runner --mode offline-smoke
    - ruff check .
-5. 将实测命令与结果写入 docs/evidence/harness-stage-j-verification.md，勾选 docs/plans/harness-engineering-plan.md 的 Stage J 项，更新 docs/progress/current-status.md，最后执行本地原子 git commit（不要 git push）。
+5. 将实测命令与结果写入 docs/evidence/v4.0-harness/harness-stage-j-verification.md，勾选 docs/plans/harness-engineering-plan.md 的 Stage J 项，更新 docs/progress/current-status.md，最后执行本地原子 git commit（不要 git push）。
 ```
 
 ### 指令 2：接着实施 Stage K（P0 · Turn 级增量检查点、崩溃自愈与跨请求幂等）
@@ -230,7 +230,7 @@ cd backend
    - ruff check .
    - backend/.venv/Scripts/pytest -v
    - backend/.venv/Scripts/ruff check .
-6. 将验证证据写入 docs/evidence/harness-stage-k-verification.md，勾选 Stage K，更新 docs/progress/current-status.md，执行本地原子 git commit（不要 git push）。
+6. 将验证证据写入 docs/evidence/v4.0-harness/harness-stage-k-verification.md，勾选 Stage K，更新 docs/progress/current-status.md，执行本地原子 git commit（不要 git push）。
 ```
 
 ### 指令 3：后续实施 Stage L（P1 · Token 精确预算压缩与只读历史归档检索）
@@ -242,11 +242,11 @@ cd backend
 1. 保持 src/tuagent/ 零新增外部依赖，保留 compact_tool_results 向后兼容；实现包含 system_prompt 与 tools Schema 估算、CJK/JSON 区分、ModelUsage.prompt_tokens 动态校准的 TokenBudgetCompactor（三级压缩，严禁改写原始 agent.history，确保 DiagnosisRecord 核验链路 100% 完整）。
 2. 在 Agent 与 _RunLoop 新增可选 max_total_tokens 参数，超限时收敛为 error_code='token_budget_exceeded'。
 3. 在 backend/app/services/ 新增只读工具 search_diagnosis_history 并由 AgentFactory 按当前 user_id 强隔离注册，仅检索当前用户已核验的 diagnosis_records，防 IDOR 越权。
-4. 补充 tests/test_token_budget.py 与 backend/tests/test_history_tool.py，运行核心+后端全部测试与 Ruff，写入 docs/evidence/harness-stage-l-verification.md，勾选 Stage L，更新进度看板并本地原子提交。
+4. 补充 tests/test_token_budget.py 与 backend/tests/test_history_tool.py，运行核心+后端全部测试与 Ruff，写入 docs/evidence/v4.0-harness/harness-stage-l-verification.md，勾选 Stage L，更新进度看板并本地原子提交。
 ```
 
 ### 指令 4：后续实施 Stage M / Stage N / Stage O（按同样范式逐阶段推进）
 
 ```text
-请先阅读 AGENTS.md、docs/progress/current-status.md、docs/architecture/harness-engineering-spec.md 与 docs/plans/harness-engineering-plan.md，本次仅实施 **Stage <M|N|O>**。严格按照对应章节的接口、迁移、安全隔离与依赖红线实现，补齐单元测试与集成测试，跑通全量测试与 Ruff 后将验证结果写入 docs/evidence/harness-stage-<m|n|o>-verification.md，勾选计划并更新 docs/progress/current-status.md，最后执行本地原子 git commit（不要 git push）。
+请先阅读 AGENTS.md、docs/progress/current-status.md、docs/architecture/harness-engineering-spec.md 与 docs/plans/harness-engineering-plan.md，本次仅实施 **Stage <M|N|O>**。严格按照对应章节的接口、迁移、安全隔离与依赖红线实现，补齐单元测试与集成测试，跑通全量测试与 Ruff 后将验证结果写入 docs/evidence/v4.0-harness/harness-stage-<m|n|o>-verification.md，勾选计划并更新 docs/progress/current-status.md，最后执行本地原子 git commit（不要 git push）。
 ```

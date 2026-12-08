@@ -75,7 +75,7 @@
 3. **默认 `trend_buckets` 聚焦 4 个核心绘图信号**：
    - 当调用方请求默认 8 信号（或 > 4 信号）时，`signal_stats` 照常返回全部请求信号的完整统计，但 `trend_buckets.signals` 优先包含前 4 个核心绘图信号（优先序：`dc_voltage`、`speed_actual`、`current_actual`、`motor_temp`，不足时按请求顺序补齐至 4 个）。
    - 若仍超 16 KB，`_bounded_content()` 弹出信号后若 `trend_buckets["signals"]` 为空，直接移除整个 `trend_buckets` 键（不留空对象）。
-   - **验收效果（2026-12-01）**：按本次用户明确要求，以 **`< 16 KB（零截断）`** 为门槛；7 天默认 8 信号、201,600 点离线样本回执实测 **13,769 字节**，一次扫表输出统计与四个核心趋势。原 `< 10 KB` 为初始体积估计，实际结果见 [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)。
+   - **验收效果（2026-12-01）**：按本次用户明确要求，以 **`< 16 KB（零截断）`** 为门槛；7 天默认 8 信号、201,600 点离线样本回执实测 **13,769 字节**，一次扫表输出统计与四个核心趋势。原 `< 10 KB` 为初始体积估计，实际结果见 [Stage F 验收](../evidence/v3.1-refinement/product-v3-1-stage-f-verification.md)。
 
 #### 1.3.3 对齐 `PlanArgs` 前后端校验（`src/tuagent/diagnosis/plan.py`）
 - 校验 `goal`、`step.title` 去空白后非空；校验 `steps` 中 `step.id` 唯一（防前端 `readPlan()` 静默丢弃整份规划）；

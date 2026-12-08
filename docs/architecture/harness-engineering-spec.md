@@ -122,7 +122,7 @@ tests/diagnosis_eval/
 python -m tests.diagnosis_eval.runner --mode offline-smoke
 
 # 真实模型多轮基准评测与 A/B 对照
-python -m tests.diagnosis_eval.runner --mode live --model deepseek-chat --trials 3 --out docs/evidence/eval-run.json --compare baseline.json
+python -m tests.diagnosis_eval.runner --mode live --model deepseek-chat --trials 3 --out docs/evidence/v4.0-harness/eval-run.json --compare baseline.json
 ```
 A/B 对比自动计算 `Δpass_rate`、`Δforbidden_tool_rate`、`Δp95_ms`、`Δcost_usd`，超出协议退化阈值时返回非零退出码。
 

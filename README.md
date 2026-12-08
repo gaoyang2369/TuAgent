@@ -191,7 +191,7 @@ npm run build
 npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 
-当前 v3.1 工作台将工具过程放入规划面板，开始分析自动展开、结束后收起，支持手动查看历史过程；主对话保留最终回答及交互图表。终期修复与回归结果见 [v3.1 收尾验收](docs/evidence/product-v3-1-final-cleanup-verification.md)。此前真实模型、PDF 和归档链路的历史验证见 [Phase 5 终期验收](docs/evidence/phase-5-final-acceptance.md)；本轮仅执行离线测试和模拟 E2E。
+当前 v3.1 工作台将工具过程放入规划面板，开始分析自动展开、结束后收起，支持手动查看历史过程；主对话保留最终回答及交互图表。终期修复与回归结果见 [v3.1 收尾验收](docs/evidence/v3.1-refinement/product-v3-1-final-cleanup-verification.md)。此前真实模型、PDF 和归档链路的历史验证见 [Phase 5 终期验收](docs/evidence/web-platform/phase-5/phase-5-final-acceptance.md)；本轮仅执行离线测试和模拟 E2E。
 
 复现本轮 Lint 基线时，全仓 Ruff 使用 0.15.21，后端 Ruff 使用 0.17.6；较新 Ruff 对既有 SDK 的风格检查存在差异，具体环境见验收报告。
 

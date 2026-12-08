@@ -1380,7 +1380,7 @@ for (const width of [1280, 390]) {
     expect(audit.requests.filter((c) => c.path.endsWith("/runs"))).toHaveLength(1);
     await expect(page.locator("body")).toHaveAttribute("data-spoken", "流式诊断已完成，母线电压需现场复核。");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: `../docs/evidence/images/web-voice-${width}.png` });
+    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/web-voice-${width}.png` });
     await stop.click();
     await expect(page.getByText("可继续追问")).toBeVisible();
     await page.getByRole("button", { name: "语音待命" }).click();

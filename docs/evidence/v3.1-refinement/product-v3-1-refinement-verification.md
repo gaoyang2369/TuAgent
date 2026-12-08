@@ -62,4 +62,4 @@ Stage F～G 计划中的授权任务全部完成。Stage F 的交付及证据见
 
 `git diff --name-only -- src backend tests pyproject.toml frontend/package.json frontend/package-lock.json` 无输出，确认 SDK、后端及依赖未变更。未增加遥测写入或跨用户查询路径；后端既有鉴权/IDOR/只读库隔离与 Stage F 净化后证据核验测试全部通过。
 
-已同步 [v3.1 实施计划](../plans/product-v3-1-refinement-plan.md)、[总计划](../plans/web-platform-plan.md) 与 [进度看板](../progress/current-status.md)。本次为一个 Stage G 原子本地提交，不推送远端。后续真实模型与 Docker 运行态验收不在本轮模拟回归结果中。
+已同步 [v3.1 实施计划](../../plans/product-v3-1-refinement-plan.md)、[总计划](../../plans/web-platform-plan.md) 与 [进度看板](../../progress/current-status.md)。本次为一个 Stage G 原子本地提交，不推送远端。后续真实模型与 Docker 运行态验收不在本轮模拟回归结果中。

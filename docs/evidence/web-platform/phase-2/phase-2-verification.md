@@ -11,7 +11,7 @@
 
 ## MySQL 实库迁移
 
-本次执行 `Test-Path -LiteralPath backend/.env` 返回 `False`。按任务指定的迁移条件跳过远端 DDL。8 张业务表与远端 Alembic 版本 `0001` 尚待实库验证。上次成功选库和健康检查的结果见 [Phase 1 验证记录](phase-1-verification.md)。
+本次执行 `Test-Path -LiteralPath backend/.env` 返回 `False`。按任务指定的迁移条件跳过远端 DDL。8 张业务表与远端 Alembic 版本 `0001` 尚待实库验证。上次成功选库和健康检查的结果见 [Phase 1 验证记录](../phase-1/phase-1-verification.md)。
 
 ## 会话、SSE 与事务
 

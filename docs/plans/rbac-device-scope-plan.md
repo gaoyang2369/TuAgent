@@ -99,7 +99,7 @@ cd backend
   - 新增「负责设备」列与设备分配弹窗（复选框多选 `DEV-01`～`DEV-04`），保存后即时刷新用户列表。
 - [x] **单测、E2E 与证据留档**：
   - 补齐前端 Vitest 权限/设备分配单测与 Playwright 模拟 E2E 回归（覆盖 1280px / 390px 无横向溢出）。
-  - 写入验收证据 `docs/evidence/rbac-device-scope-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
+  - 写入验收证据 `docs/evidence/v5.0-rbac/rbac-device-scope-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
 
 ### P3.2 验收标准
 ```powershell

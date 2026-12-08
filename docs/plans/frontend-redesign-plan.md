@@ -58,7 +58,7 @@
 - 现有页面在浏览器中打开不回归，且全站原生 `<select>` 双箭头问题已修复。
 - 遵循 `AGENTS.md` 完成原子 Git 提交（如 `feat(frontend): 建立精密极简风设计令牌、自研原语与实时证据解析层`）。
 
-2026-12-01 Stage 1 验收完成：四项命令全部通过，56 项单测（原有 23 + 新增 33）、5 项现有页面浏览器回归通过；独立原语检查覆盖选择/菜单/浮层/拖拽与单箭头计算样式。记录见 [Stage 1 验证证据](../evidence/frontend-redesign-stage-1.md)。
+2026-12-01 Stage 1 验收完成：四项命令全部通过，56 项单测（原有 23 + 新增 33）、5 项现有页面浏览器回归通过；独立原语检查覆盖选择/菜单/浮层/拖拽与单箭头计算样式。记录见 [Stage 1 验证证据](../evidence/ui-v2-redesign/stage-1/frontend-redesign-stage-1.md)。
 
 ---
 
@@ -85,7 +85,7 @@
 - 实机浏览器验收 `/login`、`/manuals`、`/reports` 页面：视觉留白克制、零冗余宣传文字、零双箭头、窄屏适配正常。
 - 原子提交 Git。
 
-2026-12-01 Stage 2 验收完成：按顺序执行 typecheck / lint / test / build / E2E（排除 real FastAPI），均退出 0；**60 项单测、8 项 Chromium E2E** 通过。检查 1280×800、700×844、390×844 视口，工作台内部结构与既有 E2E 选择器均未修改。详见 [Stage 2 验证证据](../evidence/frontend-redesign-stage-2.md)。当时 Stage 3 尚待执行；本次完成情况见下文。
+2026-12-01 Stage 2 验收完成：按顺序执行 typecheck / lint / test / build / E2E（排除 real FastAPI），均退出 0；**60 项单测、8 项 Chromium E2E** 通过。检查 1280×800、700×844、390×844 视口，工作台内部结构与既有 E2E 选择器均未修改。详见 [Stage 2 验证证据](../evidence/ui-v2-redesign/stage-2/frontend-redesign-stage-2.md)。当时 Stage 3 尚待执行；本次完成情况见下文。
 
 ---
 
@@ -121,7 +121,7 @@
 - [x] Stage 2 审阅修补：dialog 使用 margin: auto 居中；报告摘要三行截断。
 - [x] 单测、E2E 与截图留档：76 项 Vitest、10 项模拟契约 E2E（排除 real FastAPI）通过；五项命令均退出 0。
 
-2026-12-01 Stage 3 验收完成。1280×800 下默认 803px 对话列 + 420px 检查器，收起检查器后对话列 1224px；390×844 下纵向检查器无横向溢出。原有 60 项单测保持通过，新增 16 项；E2E 保留原有 8 项覆盖并按微胶囊/分析 Tab 新交互调整选择器，新增 2 项。截图、自动显隐策略及验证范围见 [Stage 3 验收记录](../evidence/frontend-redesign-stage-3.md)。命令面板在后续 Stage 4 交付。
+2026-12-01 Stage 3 验收完成。1280×800 下默认 803px 对话列 + 420px 检查器，收起检查器后对话列 1224px；390×844 下纵向检查器无横向溢出。原有 60 项单测保持通过，新增 16 项；E2E 保留原有 8 项覆盖并按微胶囊/分析 Tab 新交互调整选择器，新增 2 项。截图、自动显隐策略及验证范围见 [Stage 3 验收记录](../evidence/ui-v2-redesign/stage-3/frontend-redesign-stage-3.md)。命令面板在后续 Stage 4 交付。
 
 ## Stage 4：细节抛光与快捷命令面板
 
@@ -129,6 +129,6 @@
 - [x] 波形时间窗按归档 > 会话 > 推断回退，支持显式设备源配不限时间；调整采样点胶囊下方间距。
 - [x] 零新增依赖的原生 dialog CommandPalette；Ctrl+K / ⌘K 与搜索按钮、关键词过滤、键盘执行、按角色导航、新建会话与最近会话切换。
 - [x] 模态关闭/焦点恢复、失败反馈及重复触发防护；93 项单测和 11 项 E2E 全部通过，五项命令退出 0。
-- [x] 更新进度看板及 [Stage 4 验收记录](../evidence/frontend-redesign-stage-4.md)，附桌面/移动命令面板截图。
+- [x] 更新进度看板及 [Stage 4 验收记录](../evidence/ui-v2-redesign/stage-4/frontend-redesign-stage-4.md)，附桌面/移动命令面板截图。
 
 2026-12-01 UI v2 Stage 1～4 全部收官；未修改后端、SDK、API 契约或 npm 依赖。

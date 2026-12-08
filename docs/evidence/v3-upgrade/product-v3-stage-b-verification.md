@@ -36,5 +36,5 @@
 
 - 本次未修改 `src/tuagent/`、根 `tests/`、`frontend/`、根 `pyproject.toml`、数据库模型或迁移脚本；无需新增迁移，不变更历史表默认值。
 - 业务数据库测试使用临时 SQLite 与 Alembic；遥测/模型使用离线替身，没有向 `dcma` 写入任何数据，也没有调用真实模型或访问真实业务库。
-- [API 契约](../architecture/api-contract.md) 已同步会话默认值、设备字段、元数据 TTL、规划 SSE 与 Trace 过滤/汇总语义。
+- [API 契约](../../architecture/api-contract.md) 已同步会话默认值、设备字段、元数据 TTL、规划 SSE 与 Trace 过滤/汇总语义。
 - 前端消费、真实模型输出行为及真实 MySQL/浏览器端到端验收留待 Stage C～E；本阶段仅做原子本地提交，不推送。

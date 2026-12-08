@@ -19,6 +19,6 @@
 
 4 项新增浏览器用例通过实际 AudioWorklet 输入合成音频，验证输出 WAV、按住说话单次提交、按运行匹配最终回答、停止播报和释放轨道。监控页在 390px 下由唤醒词连说启动一次带当前设备的会话。游客场景通过 KWS Worker 的上游接口替身触发唤醒，沿普通 runs 链路取得权限答复，并播放服务端返回的测试 MP3。工作台在两个宽度均显示停止播报按钮，页面无横向溢出。[1280px 工作台](images/web-voice-1280.png) · [390px 工作台](images/web-voice-390.png)
 
-采用计划允许的原生 Web Audio 能量 VAD。KWS 和 AudioWorklet 资源在启用麦克风后加载。本地模型可选，缺省使用有声短句联网匹配。前端依赖清单和锁文件保持原版本。[配置与模型放置说明](../architecture/web-voice-interaction-spec.md#6-v51-启用与本地唤醒模型部署)
+采用计划允许的原生 Web Audio 能量 VAD。KWS 和 AudioWorklet 资源在启用麦克风后加载。本地模型可选，缺省使用有声短句联网匹配。前端依赖清单和锁文件保持原版本。[配置与模型放置说明](../../architecture/web-voice-interaction-spec.md#6-v51-启用与本地唤醒模型部署)
 
 本轮语音识别与合成上游使用模拟响应，KWS 浏览器测试验证 Worker 加载与调用协议。真实 WASM 模型命中率、现场麦克风回声、云 ASR/TTS 延迟与音质仍待实测。构建保留既有 ECharts 分包体积提示，后端 SQLite 迁移保留旧匿名 CHECK 提示。

@@ -12,8 +12,8 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage H** | 新增轻量全厂快照接口 `GET /api/v1/telemetry/overview` 与合并事件查询 `events?code_field=all`，保障 5s 轮询低延迟与单次扫表 | `backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`、`backend/tests/`、`docs/architecture/api-contract.md` | ✅ 已完成，见 [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md) |
-| **Stage I** | 落地独立 `/monitor` 实时监控页、4 设备状态带、KPI 摘要、ECharts 双联同步波形 + 故障/报警 `markLine`/`markArea` 标注、长窗包络下钻、Live 自动暂停与 `/workspace` 双向联动 | `frontend/src/api/telemetry.ts`、`types.ts`、`lib/telemetrySignals.ts`、`lib/monitorChart.ts`、`components/Chart.tsx`、`AppLayout.tsx`、`SessionContext.tsx`、`Monitor*.tsx`、`pages/MonitorPage.tsx`、`WorkspacePage.tsx`、`main.tsx`、`styles.css`、`frontend/e2e/` | ✅ 已完成，见 [Stage I 验收](../evidence/realtime-monitor-verification.md) |
+| **Stage H** | 新增轻量全厂快照接口 `GET /api/v1/telemetry/overview` 与合并事件查询 `events?code_field=all`，保障 5s 轮询低延迟与单次扫表 | `backend/app/services/telemetry_service.py`、`backend/app/api/v1/telemetry.py`、`backend/tests/`、`docs/architecture/api-contract.md` | ✅ 已完成，见 [Stage H 验收](../evidence/v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md) |
+| **Stage I** | 落地独立 `/monitor` 实时监控页、4 设备状态带、KPI 摘要、ECharts 双联同步波形 + 故障/报警 `markLine`/`markArea` 标注、长窗包络下钻、Live 自动暂停与 `/workspace` 双向联动 | `frontend/src/api/telemetry.ts`、`types.ts`、`lib/telemetrySignals.ts`、`lib/monitorChart.ts`、`components/Chart.tsx`、`AppLayout.tsx`、`SessionContext.tsx`、`Monitor*.tsx`、`pages/MonitorPage.tsx`、`WorkspacePage.tsx`、`main.tsx`、`styles.css`、`frontend/e2e/` | ✅ 已完成，见 [Stage I 验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md) |
 
 ---
 
@@ -49,9 +49,9 @@ cd backend
 .venv\Scripts\ruff check .
 ```
 - 全部测试与 Lint 退出 0；无新增 Python 依赖；无数据库表结构修改；无对 `dcma` 的写操作。
-- 将验证记录写入 `docs/evidence/realtime-monitor-stage-h-verification.md`，勾选本阶段任务，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
+- 将验证记录写入 `docs/evidence/v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md`，勾选本阶段任务，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
 
-2026-12-01 验收：核心 145 项、后端 114 项与两端 Ruff 全部退出 0。已用离线调用计数验证四台设备同一事务点查、15 秒缓存与单次双字段范围扫描；未执行真实 `dcma` 延迟基准，`<100ms` 目标留待真实环境实测。详见 [Stage H 验证记录](../evidence/realtime-monitor-stage-h-verification.md)。
+2026-12-01 验收：核心 145 项、后端 114 项与两端 Ruff 全部退出 0。已用离线调用计数验证四台设备同一事务点查、15 秒缓存与单次双字段范围扫描；未执行真实 `dcma` 延迟基准，`<100ms` 目标留待真实环境实测。详见 [Stage H 验证记录](../evidence/v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md)。
 
 ---
 
@@ -100,9 +100,9 @@ npm run build
 npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 - 全仓三端单测、Ruff、TypeScript、ESLint、生产构建与模拟 E2E 全部通过；无新增 npm/Python 依赖。
-- 将验证证据写入 `docs/evidence/realtime-monitor-verification.md`，勾选本计划全部完成项，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
+- 将验证证据写入 `docs/evidence/v3.2-realtime-monitor/realtime-monitor-verification.md`，勾选本计划全部完成项，更新 `docs/progress/current-status.md`，执行原子本地 `git commit`（不 `git push`）。
 
-2026-12-01 验收：核心 145、后端 114、前端 187 项单测与 22 项模拟 E2E 全通过，所有指定验证命令退出 0；桌面、移动与长窗截图已核验，1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与相关文档，零新增依赖。详见 [Stage I 验证记录](../evidence/realtime-monitor-verification.md)。
+2026-12-01 验收：核心 145、后端 114、前端 187 项单测与 22 项模拟 E2E 全通过，所有指定验证命令退出 0；桌面、移动与长窗截图已核验，1280 / 1050 / 700 / 390px 无横向溢出。仅修改前端与相关文档，零新增依赖。详见 [Stage I 验证记录](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md)。
 
 ## P0/P1 实机精修（2026-12-01）
 
@@ -114,4 +114,4 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 - [x] 真实 dcma 只读基准：热 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，现有时间索引命中 range。
 - [ ] 性能长尾复验：all_events 40 次中 5 次超过 100ms，最大 5368.70ms（连接/事务启动 5336.46ms），尚未实现逐次 <100ms。
 
-实现、样本、限制及截图见 [精修验收记录](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01)。未改依赖、数据库结构或写入 dcma。
+实现、样本、限制及截图见 [精修验收记录](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01)。未改依赖、数据库结构或写入 dcma。

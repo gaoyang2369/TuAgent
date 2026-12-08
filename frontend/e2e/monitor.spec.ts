@@ -63,7 +63,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(wave).toContainText("F30002");
     await page.mouse.move(0, 0);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: `../docs/evidence/images/realtime-monitor-${viewport.width === 1280 ? "desktop" : "mobile"}.png`, fullPage: true });
+    await page.screenshot({ path: `../docs/evidence/v3.2-realtime-monitor/images/realtime-monitor-${viewport.width === 1280 ? "desktop" : "mobile"}.png`, fullPage: true });
     await page.getByRole("button", { name: "选择 2# 变频电机" }).click();
     await expect(page.getByRole("button", { name: "选择 2# 变频电机" })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "15m", exact: true }).click();
@@ -113,7 +113,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     expect(box.height).toBeLessThanOrEqual(Math.min(420, viewport.height * 0.7));
     expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     expect(await popover.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await page.screenshot({ path: `../docs/evidence/images/realtime-monitor-custom-${viewport.width === 1280 ? "desktop" : "mobile"}.png` });
+    await page.screenshot({ path: `../docs/evidence/v3.2-realtime-monitor/images/realtime-monitor-custom-${viewport.width === 1280 ? "desktop" : "mobile"}.png` });
     for (const label of ["实际转速", "实际电流", "电机温度"]) await popover.getByRole("checkbox", { name: label, exact: true }).uncheck();
     await expect(popover.getByRole("checkbox", { checked: true })).toHaveCount(1);
     await expect(popover.getByRole("checkbox", { name: "直流母线电压", exact: true })).toBeDisabled();
@@ -140,7 +140,7 @@ test("Stage I seven-day aggregates drill from an actual event bar and respond at
   expect(audit.calls.filter((call) => call.path.endsWith("/events") || call.path.endsWith("/series"))).toHaveLength(0);
   await chart.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: "../docs/evidence/images/realtime-monitor-week.png", fullPage: true });
+  await page.screenshot({ path: "../docs/evidence/v3.2-realtime-monitor/images/realtime-monitor-week.png", fullPage: true });
   const box = (await chart.boundingBox())!;
   await chart.click({ position: { x: 60 + (box.width - 115) * 7 / 12 - 6, y: 480 } });
   await expect(page.getByRole("button", { name: "返回 7d 总览" })).toBeVisible();

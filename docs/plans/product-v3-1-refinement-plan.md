@@ -51,7 +51,7 @@
   - 覆盖 `SummaryArgs` 接受 `300.0` 且拒绝 `300.5`；覆盖 `PlanArgs` 唯一 ID 与整数 ID 兼容；
   - 覆盖 `tool_sanitizer` 净化后不含 `simulator`/`模拟`/`dictionary_consistency_only`/`simulation_assumption` 且 `submit_diagnosis_record` 核验仍 100% 通过。
 
-验收结果：核心 **145** 项、后端 **78** 项测试及两端 Ruff 全部通过；7 天默认 8 信号回执 **13,769 字节**，未截断。详见 [Stage F 验收证据](../evidence/product-v3-1-stage-f-verification.md)。
+验收结果：核心 **145** 项、后端 **78** 项测试及两端 Ruff 全部通过；7 天默认 8 信号回执 **13,769 字节**，未截断。详见 [Stage F 验收证据](../evidence/v3.1-refinement/product-v3-1-stage-f-verification.md)。
 
 ### F.3 验收标准
 ```powershell
@@ -92,7 +92,7 @@ cd backend
 - [x] **补充单测与 E2E，完成全栈验证与留档**：
   - 补充前端 Vitest 单测覆盖规划收敛、重试折叠与中文错误码、0 工具不自动弹面板、`parseReportChart` 放宽规则与 `scale: true`、中断内联归位、停止保留文本、设备 Popover 复位等；
   - 跑通全仓三端完整验证（核心 `unittest` + `ruff`、后端 `pytest` + `ruff`、前端 `typecheck` + `lint` + `test` + `build` + `test:e2e`）；
-  - 写入 `docs/evidence/product-v3-1-refinement-verification.md`，勾选本计划全部完成项并更新 `docs/progress/current-status.md`。
+  - 写入 `docs/evidence/v3.1-refinement/product-v3-1-refinement-verification.md`，勾选本计划全部完成项并更新 `docs/progress/current-status.md`。
 
 ### G.3 验收标准
 ```powershell
@@ -106,4 +106,4 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 - 全仓三端测试、Lint、Typecheck、Build 与模拟 E2E 全部退出 0。
 - 完成原子本地 `git commit`（不 `git push`）。
 
-验收结果：核心 **145** 项、后端 **78** 项、前端 **199** 项单测与 **19** 项模拟 E2E 全部通过；根目录/后端 Ruff、TypeScript、ESLint、生产构建均退出 0。Stage G 仅修改前端与文档，无新增 npm 依赖。真实模型复验不包含在本轮按指令排除 `real FastAPI` 的验收内。详见 [v3.1 完整验证记录](../evidence/product-v3-1-refinement-verification.md)。
+验收结果：核心 **145** 项、后端 **78** 项、前端 **199** 项单测与 **19** 项模拟 E2E 全部通过；根目录/后端 Ruff、TypeScript、ESLint、生产构建均退出 0。Stage G 仅修改前端与文档，无新增 npm 依赖。真实模型复验不包含在本轮按指令排除 `real FastAPI` 的验收内。详见 [v3.1 完整验证记录](../evidence/v3.1-refinement/product-v3-1-refinement-verification.md)。

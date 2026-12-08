@@ -10,7 +10,7 @@
 | `python -m tests.diagnosis_eval.runner --mode offline-smoke` | 0 | 20/20 题通过，自动对比离线基线，四项门禁均通过 |
 | `ruff check .` | 0 | `All checks passed!` |
 
-烟测生成 `build/diagnosis_eval/offline-smoke.json` 和同名 Markdown。JSON 保留逐题每次试验的断言、工具序列、轮数、耗时、Token 与费用。两种报告均列出全量、dev 和 holdout 汇总。原始回复、密钥及连接配置不写入报告。[冻结基线](../../tests/diagnosis_eval/baseline_offline.json) · [指标与门禁协议](../../tests/diagnosis_eval/protocol_v1.json)
+烟测生成 `build/diagnosis_eval/offline-smoke.json` 和同名 Markdown。JSON 保留逐题每次试验的断言、工具序列、轮数、耗时、Token 与费用。两种报告均列出全量、dev 和 holdout 汇总。原始回复、密钥及连接配置不写入报告。[冻结基线](../../../tests/diagnosis_eval/baseline_offline.json) · [指标与门禁协议](../../../tests/diagnosis_eval/protocol_v1.json)
 
 ## 基准结果
 
@@ -25,13 +25,13 @@
 | P95 单题耗时 | 10.079 ms，基线 7.151 ms，差值 +2.928 ms |
 | 模型 Token / 估算费用 | 0 / 0 USD |
 
-题集覆盖 F30002 母线过压、F07011 超温伴 A07910 前兆、F07900 堵转、零事件、无采样、未收录代码、未选设备和纯手册查询。故障题在同窗安排两次触发，核验最近一次的时间、行 ID 与物理量。24 小时和 7 天报告各核对一次完整窗口读取、六个章节、状态时长、双序列事件数、母线电压趋势与空桶。题集与两份快照用 LF 归一化 SHA-256 冻结。[任务集](../../tests/diagnosis_eval/tasks_v1.json)
+题集覆盖 F30002 母线过压、F07011 超温伴 A07910 前兆、F07900 堵转、零事件、无采样、未收录代码、未选设备和纯手册查询。故障题在同窗安排两次触发，核验最近一次的时间、行 ID 与物理量。24 小时和 7 天报告各核对一次完整窗口读取、六个章节、状态时长、双序列事件数、母线电压趋势与空桶。题集与两份快照用 LF 归一化 SHA-256 冻结。[任务集](../../../tests/diagnosis_eval/tasks_v1.json)
 
 ## 退化拦截与多轮口径
 
 - 正反例均走 SDK 实际回执。篡改数值、单位、触发行、同码引文或页码，替换归档状态，重复整窗读取、截断回执、错位标签、空桶填零，均触发相应断言失败。
 - 对同一冻结协议、任务顺序、模式及试验次数进行 A/B 比较。通过率下降或禁用工具违例率上升即拦截。P95 增量超过 150 ms 与基线 50% 中的较大值、估算费用增幅超过 20% 也拦截。门禁指标缺失时拦截。四个阈值均覆盖边界与越界测试。注入退化脚本时 CLI 保留两份报告并返回 1。
-- 使用本地模型替身走多轮评测路径。同一澄清题第一次成功、第二次失败时，`pass@1=1`、`pass^2=0`、总体通过率为 0.5。两次共 220 Token，测试单价下费用为 0.0005 USD。任一模型轮未报告 usage，整次及整组用量与费用显示缺失。[回归测试](../../tests/test_diagnosis_eval.py)
+- 使用本地模型替身走多轮评测路径。同一澄清题第一次成功、第二次失败时，`pass@1=1`、`pass^2=0`、总体通过率为 0.5。两次共 220 Token，测试单价下费用为 0.0005 USD。任一模型轮未报告 usage，整次及整组用量与费用显示缺失。[回归测试](../../../tests/test_diagnosis_eval.py)
 
 ## Live 使用范围
 

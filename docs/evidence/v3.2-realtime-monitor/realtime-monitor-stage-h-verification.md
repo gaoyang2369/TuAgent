@@ -27,7 +27,7 @@
 
 ## 3. 自动化证据覆盖
 
-测试入口：[backend/tests/test_realtime_monitor.py](../../backend/tests/test_realtime_monitor.py)。
+测试入口：[backend/tests/test_realtime_monitor.py](../../../backend/tests/test_realtime_monitor.py)。
 
 | 验证项 | 核验结果 |
 |---|---|

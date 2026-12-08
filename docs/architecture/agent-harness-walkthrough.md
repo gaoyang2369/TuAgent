@@ -88,7 +88,7 @@
 |---|---|---|
 | [脚本模型与离线测试](../../tests/fakes.py)、[证据核验回归](../../tests/test_diagnosis_record.py) | 当模型返回指定调用时，系统会不会拒绝错源、错值、错时间或错引文？ | 模型的行为已写在脚本里。断言证明程序行为，无法估算真实模型第一次就选对工具的概率。 |
 | [手册题集](../../tests/manual_eval/questions_v2.json)、[冻结协议](../../tests/manual_eval/protocol_v2.json)、[评分脚本](../../tests/manual_eval/evaluate_v2.py) | 给定手册语料，改变检索策略，模型可见的证据有没有改善？耗时和误收怎样变化？ | v2 共 48 题，10 道开发题、38 道当时的盲测题，限定具体手册、版次、固件和语言。协议固定语料及评测条件，正式比较关闭规则降级。已公开的盲测题可用于回归，再调参后需另留新题验证泛化。 |
-| [真实全栈验收](../evidence/phase-5-final-acceptance.md) | 从浏览器到真实模型、业务库和归档，是否实际跑通过一次？ | 当时的一次验收观察到 7 轮、11 次工具调用、19 条消息、1 份归档，累计 155,203 Token。输入包含模拟设备遥测和合成测试 PDF。这是单次观测值。 |
+| [真实全栈验收](../evidence/web-platform/phase-5/phase-5-final-acceptance.md) | 从浏览器到真实模型、业务库和归档，是否实际跑通过一次？ | 当时的一次验收观察到 7 轮、11 次工具调用、19 条消息、1 份归档，累计 155,203 Token。输入包含模拟设备遥测和合成测试 PDF。这是单次观测值。 |
 
 ### 用盲测数据学会读指标
 
@@ -128,7 +128,7 @@
 | 如何约束费用？ | 按 run 限轮数、工具数和总时长（Web 默认 180 秒），裁剪过大的工具结果、压缩旧回执，并按 run 和 session 统计已回报 Token。 | 这些是间接约束。仓库未接入模型价目、金额结算、每用户日/月额度或按 Token 消耗实时硬停。同样的 7 轮，重复传入很长的历史，消耗可以大不相同。 [Web 配置](../../backend/app/core/config.py) · [诊断默认值](../../src/tuagent/diagnosis/runner.py) |
 | 怎样启动、升级和回滚？ | Compose 编排前后端及可选的业务 MySQL，命名卷保存业务数据和文件。启动脚本等待业务库、执行 `alembic upgrade head` 后启动服务；SQL 迁移提供 downgrade。 | 应用需单实例、单 worker。首版迁移如果回退到 base 会删表。数据库迁移回退、旧版应用发布、模型/Prompt 灰度是三件事，仓库只提供前者的脚本与部署说明，缺少分流、观察和自动回滚的发布链路。 [Compose](../../docker-compose.yml) · [启动脚本](../../deploy/start_backend.py) · [部署与回滚说明](deployment.md) |
 
-**上线验证到哪一步？** 仓库留有本机浏览器、真实模型和数据库的全栈验收，以及容器配置静态核验。Docker 构建、代理运行和重启后的持久化仍待在 Docker 主机实测。另一次真实库只读基准中，热缓存 overview 的 10 次最大值为 96.00 ms；一笔 1 小时事件查询用了 5,368.70 ms，其中连接与事务启动用了 5,336.46 ms。这个例子解释了为什么总耗时变大时值得先拆段计时。这里测的是遥测读取，不能拿来估计模型生成延迟或生产并发容量。 [部署验收](../evidence/phase-5-final-acceptance.md) · [真实库基准与逐次样本](../evidence/realtime-monitor-verification.md)
+**上线验证到哪一步？** 仓库留有本机浏览器、真实模型和数据库的全栈验收，以及容器配置静态核验。Docker 构建、代理运行和重启后的持久化仍待在 Docker 主机实测。另一次真实库只读基准中，热缓存 overview 的 10 次最大值为 96.00 ms；一笔 1 小时事件查询用了 5,368.70 ms，其中连接与事务启动用了 5,336.46 ms。这个例子解释了为什么总耗时变大时值得先拆段计时。这里测的是遥测读取，不能拿来估计模型生成延迟或生产并发容量。 [部署验收](../evidence/web-platform/phase-5/phase-5-final-acceptance.md) · [真实库基准与逐次样本](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md)
 
 ## 维护时，改动会落在哪一层？
 

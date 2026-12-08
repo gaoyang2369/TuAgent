@@ -68,9 +68,9 @@ FastAPI 的 `/docs`、`/redoc` 和 `/openapi.json` 是既有公开文档路由�
 
 已人工查看并确认两张 2640×1650 高清截图不含真实账号、密码或内网地址：
 
-- [真实工作台](../assets/live-workbench.png)：模拟设备数据与模型报告，明确说明合成手册的使用边界。
-- [PDF 原文预览](../assets/live-manual-preview.png)：测试文档标识、版式、页码与浏览器预览。
+- [真实工作台](../../../assets/live-workbench.png)：模拟设备数据与模型报告，明确说明合成手册的使用边界。
+- [PDF 原文预览](../../../assets/live-manual-preview.png)：测试文档标识、版式、页码与浏览器预览。
 
-[README](../../README.md) 已升级为全栈入口；[部署说明](../architecture/deployment.md) 提供 Compose/外部库/迁移/持久化命令；[展示与简历资料](../product/showcase-and-resume-brief.md) 提供五条项目亮点、面试问答和两分钟脚本。状态与计划已同步。
+[README](../../../../README.md) 已升级为全栈入口；[部署说明](../../../architecture/deployment.md) 提供 Compose/外部库/迁移/持久化命令；[展示与简历资料](../../../product/showcase-and-resume-brief.md) 提供五条项目亮点、面试问答和两分钟脚本。状态与计划已同步。
 
 未覆盖：Docker/Nginx 容器运行、真实厂家大 PDF 和在线向量模型、生产设备控制、多用户容量与长期稳定性。遥测为数据库中的模拟源；工具证据核验只能验证引用与回执一致，不能把候选因果解释升级为现场确认。后续生产化需补齐上述环境验证，保持单实例约束，并配置 HTTPS、备份与正式手册。

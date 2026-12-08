@@ -13,7 +13,7 @@
 
 ## 断点前后的可观测结果
 
-在模型准备进入第三轮时暂停它。此时第二轮的 `submit_diagnosis_record` 已获接受，原 HTTP 请求仍在等待。读取会话和 Trace，再用 SQLite backup 复制已提交的数据库。对副本启动独立 FastAPI lifespan，由它执行启动对账。原实例随后在自己的数据库中清理测试运行。[后端恢复与幂等测试](../../backend/tests/test_checkpoint_and_idempotency.py)
+在模型准备进入第三轮时暂停它。此时第二轮的 `submit_diagnosis_record` 已获接受，原 HTTP 请求仍在等待。读取会话和 Trace，再用 SQLite backup 复制已提交的数据库。对副本启动独立 FastAPI lifespan，由它执行启动对账。原实例随后在自己的数据库中清理测试运行。[后端恢复与幂等测试](../../../backend/tests/test_checkpoint_and_idempotency.py)
 
 | 观察点 | 结果 |
 |---|---|
@@ -26,8 +26,8 @@
 
 ## 事务与取消边界
 
-- SDK 新增 4 项测试，覆盖两轮消息切片、逐轮与累计用量、已配对回执、取消时的 `outcome_unknown / not_started`、超时补齐、回调提交期间的取消，以及回调异常以 `checkpoint_error` 结束后继续运行。[SDK 检查点测试](../../tests/test_checkpoint.py)
-- 归档插入触发数据库错误时，失败轮的消息和归档一起回滚。已提交的首轮仍有 3 条消息和 5 Token，终态报告 `persistence_error` 并允许续跑。该断言取代旧的整次运行回滚预期。[事务回归测试](../../backend/tests/test_conversations.py)
+- SDK 新增 4 项测试，覆盖两轮消息切片、逐轮与累计用量、已配对回执、取消时的 `outcome_unknown / not_started`、超时补齐、回调提交期间的取消，以及回调异常以 `checkpoint_error` 结束后继续运行。[SDK 检查点测试](../../../tests/test_checkpoint.py)
+- 归档插入触发数据库错误时，失败轮的消息和归档一起回滚。已提交的首轮仍有 3 条消息和 5 Token，终态报告 `persistence_error` 并允许续跑。该断言取代旧的整次运行回滚预期。[事务回归测试](../../../backend/tests/test_conversations.py)
 - 同一运行两轮复用同一 submit 调用 ID 时，两条已接受的工具回执均保留，数据库及正常 SSE 各出现一份归档。重放使用当前用户仍可访问的消息与归档。正常流保留在结算时发送归档通知的顺序。
 
 ## 迁移与部署范围
@@ -40,6 +40,6 @@
 | `downgrade 0001` | `0001` | 0 条异常 |
 | `upgrade head` | `0002` | 0 条异常 |
 
-带历史 Trace 的回归另行核对旧行在升级和降级后保留、新键初始为 NULL，以及联合索引的列序。MySQL 方言离线生成了双向 DDL，核对了毫秒时间精度、区分大小写的键、两个唯一索引及降级删除的六列。[可回滚迁移](../../backend/alembic/versions/0002_checkpoint_and_idempotency.py)
+带历史 Trace 的回归另行核对旧行在升级和降级后保留、新键初始为 NULL，以及联合索引的列序。MySQL 方言离线生成了双向 DDL，核对了毫秒时间精度、区分大小写的键、两个唯一索引及降级删除的六列。[可回滚迁移](../../../backend/alembic/versions/0002_checkpoint_and_idempotency.py)
 
-本次未连接真实 MySQL、dcma 或外网模型。部署时先将目标业务库升级至 `0002`，再以单 ASGI Worker 启动。恢复范围是最近已提交的完整轮次，首轮检查点之前的进程中断可能需要重新提问；已经提交最终回复的会话可直接读取该回复。[API 契约](../architecture/api-contract.md) · [表结构](../architecture/database-schema.md)
+本次未连接真实 MySQL、dcma 或外网模型。部署时先将目标业务库升级至 `0002`，再以单 ASGI Worker 启动。恢复范围是最近已提交的完整轮次，首轮检查点之前的进程中断可能需要重新提问；已经提交最终回复的会话可直接读取该回复。[API 契约](../../architecture/api-contract.md) · [表结构](../../architecture/database-schema.md)
