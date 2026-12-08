@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Mic, Radio, Square } from "lucide-react";
+import { Mic, Radio } from "lucide-react";
 import type { VoiceAssistant, VoiceState, VoiceView } from "../lib/voice/assistant";
 
 const labels: Record<VoiceState, string> = {
@@ -42,17 +42,14 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
       onClick={(e) => { if (e.detail === 0) assistant.record(); }}>
       <Mic size={14} />{view.state === "LISTENING" ? "结束录音" : thinking ? "中止分析" : "按住说话"}
     </button>
-    {(view.opening || view.state !== "OFF") && <span className="voice-status" role="status">
+    {(view.opening || view.state !== "OFF") && <span className="voice-status" data-standby={view.state === "STANDBY"} role="status">
       {view.opening ? "正在准备麦克风…" : labels[view.state]}
-      {view.state === "STANDBY" && (view.local ? " · 本地唤醒" : " · 联网识别")}
+      {view.state === "STANDBY" && (view.wakeMode === "local_wasm" ? " · 本地唤醒" : view.wakeMode === "server_ws" ? (view.socketReady ? " · 实时唤醒" : " · 正在连接") : " · 联网识别")}
     </span>}
     {showLevel && <span className="voice-level">
       <meter aria-label="麦克风输入电平" min={0} max={1} value={view.level} />
       {view.level ? "收音" : "静音"}
     </span>}
-    {view.state === "SPEAKING" && <button type="button" onClick={() => assistant.stopSpeaking()}><Square size={12} />停止播报</button>}
-    {view.state === "LISTENING" && <button type="button" onClick={() => assistant.cancelRecording()}>取消录音</button>}
-    {view.state === "FOLLOW_UP" && !view.standby && <button type="button" onClick={() => assistant.close()}>结束追问</button>}
     {view.caption && <small className="voice-caption" aria-live="polite">{view.caption}</small>}
     {view.error && <small role="alert" className="voice-error">{view.error}</small>}
   </div>;

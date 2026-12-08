@@ -13,15 +13,15 @@ async function microphone(rate: number, limit = 16000 * 4) {
     createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }) };
   const stream = { getTracks: () => [{ stop: vi.fn() }] };
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => stream } });
-  const clip = vi.fn(), heard = vi.fn(), level = vi.fn();
-  const capture = new VoiceCapture(context as unknown as AudioContext, limit, clip, heard, level);
+  const clip = vi.fn(), heard = vi.fn(), level = vi.fn(), pcm = vi.fn();
+  const capture = new VoiceCapture(context as unknown as AudioContext, limit, clip, heard, level, pcm);
   await capture.open(new AbortController().signal);
   function feed(seconds: number, value: number) {
     const samples = new Float32Array(Math.round(rate * seconds)).fill(value);
     for (let start = 0; start < samples.length; start += 1024)
       port.onmessage({ data: samples.subarray(start, start + 1024) });
   }
-  return { feed, capture, clip, heard, level };
+  return { feed, capture, clip, heard, level, pcm };
 }
 
 it("linearly interpolates non-integer sample positions and preserves 16 kHz input", () => {
@@ -79,5 +79,22 @@ it.each([16000, 48000])("reports normalized input levels in 100 ms windows at %i
   level.mockClear();
   feed(0.2, 1);
   expect(level).not.toHaveBeenCalled();
+  capture.close();
+});
+
+it.each([16000, 44100, 48000])("streams contiguous 100 ms PCM windows at %i Hz and retains the command onset", async (rate) => {
+  const { capture, feed, pcm, clip } = await microphone(rate);
+  capture.reset("stream");
+  feed(0.25, 0.5);
+  expect(pcm).toHaveBeenCalledTimes(2);
+  const buffer = pcm.mock.calls[0][0];
+  expect(buffer.byteLength).toBe(3200);
+  expect(new DataView(buffer).getInt16(0, true)).toBe(16383);
+  capture.reset("command");
+  feed(0.35, 0.25); feed(0.99, 0);
+  expect(clip).not.toHaveBeenCalled();
+  feed(0.01, 0);
+  expect(clip.mock.calls[0][0][0]).toBe(0.5);
+  expect(pcm).toHaveBeenCalledTimes(2);
   capture.close();
 });

@@ -1,0 +1,77 @@
+.voice-overlay {
+  --edge-a: #16cdd4;
+  --edge-b: #457bff;
+  --tempo: 2s;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+}
+.voice-overlay:is([data-state="RECOGNIZING"], [data-state="RECOGNIZING_STOP"], [data-state="THINKING"]) {
+  --edge-a: #4c8dff; --edge-b: #8a64db; --tempo: 3s;
+}
+.voice-overlay[data-state="SPEAKING"] { --edge-a: #22bf99; --edge-b: #49b5ee; --tempo: 3.6s; }
+.voice-overlay[data-state="FOLLOW_UP"] { --edge-a: #8accc5; --edge-b: #8dbbd7; --tempo: 5s; }
+.voice-edges, .voice-pulse { position: absolute; inset: 0; }
+.voice-edges {
+  background: linear-gradient(110deg, var(--edge-a), var(--edge-b), var(--edge-a));
+  background-size: 240% 240%;
+  mask-image: linear-gradient(to right, #000b, transparent 20px, transparent calc(100% - 20px), #000b),
+    linear-gradient(to bottom, #000b, transparent 24px, transparent calc(100% - 24px), #000b);
+  opacity: calc(.65 + var(--voice-level) * .35);
+  animation: voice-flow var(--tempo) ease-in-out infinite alternate;
+}
+.voice-pulse { animation: voice-wake-flash 420ms ease-out both; }
+.voice-island {
+  position: absolute; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  background: rgb(247 252 255 / 88%); color: #183447;
+  border: 1px solid rgb(255 255 255 / 95%); border-radius: 28px;
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 7px 30px #15365027, 0 0 0 1px #508a9b30;
+}
+.voice-orb {
+  width: 34px; height: 34px; flex: none; border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, white, transparent 37%),
+    radial-gradient(circle at 65% 78%, var(--edge-b), transparent 68%), var(--edge-a);
+  transform: scale(calc(.93 + var(--voice-level) * .19));
+  box-shadow: 0 0 calc(6px + var(--voice-level) * 10px) color-mix(in srgb, var(--edge-a) 45%, transparent);
+  animation: voice-orb var(--tempo) ease-in-out infinite alternate;
+}
+.voice-island-copy { display: grid; min-width: 0; max-width: 42ch; gap: 2px; }
+.voice-island-copy strong { font-size: 13px; font-weight: 650; }
+.voice-island-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #4c6574; }
+.voice-island button {
+  pointer-events: auto; flex: none; display: grid; place-items: center; padding: 0; width: 33px; height: 33px;
+  border-radius: 50%; border: 1px solid #cee0e7; background: #ffffffce; color: #204b65; cursor: pointer;
+}
+.voice-island button:focus-visible { outline: 2px solid var(--edge-b); outline-offset: 2px; }
+.voice-island button:hover { background: white; }
+.voice-wave { display: flex; gap: 2px; align-items: center; height: 24px; flex: none; }
+.voice-wave i {
+  width: 3px; height: calc(3px + var(--bar) * (5px + var(--voice-level) * 16px));
+  border-radius: 3px; background: linear-gradient(var(--edge-a), var(--edge-b));
+  animation: voice-wave calc(var(--tempo) / 2) ease-in-out infinite alternate;
+}
+.voice-status[data-standby="true"]::before {
+  content: ""; display: inline-block; margin-right: 5px; width: 6px; height: 6px; border-radius: 50%;
+  background: #309e92; box-shadow: 0 0 5px #47bdaf70;
+}
+@keyframes voice-flow { to { background-position: 100% 100%; } }
+@keyframes voice-wave { to { transform: scaleY(.55); } }
+@keyframes voice-orb { to { filter: brightness(1.10); rotate: 32deg; } }
+@keyframes voice-wake-flash {
+  from { box-shadow: inset 0 0 5px 1px var(--edge-a); opacity: .85; }
+  to { box-shadow: inset 0 0 32px 8px var(--edge-b); opacity: 0; }
+}
+.composer-region[data-voice-active="true"] { padding-bottom: max(86px, calc(66px + env(safe-area-inset-bottom))); }
+.voice-overlay[data-awaiting-speech="true"] { animation: voice-idle-fade 8s linear both; }
+@keyframes voice-idle-fade { 0%, 96% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .voice-overlay[data-awaiting-speech="true"], .voice-overlay *, .voice-overlay *::before { animation: none; transition: none; }
+  .voice-orb { transform: none; box-shadow: none; }
+  .voice-wave i { height: calc(5px + var(--bar) * 13px); }
+  .voice-edges { opacity: .75; }
+}

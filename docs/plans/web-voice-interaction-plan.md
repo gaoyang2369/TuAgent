@@ -15,7 +15,7 @@
 | **Stage V1** | 后端可插拔 `VoiceService`（OpenAI 兼容 ASR/TTS）、口播摘要净化器、工业热词纠偏与限流接口 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`speech_sanitizer.py`、`api/v1/voice.py`、`api/v1/router.py`、`backend/.env.example`、`backend/tests/test_voice.py` | ✅ 已验收 |
 | **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ✅ 已验收 |
 | **Stage V2.1** | 实机联调修复：上游错误日志与精准中文诊断提示、真实采样率 16kHz 重采样、`manual`/`vad` 静音策略与按住说话竞态修复、唤醒词近音容错及可选本地 `sherpa-onnx` ASR 提供方 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`frontend/src/lib/voice/recorder.ts`、`wakeWord.ts`、`assistant.ts`、`components/VoiceControl.tsx`、对应单测与文档 | ✅ 已验收 |
-| **Stage V3（v5.2）** | 实时流式关键词唤醒（WebSocket KWS）、本地离线极速转写与连接池优化、待命静音防误报、类“小爱同学”全屏边缘流动光效 + 柔光玻璃悬浮岛 + 动态呼吸光球 | `backend/app/services/local_sherpa_kws.py`、`local_sherpa_asr.py`、`voice_service.py`、`api/v1/voice.py`、`scripts/setup_local_voice.py`、`deploy/nginx.conf`、`frontend/vite.config.ts`、`frontend/src/lib/voice/*`、`components/VoiceOverlay.tsx`、`VoiceControl.tsx`、`styles.css`、单测与 E2E | ⏳ 规划冻结，待实施 |
+| **Stage V3（v5.2）** | 实时流式关键词唤醒（WebSocket KWS）、本地离线极速转写与连接池优化、待命静音防误报、类“小爱同学”全屏边缘流动光效 + 柔光玻璃悬浮岛 + 动态呼吸光球 | `backend/app/services/local_sherpa_kws.py`、`local_sherpa_asr.py`、`voice_service.py`、`api/v1/voice.py`、`scripts/setup_local_voice.py`、`deploy/nginx.conf`、`frontend/vite.config.ts`、`frontend/src/lib/voice/*`、`components/VoiceOverlay.tsx`、`VoiceControl.tsx`、`voice-overlay.css`、单测与 E2E | ✅ V3.1、V3.2 已验收 |
 
 > **未来可选扩展（Stage V4，按需单开）**：`companion/` Windows 本地常驻唤醒伴侣（系统托盘离线监听唤醒词 + `127.0.0.1` 通知已开页面或自动拉起浏览器）。当前 v5.2 聚焦 Web 内嵌极致体验，暂不实施桌面伴侣。
 
@@ -44,22 +44,22 @@
   - 覆盖 `/voice/config` 新增字段、票据签发/一次性消费/过期/无效拒绝、WS 握手 `4401` / 同用户顶替 `4409` / 流式音频推送命中 `wake` 与 `reset`、连接池复用与关闭、以及 KWS 未配置时自动降级 `server_asr`。
 
 ### V3.2 前端流式唤醒客户端、待命静音防误报与类小爱全屏唤醒感知
-- [ ] **WebSocket 实时流式唤醒客户端（`frontend/src/lib/voice/wakeSocket.ts`、`recorder.ts`、`api/voice.ts`）**：
+- [x] **WebSocket 实时流式唤醒客户端（`frontend/src/lib/voice/wakeSocket.ts`、`recorder.ts`、`api/voice.ts`）**：
   - `voiceApi` 增加 `wakeTicket()`，更新 `VoiceConfig` 类型（`kws_mode`、`asr_provider`）。
   - `VoiceCapture` 新增 `stream` 采集模式（或待命帧回调）：按 ~100ms 切块重采样为 16kHz Int16 PCM 供流式 WS 发送，同时维持实时 `level` 音量回调。
   - 实现 `WakeSocketClient`：取票 → 建连 → 推送二进制 PCM 帧 → 接收 `wake` 回调 → 发送 `reset` → 断线最多 3 次指数退避重连，失败时平滑降级到 `server_asr`。
-- [ ] **状态机重构与待命防误报（`frontend/src/lib/voice/assistant.ts`、`wakeWord.ts`）**：
+- [x] **状态机重构与待命防误报（`frontend/src/lib/voice/assistant.ts`、`wakeWord.ts`）**：
   - 接入三级唤醒优先级：`local_wasm` → `server_ws` → `server_asr`。
   - `STANDBY` 态彻底静默过滤空串、纯标点与单字无意义语气词（绝不弹红色 `voice-error`）；`server_asr` 降级待命态增加 1.5s 提交冷却防 429。
   - `server_ws` 命中 `wake` 后**零停顿瞬间唤醒**：播报双音提示音 → 触发 `wakePulse` 信号 → 无缝进入 `LISTENING` 录下用户紧接说出的指令 → 停顿 1.0s 自动转写并回填输入框/提交；支持取消口令（“取消/算了/没事了”）优雅退出，8s 未说话温柔淡出回落待命不报错。
   - `wakeWord.ts` 补充常见近音别名。
-- [ ] **类“小爱同学”全屏边缘流动光效 + 柔光玻璃悬浮岛 + 动态呼吸光球（`frontend/src/components/VoiceOverlay.tsx`、`VoiceControl.tsx`、`styles.css`、`WorkspacePage.tsx`、`MonitorPage.tsx`）**：
+- [x] **类“小爱同学”全屏边缘流动光效 + 柔光玻璃悬浮岛 + 动态呼吸光球（`frontend/src/components/VoiceOverlay.tsx`、`VoiceControl.tsx`、`styles.css`、`WorkspacePage.tsx`、`MonitorPage.tsx`）**：
   - 新增 `VoiceOverlay.tsx`，在 `WorkspacePage` 与 `MonitorPage` 挂载：
     - `OFF` / `STANDBY` 态完全隐藏，零视觉干扰；
     - 激活态（`LISTENING` / `RECOGNIZING` / `THINKING` / `RECOGNIZING_STOP` / `SPEAKING` / `FOLLOW_UP`）显示全屏四周流动渐变光带（`pointer-events: none`、`z-index: 40`、唤醒脉冲闪光）、底部柔光毛玻璃悬浮岛、随 `--voice-level` 实时跳动的动态呼吸光球、5 柱声波条、实时转写字幕及快捷操作按钮（结束收音/取消/停止播报/结束追问）。
   - `VoiceControl.tsx` 状态标签区分「待命中 · 本地唤醒 / 实时唤醒 / 联网识别」，展示克制待命微光点。
   - 严格兼容 `prefers-reduced-motion` 与 1280px / 390px 零横向溢出。
-- [ ] **单测、E2E 与视觉验收**：
+- [x] **单测、E2E 与视觉验收**：
   - 新增 Vitest 单测覆盖 WS 流式唤醒建连/命中/断线降级、待命空串与纯标点静默不报错、唤醒后取消口令与超时静默回落、`VoiceOverlay` 各状态可见性与交互按钮。
   - 新增 Playwright Chromium E2E 与截图验收（覆盖唤醒后全屏边缘光效 + 底部柔光浮岛在 1280px 与 390px 下的视觉效果与零横向溢出）。
   - 更新 `docs/evidence/v5.1-web-voice/web-voice-interaction-verification.md` 与 `docs/progress/current-status.md`。

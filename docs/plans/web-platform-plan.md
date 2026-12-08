@@ -170,3 +170,5 @@
 - [x] 浏览器语音反馈。工作台和监控页显示麦克风电平、转写等待状态、空结果提示和未命中唤醒词的短时字幕。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
 
 - [x] Stage V3.1。实时唤醒 WS、一次性票据与本地 CPU 模型部署。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)
+
+- [x] Stage V3.2。三级唤醒、实时 PCM 采集及全屏语音反馈。[浏览器验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32)

@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import VoiceOverlay from "../components/VoiceOverlay";
 import VoiceControl from "../components/VoiceControl";
 import { useVoiceAssistant } from "../lib/voice/useVoiceAssistant";
 import { takeVoiceDraft } from "../lib/voice/handoff";
@@ -668,7 +669,7 @@ function ActiveConversation({
             </div>
           )}
         </div></div>
-        <div className="composer-region">
+        <div className="composer-region" data-voice-active={voice.view.state !== "OFF" && voice.view.state !== "STANDBY"}>
           <ErrorNotice error={sourcesError} />
           <SessionContext session={session} sources={sources} disabled={running || action.busy}
             onChange={(changes) => {
@@ -679,6 +680,7 @@ function ActiveConversation({
               });
             }} />
           <VoiceControl {...voice} />
+          <VoiceOverlay {...voice} />
         <form className="composer" onSubmit={submit}>
           <textarea
             autoFocus={!initial.id}

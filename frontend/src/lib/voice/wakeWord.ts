@@ -1,7 +1,7 @@
 import workerUrl from "./kws-worker.js?url&no-inline";
 
 const wakeAliases: Record<string, string[]> = {
-  "你好小图": ["你好小涂", "你好小兔", "你好小途"],
+  "你好小图": ["你好小涂", "你好小兔", "你好小途", "你好小土", "你好小杜", "你好小头"],
   "小图小图": ["小涂小涂", "小图助手"],
 };
 
@@ -15,7 +15,17 @@ export function wakeQuestion(text: string, words: string[], aliases = wakeAliase
     const prefix = trimmed.match(new RegExp(filler.source + pattern));
     if (prefix) return trimmed.slice(prefix[0].length).replace(leading, "").trim();
   }
+  // A standalone 小图 must end at a word boundary (never match 小图表).
+  if (words.includes("你好小图")) {
+    const short = trimmed.match(new RegExp(filler.source + "小图(?=$|[\\s，,。.!！?？、：:])"));
+    if (short) return trimmed.slice(short[0].length).replace(leading, "").trim();
+  }
   return null;
+}
+
+export function normalizeSpokenIntent(text: string) {
+  const cleaned = text.trim().replace(/^[\s\p{P}~～]+|[\s\p{P}~～]+$/gu, "");
+  return /^[嗯啊哦呃唉]$/.test(cleaned) ? "" : cleaned;
 }
 
 // One isolated classic worker per enabled microphone. Model data stays outside the app bundle.

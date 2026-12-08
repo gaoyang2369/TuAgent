@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import VoiceOverlay from "../components/VoiceOverlay";
 import VoiceControl from "../components/VoiceControl";
 import { useVoiceAssistant } from "../lib/voice/useVoiceAssistant";
 import { handoffVoice } from "../lib/voice/handoff";
@@ -93,6 +94,7 @@ function MonitorView({ table, devices, canDiagnose, windowName, onSelect }: { ta
   return <div className="monitor-page">
     <header className="monitor-toolbar"><div className="monitor-title"><h1>实时监控</h1><button className={`monitor-live ${live ? "is-live" : ""}`} onClick={live ? () => { setPaused(true); data.cancel(); } : restore} aria-label={live ? "暂停实时" : "恢复实时"}>{live ? <Pause size={12} /> : <Play size={12} />}{statusText}</button><time className="monitor-read-time">{beijingTime(snapshot?.latest_timestamp_ms)}</time></div>
       <VoiceControl {...voice} />
+      <VoiceOverlay {...voice} />
       <div className="monitor-toolbar-actions"><div className="monitor-windows" role="group" aria-label="监控时间窗">{(Object.keys(MONITOR_WINDOWS) as MonitorWindow[]).map((window) => <button key={window} aria-pressed={windowName === window} onClick={() => onSelect(table, window)}>{window}</button>)}</div><button aria-label="刷新监控数据" title="刷新监控数据" onClick={() => { overview.refresh(); data.refresh(); }}><RefreshCw size={15} className={data.loading ? "spinning" : ""} /></button>{canDiagnose && <button className="primary monitor-diagnose" disabled={busy} onClick={() => void diagnose()}><Sparkles size={14} />AI 诊断</button>}</div>
     </header>
     <div className="monitor-body">

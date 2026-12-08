@@ -1482,3 +1482,55 @@ test("voice input shows mic level, pending recognition, empty result and standby
   await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
   expect(audit.requests.filter((r) => r.path.endsWith("/runs"))).toHaveLength(0);
 });
+
+
+for (const width of [1280, 390]) {
+  test(`V3 streaming wake captures the next command at ${width}px`, async ({ page }) => {
+    const audit = await fixtures(page);
+    const uploads = await mockVoice(page, "查询电压");
+    await page.setViewportSize({ width, height: 840 });
+    await page.route("**/api/v1/voice/config", (r) => r.fulfill({ json: {
+      enabled: true, asr_available: true, asr_provider: "local_sherpa", kws_mode: "server_ws",
+      tts_mode: "browser", wake_words: ["你好小图", "小图小图"], max_audio_bytes: 1048576,
+    } }));
+    await page.route("**/voice/wake/ticket", r => r.fulfill({ json: { ticket: "fixture-ticket" } }));
+    let frames = 0, resets = 0;
+    let wake!: () => void;
+    await page.routeWebSocket("**/voice/wake/ws?ticket=fixture-ticket", ws => {
+      wake = () => ws.send(JSON.stringify({ type: "wake", keyword: "你好小图" }));
+      ws.onMessage(msg => {
+        if (typeof msg === "string") { if (JSON.parse(msg).type === "reset") resets++; }
+        else { expect(msg.byteLength).toBe(3200); frames++; }
+      });
+      ws.send(JSON.stringify({ type: "ready" }));
+    });
+    await page.goto("/workspace?session=session-1");
+    const overlay = page.locator(".voice-overlay"), island = page.getByRole("region", { name: "语音助手" });
+    await expect(overlay).toHaveCount(0);
+    await page.getByRole("button", { name: "语音待命" }).click();
+    await expect(page.getByText("待命中 · 实时唤醒")).toBeVisible();
+    await expect.poll(() => frames).toBeGreaterThan(1);
+    expect(uploads()).toBe(0);
+    await expect(overlay).toHaveCount(0);
+    wake();
+    await expect(overlay).toHaveAttribute("data-state", "LISTENING");
+    await expect(island).toBeVisible();
+    await expect(overlay.locator("[data-wake-pulse]")).toBeVisible();
+    await expect.poll(() => resets).toBeGreaterThan(0);
+    expect(await overlay.evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const box = (await island.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const send = (await page.getByRole("button", { name: "开始诊断" }).boundingBox())!;
+    expect(send.y + send.height).toBeLessThanOrEqual(box.y);
+    await page.screenshot({ path: `../docs/evidence/v5.1-web-voice/images/v52-stream-wake-${width}.png` });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await overlay.locator(".voice-edges").evaluate(el => getComputedStyle(el).animationName)).toBe("none");
+    await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+    await expect(page.getByRole("button", { name: "停止播报" })).toBeVisible();
+    expect(uploads()).toBe(1);
+    expect(audit.requests.filter(r => r.path.endsWith("/runs"))).toHaveLength(1);
+    expect(audit.errors).toEqual([]);
+  });
+}

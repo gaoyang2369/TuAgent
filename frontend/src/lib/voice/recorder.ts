@@ -32,23 +32,28 @@ export function wav(samples: Float32Array) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+export type CaptureMode = "paused" | "vad" | "manual" | "stream" | "command";
+
 export class VoiceCapture {
   private stream?: MediaStream;
   private node?: AudioWorkletNode;
   private source?: MediaStreamAudioSourceNode;
-  private mode: "paused" | "vad" | "manual" = "paused";
+  private mode: CaptureMode = "paused";
   private frames: Float32Array[] = [];
   private preroll: Float32Array[] = [];
   private length = 0;
   private quiet = 0;
   private voicedSamples = 0;
   private readonly inputLimit: number;
+  private readonly streamWindow: Float32Array;
+  private streamOffset = 0;
   private floor = 0.0015;
   private levelSamples = 0;
   private levelEnergy = 0;
   constructor(private context: AudioContext, outputLimit: number,
     private onClip: (samples: Float32Array) => void, private onSpeech: () => void,
-    private onLevel: (level: number) => void) {
+    private onLevel: (level: number) => void, private onPCM?: (frame: ArrayBuffer) => void) {
+    this.streamWindow = new Float32Array(Math.round(context.sampleRate / 10));
     this.inputLimit = Math.floor(outputLimit * context.sampleRate / sampleRate);
   }
 
@@ -67,8 +72,11 @@ export class VoiceCapture {
   }
 
   reset(mode: typeof this.mode) {
+    // Keep recent input across the WS round trip so a joined command retains its onset.
+    if (!(this.mode === "stream" && mode === "command")) this.preroll = [];
     this.mode = mode;
-    this.frames = []; this.preroll = []; this.length = this.quiet = 0; this.voicedSamples = 0;
+    this.streamOffset = 0;
+    this.frames = []; this.length = this.quiet = 0; this.voicedSamples = 0;
     if (mode === "paused") {
       this.levelEnergy = this.levelSamples = 0;
       this.onLevel(0);
@@ -88,9 +96,30 @@ export class VoiceCapture {
       this.onLevel(Math.round(Math.max(0, Math.min(1, 1 + db / 60)) * 100) / 100);
       this.levelEnergy = this.levelSamples = 0;
     }
+    if (this.mode === "stream") {
+      this.preroll.push(frame);
+      if (this.preroll.length > Math.ceil(0.3 * this.context.sampleRate / frame.length)) this.preroll.shift();
+      let offset = 0;
+      while (offset < frame.length) {
+        const count = Math.min(frame.length - offset, this.streamWindow.length - this.streamOffset);
+        this.streamWindow.set(frame.subarray(offset, offset + count), this.streamOffset);
+        this.streamOffset += count;
+        offset += count;
+        if (this.streamOffset === this.streamWindow.length) {
+          const samples = resampleTo16k(this.streamWindow, this.context.sampleRate);
+          const buffer = new ArrayBuffer(samples.length * 2);
+          const pcm = new DataView(buffer);
+          samples.forEach((s, i) => pcm.setInt16(i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+          this.onPCM?.(buffer);
+          this.streamOffset = 0;
+        }
+      }
+      return;
+    }
+    const auto = this.mode !== "manual";
     const voiced = rms > Math.max(0.0045, this.floor * 3);
     if (!voiced && !this.voicedSamples) this.floor = this.floor * 0.95 + rms * 0.05;
-    if (!voiced && !this.voicedSamples && this.mode === "vad") {
+    if (!voiced && !this.voicedSamples && auto) {
       this.preroll.push(frame);
       if (this.preroll.length > Math.ceil(0.19 * this.context.sampleRate / frame.length)) this.preroll.shift();
       return;
@@ -102,19 +131,24 @@ export class VoiceCapture {
     }
     this.frames.push(frame); this.length += frame.length;
     this.quiet = voiced ? 0 : this.quiet + frame.length;
-    const threshold = this.mode === "vad" ? Math.round(this.context.sampleRate * 0.35) : 1;
+    const threshold = this.speechThreshold();
     const before = this.voicedSamples;
     if (voiced) this.voicedSamples += frame.length;
     if (before < threshold && this.voicedSamples >= threshold) this.onSpeech();
 
     if (this.length >= this.inputLimit ||
-        (this.mode === "vad" && this.quiet >= Math.round(this.context.sampleRate * 1.1))) this.finish();
+        (auto && this.quiet >= Math.round(this.context.sampleRate * (this.mode === "command" ? 1 : 1.1)))) this.finish();
+  }
+
+  private speechThreshold() {
+    if (this.mode === "manual") return 1;
+    return Math.round(this.context.sampleRate * (this.mode === "command" ? 0.12 : 0.35));
   }
 
   finish() {
     if (this.mode === "paused") return;
-    if (this.mode === "vad" && this.voicedSamples < Math.round(this.context.sampleRate * 0.35)) {
-      this.reset("vad");
+    if (this.mode !== "manual" && this.voicedSamples < this.speechThreshold()) {
+      this.reset(this.mode);
       return;
     }
     const clip = new Float32Array(Math.min(this.length, this.inputLimit));
@@ -125,6 +159,7 @@ export class VoiceCapture {
     }
     this.reset("paused");
     this.onClip(resampleTo16k(clip, this.context.sampleRate));
+    return true;
   }
 
   close() {

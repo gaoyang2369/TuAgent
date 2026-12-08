@@ -114,7 +114,7 @@ it("shows only the latest standby miss for three seconds without waking", async 
   await assistant.open(true);
   vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "车间背景" }).mockResolvedValueOnce({ text: "设备正常" });
   await utterance();
-  expect(states).toContain("RECOGNIZING");
+  expect(states).not.toContain("RECOGNIZING");
   expect(assistant.view).toMatchObject({ state: "STANDBY", caption: "已听到「车间背景」，未命中唤醒词" });
   await vi.advanceTimersByTimeAsync(2000);
   await utterance();
@@ -130,6 +130,7 @@ it("keeps the accepted question caption when an earlier miss would expire", asyn
   await assistant.open(true);
   vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "背景" }).mockResolvedValueOnce({ text: "你好小图，查电压" });
   await utterance();
+  await vi.advanceTimersByTimeAsync(1500);
   await utterance();
   await vi.advanceTimersByTimeAsync(3000);
   expect(assistant.view.caption).toBe("查电压");
@@ -233,7 +234,8 @@ it.each(["VOICE_ASR_TIMEOUT", "RATE_LIMITED", "network", "empty"])("keeps the mi
   else asr.mockRejectedValueOnce(code === "network" ? new TypeError("Failed to fetch") : new ApiError(code === "RATE_LIMITED" ? 429 : 504, code, "请稍后再试"));
   await utterance();
   expect(assistant.view.state).toBe("STANDBY");
-  expect(assistant.view.error).not.toBe("");
+  expect(assistant.view.error).toBe("");
+  await vi.advanceTimersByTimeAsync(1500);
   expect(track.stop).not.toHaveBeenCalled();
   asr.mockResolvedValueOnce({ text: "嗯，请问你好小兔，查询转速" });
   await utterance();
@@ -259,4 +261,52 @@ it("uses only aliases for configured wake words and preserves the original quest
   expect(wakeQuestion("请介绍你好小涂。", ["你好小图"])).toBeNull();
   expect(wakeQuestion("小图助手", ["你好小图"])).toBeNull();
   expect(wakeQuestion("啊小土你好，查电压", ["自定义"], { 自定义: ["小土你好"] })).toBe("查电压");
+});
+
+it.each(["", "。？！", "…嗯。", "啊", "哦", "呃", "唉"])("silently filters standby noise %j and throttles fallback uploads", async (text) => {
+  await assistant.open(true);
+  vi.mocked(voiceApi.transcribe).mockResolvedValue({ text });
+  await utterance(); await utterance();
+  expect(voiceApi.transcribe).toHaveBeenCalledTimes(1);
+  expect(assistant.view).toMatchObject({ state: "STANDBY", error: "", caption: "" });
+  expect(question).not.toHaveBeenCalled();
+});
+
+it.each(["取消。", "算了", "没事了！", "超时"])("returns quietly after wake and %s", async (reply) => {
+  await assistant.open(true);
+  vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "你好小图" });
+  await utterance();
+  expect(assistant.view).toMatchObject({ state: "LISTENING", wakePulse: 1 });
+  if (reply === "超时") await vi.advanceTimersByTimeAsync(8000);
+  else {
+    vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: reply });
+    await utterance();
+  }
+  expect(assistant.view).toMatchObject({ state: "STANDBY", caption: "", error: "" });
+  expect(question).not.toHaveBeenCalled();
+});
+
+it("matches wake aliases and prefers the whole repeated wake phrase", () => {
+  for (const prefix of ["你好小头", "你好小土", "你好小杜", "小图", "小图，小图"])
+    expect(wakeQuestion(prefix + "，查电压", ["你好小图", "小图小图"])).toBe("查电压");
+});
+
+it("uses WASM first and downgrades failed WS tickets to the paced ASR standby", async () => {
+  const cfg = await voiceApi.config(new AbortController().signal);
+  vi.mocked(voiceApi.config).mockResolvedValue({ ...cfg, kws_mode: "server_ws" });
+  const tickets = vi.spyOn(voiceApi, "wakeTicket").mockRejectedValue(new Error("offline"));
+  vi.mocked(openWakeDetector).mockResolvedValueOnce({ detect: vi.fn() });
+  await assistant.open(true);
+  expect(assistant.view.wakeMode).toBe("local_wasm");
+  expect(tickets).not.toHaveBeenCalled();
+  assistant.close();
+  await assistant.open(true);
+  expect(assistant.view.wakeMode).toBe("server_ws");
+  await utterance(); expect(voiceApi.transcribe).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3500);
+  expect(tickets).toHaveBeenCalledTimes(4);
+  expect(assistant.view).toMatchObject({ state: "STANDBY", wakeMode: "server_asr", error: "" });
+  vi.mocked(voiceApi.transcribe).mockResolvedValueOnce({ text: "你好小图" });
+  await utterance();
+  expect(assistant.view.state).toBe("LISTENING");
 });
