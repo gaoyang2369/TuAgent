@@ -35,9 +35,9 @@
 
 ## 2. 最近完成项
 
-- **2026-12-08 · 复用既有业务库的迁移**。补充从私有迁移包恢复上传手册、基线与语音模型到首次部署空卷的命令，以及单实例切换顺序。[同机 MySQL 迁移说明](../architecture/deployment.md)
+- **2026-12-08 · Linux Docker 部署与迁移指南精简重写**。重构 [部署与迁移指南](../architecture/deployment.md)，合并重复章节，以“同机已有业务 MySQL 迁移”为主线梳理源码传输、`.env.docker` 最小配置、数据卷一键导入、常见排障（宿主机 MySQL 连接/防火墙、浏览器 HTTPS 麦克风）与全新服务器差异步骤。
 
-- **2026-12-08 · Linux Docker 部署**。后端镜像支持可选的 CPU 本地语音依赖，Compose 支持唤醒与转写配置。默认和本地语音两组配置均通过 Compose 解析，后端 179 项测试通过。已整理源码传输、模型卷初始化、已有业务数据迁移与首次登录步骤。Linux 容器运行态待服务器验证。[部署手册](../architecture/deployment.md)
+- **2026-12-08 · Linux Docker 部署**。后端镜像支持可选的 CPU 本地语音依赖，Compose 支持唤醒与转写配置。默认和本地语音两组配置均通过 Compose 解析，后端 179 项测试通过。Linux 容器运行态待服务器验证。[部署手册](../architecture/deployment.md)
 
 - **2026-12-08 · v5.4 Stage U2 前端**。工作台按权威版次打开基线原件，上传表单在自动预填时保留手工编辑。已接入冷白悬停提示、SZTU 校徽和 MSPIC 标识。核心 186、后端 179、前端 268、Chromium 44 项通过。[桌面与移动端验收截图](../evidence/v5.4-ux-citation-branding/ux-citation-branding-verification.md#stage-u2-前端--2026-12-08)
 
