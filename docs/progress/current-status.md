@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v4.0 Harness **Stage J～N 全部验收收官**（P0 + P1 全部闭环），Stage O（P2 多 Worker 协调与压测灾备）按当前单实例定位明确暂缓，待需要多节点扩容时再按需启用。[Stage N 验收](../evidence/harness-stage-n-verification.md)
+> **当前阶段**：v4.0 Harness **Stage J～N 全部验收收官**（P0 + P1 全部闭环），Stage O（P2 多 Worker 协调与压测灾备）按当前单实例定位明确暂缓；**v5.0 权限与设备隔离（Stage P1～P3）** 与 **v5.1 Web 内嵌语音唤醒交互（Stage V1～V2）** 已完成调研与架构冻结，待按串行顺序分独立会话实施。[Stage N 验收](../evidence/harness-stage-n-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -24,8 +24,12 @@
 | v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F～G 已完成 | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)、[v3.1 完整验收](../evidence/product-v3-1-refinement-verification.md) |
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 | v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已收官（Stage O 按需暂缓） | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md)、[Stage N 验收](../evidence/harness-stage-n-verification.md) |
+| v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | 📋 规划已冻结（Stage P1～P3 待实施） | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | 待验收 |
+| v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | 📋 规划已冻结（Stage V1～V2 待实施，依赖 v5.0） | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | 待验收 |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.0 权限治理与 v5.1 Web 语音交互规划冻结**。完成 [ADR-012](../product/product-decisions.md) 与 [ADR-013](../product/product-decisions.md) 选型决策，并输出四份规范与实施计划：[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md)（Stage P1～P3）及 [v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md)（Stage V1～V2）。明确公开注册默认 `guest`、工程师按 `user_device_assignments` 强隔离负责设备（含 Agent 工具/Skill 裁剪与参数硬拦截）；语音首期聚焦 Web 内嵌模式，选定端侧 Silero VAD + 可插拔 `sherpa-onnx` WASM 唤醒词、SiliconFlow `SenseVoiceSmall`（免费兼容 OpenAI ASR）+ `CosyVoice2-0.5B`（配口播净化器与浏览器 `speechSynthesis` 零配置兜底）。确立先 v5.0 后 v5.1 的串行递进、分 Session 实施路线。
 
 - **2026-12-08 · Stage N 运行可观测性**。业务库修订 `0004` 保存请求与 Trace ID。Trace 按轮记录 TTFT、模型耗时和分片数，可选 gzip 回放仅归属人和管理员可读。`/api/v1/metrics` 支持独立抓取令牌或管理员 JWT。[Stage N 验收记录](../evidence/harness-stage-n-verification.md)
 
@@ -128,6 +132,9 @@
 
 ## 4. 已知限制与下一步
 
+- **下一步开发顺序（推荐串行分 Session）**：
+  1. **Session 1（v5.0 权限治理）**：按 [rbac-device-scope-plan.md](../plans/rbac-device-scope-plan.md) 依次落地 Stage P1（`0005` 迁移 + REST 鉴权）、Stage P2（SDK 能力开关 + `tool_guard` 防越权）、Stage P3（前端三角色适配 + 管理员设备分配 UI）。
+  2. **Session 2（v5.1 语音交互）**：待 v5.0 验收提交后，按 [web-voice-interaction-plan.md](../plans/web-voice-interaction-plan.md) 依次落地 Stage V1（后端 OpenAI 兼容 ASR/TTS + 口播净化 + 限流）与 Stage V2（前端四态 Web 语音引擎与工作台/监控页接入）。
 - **v4.0 Harness Stage J～N 已收官，Stage O（P2）按需暂缓**。当前运行指标为单 Worker 进程内统计，重启后重新累计。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。若未来需多 Worker 横向扩容或灰度演练，可按 [Harness 实施计划](../plans/harness-engineering-plan.md) 直接启动 Stage O。
 - **v3.2 真实库常态性能已验证，长尾仍需收敛**：热缓存 overview 最大 96.00ms，四设备 1h all_events 中位数均低于 100ms，但部分请求超过阈值，最大 5368.70ms（其中连接/事务启动 5336.46ms）。尚不能宣称逐次 `<100ms`；后续复验连接启动抖动、数据库负载、长窗及持续采集下的端到端表现。本轮浏览器使用模拟 API，数据库基准直接调用 MySQLTelemetrySource，只读访问 dcma，未调用真实模型。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。

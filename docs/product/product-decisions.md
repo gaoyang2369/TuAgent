@@ -118,4 +118,36 @@
      - **强约束 DAG 步骤依赖调度器与通用撤销（Undo）**：故障排查具有强探索性，下一步工具取决于上一步事件/遥测结果，硬编排 DAG 反而削弱 Pi Agent 循环的自适应能力；现有只读并行批次与规划快照已匹配场景。
      - **重型分布式追踪全家桶（Jaeger/Tempo）与 Kubernetes 灰度基础设施**：当前单仓库 Compose 形态下优先使用 W3C `traceparent` + 结构化日志 + Prometheus `/metrics` + 应用内配置灰度，避免运维负担喧宾夺主。
 - **架构红线复核**：`src/tuagent/` 核心包基础依赖仍维持仅 `pydantic>=2,<3`（Token 估算内置零依赖实现并支持注入 `tiktoken` 等外部计数器，不反向依赖 `backend/`）；全部新增表与字段仅落入 `tuagent_app` 业务库并通过 Alembic `0002` 管理，严禁触碰只读 `dcma`。
+
+## ADR-012：v5.0 三角色权限体系与设备级数据隔离（RBAC + Device Scope）
+- **背景**：截至 v4.0 收官，平台仅有 `engineer` 与 `admin` 两种角色，公开注册即获得 `engineer` 全设备诊断与报告权限，缺乏面向访客/观察员的只读体验，也无法限制工程师仅访问其负责的设备。同时，由于 TuAgent 是多工具 AI Agent 平台，仅拦截 REST API 或仅在 Prompt 中口头约束无法防止模型在工具调用时越权访问未授权设备或触发高阶诊断流程。
+- **决策**：
+  1. **三角色模型与最小权限注册**：
+     - 扩展 `users.role` 为 `guest`（游客）、`engineer`（工程师）、`admin`（管理员）。
+     - 公开注册接口 `POST /api/v1/auth/register` 默认签发 `guest` 角色；后续由管理员在管理后台提权并分配负责设备。
+     - 现阶段不引入独立工单表；`diagnosis_records` 仍坚持既有 `user_id` 归属隔离，同时叠加设备范围校验。
+  2. **设备级归属关系（业务库增量迁移 `0005`）**：
+     - 在业务库新增多对多表 `user_device_assignments (user_id, table_name, assigned_by, created_at)`。
+     - **游客 (`guest`)**：可只读查看全部设备遥测数据、事件与统计，可检索全局手册并查询故障码；**严禁**执行故障诊断归档、生成运营报告、上传/管理手册或访问 `/reports`、`/admin`。
+     - **工程师 (`engineer`)**：仅可查看并操作其被分配设备的全套功能（监控、数据查询统计、故障码查询、故障诊断归档、运行报告生成及本人私有手册）；未分配任何设备时默认拒绝（Deny-by-default）。
+     - **管理员 (`admin`)**：拥有全部设备的全部功能以及用户角色、配额与设备分配管理权限；更新自降权保护条件为 `role != 'admin'`（防止管理员误将自己降为 `guest`）。
+  3. **四层纵深防线（严守 SDK 零业务依赖红线）**：
+     - **REST & Service 层**：新增统一策略服务 `permission_service.py`；`OverviewSummaryCache` 保持全量缓存并在出缓存后按 `allowed_sources` 切片；会话创建、修改、运行与续跑均实时复验设备权限（防止回收设备权限后通过旧会话绕过）。
+     - **Agent 运行时强约束层**：核心 SDK（`src/tuagent/diagnosis/runner.py`）仅新增通用能力开关参数（`allowed_skills`、`enable_diagnosis_record`），不耦合业务角色；Web `AgentFactory` 对 `guest` 移除诊断/报告 Skills 及归档/历史检索工具，并强制 `manual_scope="global"`；对 `engineer` 注入裁剪后的 `device_aliases`，并通过 `registry.wrap_handler(...)` 增加 `configure_tool_guard` 在工具执行前硬校验 `table_name in allowed_sources`（抵御 Prompt 注入越权）。
+     - **前端适配层**：`/users/me` 返回角色、能力标识与已分配设备列表；导航轨、推荐卡、监控页、知识库和管理后台按权限呈现，但所有安全裁决均以服务端为准。
+- **详细规范与实施计划**：见 [rbac-device-scope-spec.md](../architecture/rbac-device-scope-spec.md) 与 [rbac-device-scope-plan.md](../plans/rbac-device-scope-plan.md)。
+
+## ADR-013：v5.1 Web 内嵌语音唤醒与交互引擎（端侧离线唤醒 + 高性价比可插拔 ASR/TTS）
+- **背景**：在中控室巡检或双手占用的工业运维场景中，工程师希望通过说出特定唤醒词直接语音查询设备数据、故障码或触发诊断并听取结论播报。在“Web 端按钮开启 + 唤醒词监听”与“独立桌面守护进程拉起浏览器”两种形态之间，需优先解决核心 Web 语音对话能力、浏览器麦克风/自动播放安全策略以及国内/内网环境的识别精度与成本问题。
+- **决策**：
+  1. **先落地 Web 内嵌语音交互（桌面伴侣列为后续可选扩展）**：
+     - 在工作台与监控页提供显式的「语音待命」开关按钮（用户首次点击一次性完成麦克风授权与 `AudioContext` 解锁，合规规避浏览器自动播放限制），同时提供按住说话/快捷键（`Alt+V`）作为高噪车间兜底。
+     - 定义清晰四态状态机：`OFF → STANDBY（端侧监听唤醒词）→ LISTENING（拾音转写与静音自动提交）→ SPEAKING（摘要播报 + 8～10s 连续追问窗 + 随时打断）`。
+     - 语音指令最终经由既有 `POST /api/v1/sessions/{id}/runs` 进入 Agent，天然继承 ADR-012 的三角色与设备权限边界。
+  2. **效果与性价比最优的语音技术栈（全可插拔、零核心 SDK 污染）**：
+     - **端侧 VAD + KWS（唤醒词）**：采用 `@ricky0123/vad-web`（Silero VAD ONNX Web）做本地语音活动检测，配合双策略 `WakeWordDetector` 接口——首选 **`sherpa-onnx` WASM + `sherpa-onnx-kws-zipformer-wenetspeech-3.3M`**（开源免费、3.3M 轻量模型、支持文本配置中文自定义唤醒词如“你好小图”，待命期零音频上传、零云端费用）；在未部署本地 WASM 模型文件时支持自动降级为“VAD 短片段触发关键词校验”，保障零门槛体验。
+     - **后端 ASR（语音转文字）**：在 `backend/` 新增 OpenAI `/audio/transcriptions` 兼容协议封装（复用现有 `openai` 客户端，零新增重型 SDK）。**默认推荐硅基流动 SiliconFlow 托管的 `FunAudioLLM/SenseVoiceSmall`**（中文及中英混读故障码识别精度高、响应快，平台提供免费额度且支持商用）；同一协议无缝支持切换阿里云百炼 `paraformer`/`sensevoice` 或内网自托管 `FunASR`/`faster-whisper-server`。
+     - **后端 TTS（文字转语音）+ 口播净化器**：新增文本口播净化层，先剔除 Markdown 表格、```` ```chart ```` JSON、代码块与引用链接，对长报告提取核心结论与关键指标（~150 字）再播报，避免逐字念代码与图表 JSON。**高质量默认推荐 SiliconFlow `FunAudioLLM/CosyVoice2-0.5B`**（OpenAI `/audio/speech` 兼容协议，与 ASR 共用一套 Key，按 ~150 字口播摘要计千次问答约 ¥0.2）；**零配置兜底默认自动降级为浏览器原生 `window.speechSynthesis` 中文语音**，未配置语音 Key 也能开箱跑通全链路。
+  3. **开发推进顺序**：采用串行递进、按里程碑开启独立会话的策略——先完成 v5.0 权限体系并验证合入，再开启新会话落地 v5.1 Web 语音交互，避免鉴权契约与 `WorkspacePage.tsx` 并发冲突。
+- **详细规范与实施计划**：见 [web-voice-interaction-spec.md](../architecture/web-voice-interaction-spec.md) 与 [web-voice-interaction-plan.md](../plans/web-voice-interaction-plan.md)。
 - **详细规范与实施计划**：见 [harness-engineering-spec.md](../architecture/harness-engineering-spec.md) 与 [harness-engineering-plan.md](../plans/harness-engineering-plan.md)。
