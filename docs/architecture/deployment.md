@@ -6,7 +6,97 @@
 
 后端必须保持 **一个容器副本、一个 ASGI worker**。活跃运行注册表、会话锁、手册任务和索引写锁均为进程内状态，不能通过增加 worker/replica 实现横向扩容。迁移也只由这个实例执行。
 
-## Docker Compose
+## Linux 首次部署（Docker Compose + 本地语音）
+
+以下步骤使用 Linux 上的 Docker Engine、Compose 插件和 Bash，默认新建业务 MySQL，使用 CPU 运行唤醒词和语音转写。
+
+### 1. 准备源码与私有数据
+
+服务器能访问包含本次部署改动的 Git 提交时，克隆该版本即可。如果提交只在 Windows 本机，先在仓库根目录用 PowerShell 导出当前提交，再通过 SSH 传输。将示例中的 SSH 用户和服务器名换成实际值。
+
+```powershell
+git archive --format=tar.gz --prefix=TuAgent/ --output="$env:TEMP/TuAgent-src.tar.gz" HEAD
+scp "$env:TEMP/TuAgent-src.tar.gz" user@server:~/
+```
+
+在 Linux 上第一次部署到新的目录时执行：
+
+```bash
+tar -xzf ~/TuAgent-src.tar.gz -C ~
+cd ~/TuAgent
+docker version
+docker compose version
+umask 077
+cp -n .env.docker.example .env.docker
+chmod 600 .env.docker
+```
+
+| 内容 | Linux 上的处理 |
+|---|---|
+| 源码、迁移、前端资源、模型下载脚本 | 均随 Git 提交或源码归档提供，镜像构建时安装依赖。Windows 的 `.venv`、`node_modules` 和 `dist` 可留在本机 |
+| 私有配置 | 在服务器的 `.env.docker` 填入下节参数。按需从 `backend/.env` 转录模型服务、遥测连接等值。根目录 `.env.local` 供独立 CLI 使用 |
+| `storage/voice_models/` | 第 3 步在服务器下载。含自定义关键词或服务器下载受限时可单独复制已有模型 |
+| 账号、角色、会话、诊断和手册元数据 | 存在原应用业务 MySQL。需要保留时，备份后将整个业务库恢复到目标库，或连接可达的原业务库；启动新版本前确认可回滚，启动入口会自动迁移 |
+| 已上传 PDF 和索引 | 保留历史知识库时，把与业务库同一备份时点的 `storage/manuals/` 恢复到卷的 `/app/storage/manuals/`，保留子目录和 UID 10001 的读写权限。启用了运行回放时一并迁移其存储文件 |
+| 内置基线手册 | 如需复用 Windows 上的基线检索与原页预览，复制 `.manual/index/` 至卷内 `/app/storage/baseline/index/`，将对应版次的基线 PDF 放在 `/app/storage/baseline/` |
+
+### 2. 填写服务器配置
+
+编辑 `.env.docker`。自托管业务库保留 `COMPOSE_PROFILES=mysql`，分别填写 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD` 和 `JWT_SECRET_KEY`；将 `APP_DATABASE_URL` 中的 `replace_me` 换成同一个业务用户密码。可分别运行 `openssl rand -hex 32` 生成三个独立的值。复用已有业务库时按下方“接入已有业务 MySQL”设置。
+
+填写 `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_DEFAULT_MODEL`，并将 `TELEMETRY_MYSQL_*` 指向 Linux 容器可达的只读遥测库。若 `dcma` 仍在 Windows 机器上，填写该机器可达的内网地址，确认数据库监听、只读账号授权和防火墙允许这台服务器连接。`host.docker.internal` 在此 Compose 中指向 Linux Docker 宿主机。
+
+将 `PUBLIC_API_BASE_URL` 设置为用户浏览器实际访问的地址。同源部署保留 `CORS_ORIGINS=[]`。将模板中对应语音项的值改为：
+
+```dotenv
+INSTALL_LOCAL_VOICE=true
+VOICE_ENABLED=true
+VOICE_KWS_PROVIDER=local_sherpa
+VOICE_LOCAL_KWS_MODEL_DIR=/app/storage/voice_models/kws
+VOICE_LOCAL_KWS_KEYWORDS_FILE=/app/storage/voice_models/kws/keywords.txt
+VOICE_ASR_PROVIDER=local_sherpa
+VOICE_LOCAL_ASR_MODEL_DIR=/app/storage/voice_models/sense-voice
+VOICE_LOCAL_ASR_NUM_THREADS=2
+VOICE_LOCAL_PRELOAD=true
+```
+
+`INSTALL_LOCAL_VOICE` 是构建参数，改变它后需重建后端镜像。模板默认使用云端 ASR。本地模式下的 ASR 和唤醒均在后端 CPU 运行，语音模型路径固定为容器内路径。Docker 镜像采用 Python 3.12；固定的 Sherpa 版本提供 Linux x86-64 和 ARM64 的预编译包。[Sherpa 发行包](https://pypi.org/project/sherpa-onnx/2.0.3/)
+
+### 3. 准备模型、启动并验证
+
+在仓库根目录的同一个 Bash 会话执行。模型准备命令使用后端镜像的 UID 10001 写入命名卷，独立于业务库迁移。已有完整模型时可重复执行。
+
+```bash
+dc() { docker compose --env-file .env.docker "$@"; }
+dc config --quiet
+dc build
+dc run --rm --no-deps --entrypoint python backend scripts/setup_local_voice.py
+dc up -d --wait
+dc ps
+dc exec frontend nginx -t
+curl -fsS http://127.0.0.1:8080/api/v1/health
+dc exec backend alembic current
+```
+
+若使用其他 `HTTP_PORT`，相应调整上面的端口。若选择复制已有模型，先将 `storage/voice_models/` 传至服务器项目的同名目录，确保其文件对 UID 10001 可读。在上面的 `dc build` 和 `dc up` 之间用下面这条命令**替换下载步骤**：
+
+```bash
+dc run --rm --no-deps -v "$PWD/storage/voice_models:/models:ro" --entrypoint sh backend -c 'mkdir -p /app/storage/voice_models && cp -R /models/. /app/storage/voice_models/'
+```
+
+新业务库需要创建管理员；复用已有库时可使用原管理员账号。以下命令在 Bash 提示输入密码：
+
+```bash
+read -rsp '新管理员密码（至少 8 个字符）: ' admin_pw && echo
+dc exec -T backend python -m app.cli seed-admin --username admin --email admin@example.com --password "$admin_pw"
+unset admin_pw
+```
+
+登录后打开 `/admin`。验证语音时，在工作台开启“语音待命”，允许麦克风，查看已登录请求 `/api/v1/voice/config`，预期 `asr_provider=local_sherpa`、`asr_available=true`、`kws_mode=server_ws`。说“你好小图”后接一句问题，检查是否唤醒并转写。排查启动或预热错误用 `dc logs --tail=100 backend`。
+
+远程浏览器使用 HTTPS，前置代理需转发唤醒 WebSocket 的 Upgrade。首次测试也可在自己的电脑执行 `ssh -L 18080:127.0.0.1:8080 user@server`，保持连接，在浏览器访问 `http://localhost:18080`；此时可将 `PUBLIC_API_BASE_URL` 设为同一地址。项目内 Nginx 已配置语音 WebSocket 代理。
+
+## Docker Compose 通用参数
 
 仓库根目录执行（PowerShell）：
 

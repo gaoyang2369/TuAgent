@@ -35,6 +35,8 @@
 
 ## 2. 最近完成项
 
+- **2026-12-08 · Linux Docker 部署**。后端镜像支持可选的 CPU 本地语音依赖，Compose 支持唤醒与转写配置。默认和本地语音两组配置均通过 Compose 解析，后端 179 项测试通过。已整理源码传输、模型卷初始化、已有业务数据迁移与首次登录步骤。Linux 容器运行态待服务器验证。[部署手册](../architecture/deployment.md)
+
 - **2026-12-08 · v5.4 Stage U2 前端**。工作台按权威版次打开基线原件，上传表单在自动预填时保留手工编辑。已接入冷白悬停提示、SZTU 校徽和 MSPIC 标识。核心 186、后端 179、前端 268、Chromium 44 项通过。[桌面与移动端验收截图](../evidence/v5.4-ux-citation-branding/ux-citation-branding-verification.md#stage-u2-前端--2026-12-08)
 
 - **2026-12-08 · v5.4 Stage U1 后端**。三级引用解析、基线 PDF 分片下载与上传前元数据探测已通过回归。本机 G120 原件命中 `A5E33839529`、`02/2023`，共 942 页。[U1 后端验收](../evidence/v5.4-ux-citation-branding/ux-citation-branding-verification.md)

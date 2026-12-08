@@ -7,9 +7,9 @@ No .env files or service credentials are read.
 import ast
 import fnmatch
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 import yaml
 
@@ -61,6 +61,11 @@ def main():
     )
     references = set(re.findall(r"(?<!\$)\$\{([A-Z_]+)", read("docker-compose.yml")))
     assert references <= template.keys(), references - template.keys()
+    voice_fields = {key for key in fields if key.startswith("VOICE_")}
+    assert voice_fields <= environment.keys(), voice_fields - environment.keys()
+    assert voice_fields <= template.keys(), voice_fields - template.keys()
+    assert services["backend"]["build"]["args"]["INSTALL_LOCAL_VOICE"] == "${INSTALL_LOCAL_VOICE:-false}"
+    assert template["INSTALL_LOCAL_VOICE"] == "false"
     assert template["COMPOSE_PROFILES"] == "mysql"
     assert all(
         template[key] == ""
@@ -100,7 +105,7 @@ def main():
         assert build["context"] == "."
         dockerfile = read(build["dockerfile"])
         for source, destination in re.findall(
-            r"^COPY (?!-)(\S+)\s+(\S+)\s*$", dockerfile, re.M
+            r"^COPY (?!-)(\S+)\s+(\S+)\s*$", dockerfile, re.MULTILINE
         ):
             assert (ROOT / source).exists(), (name, source, destination)
             assert not ignored(source), source

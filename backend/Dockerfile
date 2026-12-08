@@ -14,6 +14,13 @@ RUN pip install ".[chat-completions,mysql,manual,manual-vector]" ./backend \
     && mkdir -p /app/storage \
     && chown -R tuagent:tuagent /app/storage
 WORKDIR /app/backend
+ARG INSTALL_LOCAL_VOICE=false
+RUN if [ "$INSTALL_LOCAL_VOICE" = "true" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+        && rm -rf /var/lib/apt/lists/* \
+        && pip install --only-binary=:all: sherpa-onnx==2.0.3 \
+        && python -c "from sherpa_onnx import KeywordSpotter, OfflineRecognizer"; \
+    fi
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
