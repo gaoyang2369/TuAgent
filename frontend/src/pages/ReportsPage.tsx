@@ -4,7 +4,7 @@ import { deviceDisplayName, displayDeviceText } from "../lib/devices";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Download, Trash2 } from "lucide-react";
-import { Select } from "../components/primitives";
+import { Select, Tooltip } from "../components/primitives";
 import { diagnosesApi } from "../api/diagnoses";
 import { telemetryApi } from "../api/telemetry";
 import type { Subject } from "../api/types";
@@ -135,19 +135,17 @@ export default function ReportsPage() {
                 </small>
               </button>
               <div className="row-actions">
-                <button
+                <Tooltip content="导出 Markdown" side="top"><button
                   aria-label={`导出 ${displayDeviceText(report.title, sources.data?.items)}`}
-                  title="导出 Markdown"
                   disabled={action.busy}
                   onClick={() =>
                     void action.run(() => diagnosesApi.export(report.id))
                   }
                 >
                   <Download size={17} />
-                </button>
-                <button
+                </button></Tooltip>
+                <Tooltip content="删除报告" side="top"><button
                   aria-label={`删除 ${displayDeviceText(report.title, sources.data?.items)}`}
-                  title="删除报告"
                   disabled={action.busy}
                   onClick={() => {
                     setConfirmation({ title: "删除报告", message: "删除此诊断归档？此操作不可撤销。", action: async () => {
@@ -157,7 +155,7 @@ export default function ReportsPage() {
                   }}
                 >
                   <Trash2 size={17} />
-                </button>
+                </button></Tooltip>
               </div>
             </article>
           ))}

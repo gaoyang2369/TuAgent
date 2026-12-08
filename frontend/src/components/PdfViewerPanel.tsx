@@ -13,9 +13,11 @@ import { ErrorNotice, Loading } from "./ui";
 GlobalWorkerOptions.workerSrc = workerUrl;
 export default function PdfViewerPanel({
   manualId,
+  filePath = `/manuals/${manualId}/file`,
   initialPage = 1,
 }: {
   manualId: string;
+  filePath?: string;
   initialPage?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -28,7 +30,7 @@ export default function PdfViewerPanel({
   const token = useAuth((state) => state.accessToken);
   useEffect(() => {
     setPage(initialPage);
-  }, [initialPage, manualId]);
+  }, [initialPage, filePath]);
   useEffect(() => {
     let active = true,
       task: ReturnType<typeof getDocument> | undefined;
@@ -38,14 +40,14 @@ export default function PdfViewerPanel({
     setLoading(true);
     void (async () => {
       // A tiny authenticated range probe passes expiry through the shared refresh lock.
-      const probe = await request(`/manuals/${manualId}/file`, {
+      const probe = await request(filePath, {
         headers: { Range: "bytes=0-0" },
         signal: controller.signal,
       });
       await probe.body?.cancel();
       if (!active) return;
       task = getDocument({
-        url: `${API_BASE}/manuals/${manualId}/file`,
+        url: `${API_BASE}${filePath}`,
         httpHeaders: {
           Authorization: `Bearer ${useAuth.getState().accessToken}`,
         },
@@ -70,7 +72,7 @@ export default function PdfViewerPanel({
       controller.abort();
       void task?.destroy();
     };
-  }, [manualId, token, version]);
+  }, [filePath, token, version]);
   useEffect(() => {
     if (!document) return;
     let active = true,

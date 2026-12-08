@@ -1,6 +1,6 @@
 import { useSearch, useSearchFilter } from "../lib/useSearch";
 import ConfirmModal, { type Confirmation } from "../components/ConfirmModal";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Upload,
   BookOpen,
@@ -25,7 +25,7 @@ import {
   useAsync,
 } from "../components/ui";
 import PdfViewerPanel from "../components/PdfViewerPanel";
-import { Select } from "../components/primitives";
+import { Select, Tooltip } from "../components/primitives";
 const statusNames = {
   pending: "等待构建",
   indexing: "构建中",
@@ -127,9 +127,9 @@ export default function ManualsPage() {
               setSeries(e.target.value);
             }}
           />
-          <button onClick={refresh} aria-label="刷新手册">
+          <Tooltip content="刷新手册" side="top"><button onClick={refresh} aria-label="刷新手册">
             <RefreshCw size={17} />
-          </button>
+          </button></Tooltip>
         </div>
         <ErrorNotice error={list.error || action.error} />
         {list.loading && !list.data && <Loading />}
@@ -204,15 +204,13 @@ export default function ManualsPage() {
                     </td>
                     <td>
                       <div className="row-actions">
-                        <button
-                          title="预览 PDF"
+                        <Tooltip content="预览 PDF" side="top"><button
                           aria-label={`预览 ${manual.file_name}`}
                           onClick={() => setPreview(manual)}
                         >
                           <BookOpen size={16} />
-                        </button>
-                        <button
-                          title="任务历史"
+                        </button></Tooltip>
+                        <Tooltip content="任务历史" side="top"><button
                           aria-label={`任务历史 ${manual.file_name}`}
                           disabled={action.busy}
                           onClick={() =>
@@ -225,11 +223,10 @@ export default function ManualsPage() {
                           }
                         >
                           <History size={16} />
-                        </button>
+                        </button></Tooltip>
                         {canManageManual(manual, user) && (
                           <>
-                            <button
-                              title="重建索引"
+                            <Tooltip content="重建索引" side="top"><button
                               aria-label={`重建 ${manual.file_name}`}
                               disabled={
                                 action.busy ||
@@ -243,9 +240,8 @@ export default function ManualsPage() {
                               }
                             >
                               <RefreshCw size={16} />
-                            </button>
-                            <button
-                              title="删除手册"
+                            </button></Tooltip>
+                            <Tooltip content="删除手册" side="top"><button
                               aria-label={`删除 ${manual.file_name}`}
                               disabled={
                                 action.busy ||
@@ -259,7 +255,7 @@ export default function ManualsPage() {
                               }}
                             >
                               <Trash2 size={16} />
-                            </button>
+                            </button></Tooltip>
                           </>
                         )}
                       </div>
@@ -347,6 +343,11 @@ export default function ManualsPage() {
     </>
   );
 }
+const metadataDefaults = {
+  document_number: "", edition: "", language: "en", device_series: "",
+  control_units: "", firmware_versions: "",
+};
+
 function UploadModal({
   admin,
   onClose,
@@ -359,13 +360,44 @@ function UploadModal({
   const [file, setFile] = useState<File>(),
     [scope, setScope] = useState("private"),
     action = useAction();
-  function choose(value?: File) {
+  const [edits, setEdits] = useState<Partial<typeof metadataDefaults>>({});
+  const [suggestions, setSuggestions] = useState<Partial<typeof metadataDefaults>>({});
+  const [notice, setNotice] = useState("");
+  const inspection = useRef<AbortController | null>(null);
+  useEffect(() => () => inspection.current?.abort(), []);
+
+  function field(name: keyof typeof metadataDefaults) {
+    return { name, value: edits[name] ?? suggestions[name] ?? metadataDefaults[name],
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+        setEdits((previous) => ({ ...previous, [name]: event.target.value })) };
+  }
+  async function choose(value?: File) {
+    inspection.current?.abort();
+    setSuggestions({});
+    setNotice("");
+    setFile(undefined);
     if (value && !value.name.toLowerCase().endsWith(".pdf")) {
       action.setError(new Error("请选择 .pdf 文件"));
       return;
     }
     setFile(value);
     action.setError(undefined);
+    if (!value) return;
+    const controller = new AbortController();
+    inspection.current = controller;
+    setNotice("正在识别 PDF 手册元数据…");
+    try {
+      const { detected, matches_baseline } = await manualsApi.inspect(value, controller.signal);
+      if (controller.signal.aborted) return;
+      const fields = Object.fromEntries(Object.entries(detected)
+        .map(([key, entry]) => [key, Array.isArray(entry) ? entry.join(", ") : entry])
+        .filter(([, entry]) => entry));
+      setSuggestions(fields);
+      setNotice(matches_baseline ? "该 PDF 与系统内置 G120 基线手册同源，已支持在线原文溯源，可继续上传并独立归档。"
+        : Object.keys(fields).length ? "已自动识别手册信息，提交前可按需微调。" : "");
+    } catch {
+      if (!controller.signal.aborted) setNotice("");
+    }
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -413,6 +445,7 @@ function UploadModal({
             onChange={(e) => choose(e.target.files?.[0])}
           />
         </div>
+        {notice && <p role="status" className="inspect-notice">{notice}</p>}
         <fieldset disabled={action.busy} className="form-grid">
           <label>
             作用域
@@ -422,24 +455,24 @@ function UploadModal({
           </label>
           <label>
             文档编号
-            <input name="document_number" required placeholder="A5E03379753" />
+            <input {...field("document_number")} required placeholder="A5E03379753" />
           </label>
           <label>
             版次
-            <input name="edition" required placeholder="04/2018" />
+            <input {...field("edition")} required placeholder="04/2018" />
           </label>
           <label>
             语言
-            <input name="language" required defaultValue="en" />
+            <input {...field("language")} required />
           </label>
           <label>
             设备系列
-            <input name="device_series" required placeholder="SINAMICS G120" />
+            <input {...field("device_series")} required placeholder="SINAMICS G120" />
           </label>
           <label>
             控制单元
             <input
-              name="control_units"
+              {...field("control_units")}
               required
               placeholder="CU240E-2，多项用逗号分隔"
             />
@@ -447,7 +480,7 @@ function UploadModal({
           <label>
             固件版本
             <input
-              name="firmware_versions"
+              {...field("firmware_versions")}
               required
               placeholder="V4.7 SP10，多项用逗号分隔"
             />

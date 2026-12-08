@@ -10,3 +10,4 @@ export { ProseTable, EvidenceReference, isEvidenceReference } from "./ProseTable
 export type { ProseTableProps, EvidenceReferenceProps } from "./ProseTable";
 export { CommandPalette } from "./CommandPalette";
 export type { CommandPaletteProps, CommandItem } from "./CommandPalette";
+export { Tooltip, type TooltipProps } from "./Tooltip";

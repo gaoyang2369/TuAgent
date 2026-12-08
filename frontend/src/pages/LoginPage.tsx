@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import { Cpu, Eye, EyeOff } from "lucide-react";
+import sztuLogo from "../assets/sztu-logo.png";
+import { Eye, EyeOff } from "lucide-react";
 import { authApi } from "../api/auth";
 import { useAuth } from "../store/auth";
 import { ErrorNotice, useAction } from "../components/ui";
@@ -36,9 +37,10 @@ export default function LoginPage() {
     <div className="login-page">
       <main className="login-card">
         <header className="login-brand">
-          <span className="brand-icon"><Cpu size={22} aria-hidden="true" /></span>
+          <span className="login-logo-frame"><img className="brand-logo-img" src={sztuLogo} alt="深圳技术大学" /></span>
           <h1>TuAgent</h1>
-          <p>SINAMICS G120 诊断工作台</p>
+          <span className="lab-pill">SZTU · MSPIC LAB</span>
+          <p>SINAMICS G120 智能诊断工作台</p>
         </header>
         <form className="login-form" aria-label={register ? "注册" : "登录"} onSubmit={submit}>
           <ErrorNotice error={action.error} />

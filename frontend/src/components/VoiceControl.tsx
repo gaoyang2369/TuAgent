@@ -1,3 +1,4 @@
+import { Tooltip } from "./primitives";
 import { useEffect } from "react";
 import { Radio } from "lucide-react";
 import type { VoiceAssistant, VoiceState, VoiceView } from "../lib/voice/assistant";
@@ -18,11 +19,10 @@ export default function VoiceControl({ assistant, view }: { assistant: VoiceAssi
     return () => window.removeEventListener("keydown", shortcut);
   }, [assistant]);
   return <div className="voice-control" aria-label="语音交互">
-    <button type="button" aria-pressed={enabled} aria-keyshortcuts="Alt+V"
-      title="唤醒词：你好小图、小图小图。Alt+V 直接收音，再按一次提交。"
+    <Tooltip content="唤醒词：你好小图、小图小图。快捷键开始收音，再按一次提交。" side="top" shortcut="Alt+V"><button type="button" aria-pressed={enabled} aria-keyshortcuts="Alt+V"
       onClick={() => { if (enabled) assistant.close(); else void assistant.open(); }}>
       <Radio size={14} />语音待命
-    </button>
+    </button></Tooltip>
     {enabled && <span className="voice-status" data-standby={view.state === "STANDBY"} role="status">
       {view.opening ? "正在准备麦克风…" : labels[view.state]}
       {view.state === "STANDBY" && (view.wakeMode === "local_wasm" ? " · 本地唤醒" : view.wakeMode === "server_ws" ? (view.socketReady ? " · 实时唤醒" : " · 正在连接") : " · 联网识别")}

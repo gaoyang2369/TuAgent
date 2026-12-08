@@ -1,5 +1,5 @@
 import { api, json, query } from "./client";
-import type { Job, Manual, Page } from "./types";
+import type { Job, Manual, ManualInspectResult, Page, ResolvedManual } from "./types";
 export const manualsApi = {
   list: (params: {
     page?: number;
@@ -10,6 +10,13 @@ export const manualsApi = {
     device_series?: string;
   }) => api<Page<Manual>>("/manuals" + query(params)),
   get: (id: string) => api<Manual>(`/manuals/${id}`),
+  resolve: (document_number: string, edition = "") =>
+    api<{ items: ResolvedManual[] }>("/manuals/resolve" + query({ document_number, edition })),
+  inspect: (file: File, signal?: AbortSignal) => {
+    const body = new FormData();
+    body.set("file", file);
+    return api<ManualInspectResult>("/manuals/inspect", { method: "POST", body, signal });
+  },
   jobs: (id: string) => api<{ items: Job[] }>(`/manuals/${id}/jobs`),
   upload: (data: FormData) =>
     api<{ manual_id: string; job_id: string; manual: Manual; job: Job }>(
@@ -24,22 +31,7 @@ export const manualsApi = {
   delete: (id: string) => api<void>(`/manuals/${id}`, json("DELETE")),
 };
 export async function resolveManuals(document_number: string, edition: string) {
-  let page = 1;
-  const matches: Manual[] = [];
-  while (true) {
-    const result = await manualsApi.list({
-      q: document_number,
-      page,
-      page_size: 100,
-    });
-    matches.push(...result.items.filter(
-      (item) =>
-        item.document_number === document_number && (!edition || item.edition === edition),
-    ));
-    if (page * result.page_size >= result.total) {
-      const ready = matches.filter((item) => item.status === "ready");
-      return ready.length ? ready : matches;
-    }
-    page++;
-  }
+  const { items } = await manualsApi.resolve(document_number, edition);
+  const ready = items.filter((item) => item.status === "ready");
+  return ready.length ? ready : items;
 }

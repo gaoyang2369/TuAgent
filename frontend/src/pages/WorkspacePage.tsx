@@ -1,3 +1,4 @@
+import sztuLogo from "../assets/sztu-logo.png";
 import {
   useCallback,
   useEffect,
@@ -24,7 +25,6 @@ import {
   PanelRightOpen,
   Square,
   Send,
-  Sparkles,
 } from "lucide-react";
 import { sessionsApi } from "../api/sessions";
 import { telemetryApi } from "../api/telemetry";
@@ -46,7 +46,7 @@ import ThinkingPlanPanel from "../components/ThinkingPlanPanel";
 import { conversationView, readPlan, runProcess, processLabel, visibleAnswer, type RunProcess } from "../lib/conversationView";
 import { displayDeviceText } from "../lib/devices";
 import SessionContext from "../components/SessionContext";
-import { ActionMenu, ResizablePane } from "../components/primitives";
+import { ActionMenu, ResizablePane, Tooltip } from "../components/primitives";
 import CitationPreview, {
   type CitationTarget,
 } from "../components/CitationPreview";
@@ -578,16 +578,16 @@ function ActiveConversation({
             </button>
             <button type="button" disabled={action.busy} onClick={() => setRenaming(false)}>取消</button>
           </form>
-        ) : !session.id ? <h2>新对话</h2> : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
+        ) : !session.id ? <div className="draft-title"><h2>新对话</h2><span className="lab-tag">MSPIC</span></div> : <h2><button className="session-title-button" disabled={running || action.busy} onClick={beginRename}>{display(session.title)}</button></h2>}
           </div>
           <div className="icon-actions">
             {session.id && <ActionMenu aria-label="更多操作" disabled={running || action.busy}
               items={sessionActions((operation) => onManage(session, operation))} />}
-            <button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
+            <Tooltip content={rightVisible ? "折叠分析规划" : "展开分析规划"} side="bottom"><button className="inspector-toggle" aria-label={rightVisible ? "折叠分析规划" : "展开分析规划"}
               aria-expanded={rightVisible} onClick={() => manualVisibility(!rightVisible)}>
               {rightVisible ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
               {!rightVisible && (liveProcess.steps.length > 0 || view.processes.some((item) => item.steps.length > 0)) && <span className="inspector-dot" aria-hidden="true" />}
-            </button>
+            </button></Tooltip>
           </div>
         </div>
         <ErrorNotice error={action.error} />
@@ -597,11 +597,12 @@ function ActiveConversation({
         }}><div className="chat-reading" ref={reading}>
           {!session.messages.length && !livePrompt && (
             <div className="chat-empty">
-              <span className="assistant-symbol">
-                <Sparkles size={26} />
-              </span>
+              <div className="empty-brand">
+                <span className="empty-brand-emblem"><img className="brand-logo-img" src={sztuLogo} alt="深圳技术大学" /></span>
+                <span className="lab-pill">SZTU · MSPIC LAB</span>
+              </div>
               <h2>{unassigned ? "暂未分配负责设备" : guest ? "查询设备数据与故障码" : "从设备现象开始诊断"}</h2>
-              <p>{unassigned ? "请联系管理员绑定设备。您仍可查询 SINAMICS G120 手册故障码。" : guest ? "当前为游客只读账号，可查询设备统计与故障码。如需故障诊断或运行报告，请联系管理员。" : "描述故障、指定时间窗，或从以下问题开始。"}</p>
+              <p>{unassigned ? "请联系管理员绑定设备。您仍可查询 SINAMICS G120 手册故障码。" : guest ? "当前为游客只读账号，可查询设备统计与故障码。如需故障诊断或运行报告，请联系管理员。" : "MSPIC 实验室工业设备智能诊断平台 · 描述故障、指定时间窗，或从以下问题开始。"}</p>
               <DiagnosticSuggestions guest={guest} unassigned={unassigned} allowed={user?.allowed_sources ?? []} target={session.default_source} sources={sources} disabled={running || action.busy}
                 onSend={(text) => { setPrompt(text); void run(text); }} />
             </div>

@@ -1,3 +1,4 @@
+import { Tooltip } from "./primitives";
 import type { CSSProperties } from "react";
 import "./voice-overlay.css";
 import { createPortal } from "react-dom";
@@ -27,8 +28,8 @@ export default function VoiceOverlay({ assistant, view }: { assistant: VoiceAssi
           <i key={i} style={{ "--bar": height, animationDelay: `${i * -110}ms` } as CSSProperties} />)}
       </div>
       {state === "LISTENING" &&
-        <button type="button" onClick={() => assistant.finishRecording()} aria-label="结束收音并发送" title="结束收音并发送"><Check size={17} /></button>}
-      <button type="button" onClick={() => assistant.cancelRecording()} aria-label="取消语音输入" title="取消语音输入"><X size={16} /></button>
+        <Tooltip content="结束收音并发送" side="top"><button type="button" onClick={() => assistant.finishRecording()} aria-label="结束收音并发送"><Check size={17} /></button></Tooltip>}
+      <Tooltip content="取消语音输入" side="top"><button type="button" onClick={() => assistant.cancelRecording()} aria-label="取消语音输入"><X size={16} /></button></Tooltip>
     </section>}
   </div>, document.body);
 }

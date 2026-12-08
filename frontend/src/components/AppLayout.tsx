@@ -6,7 +6,6 @@ import {
   FileClock,
   ShieldCheck,
   LogOut,
-  Cpu,
   Search,
   Plus,
   MessageSquare,
@@ -17,7 +16,8 @@ import { hasPermission, roleNames, useAuth } from "../store/auth";
 import { authApi } from "../api/auth";
 import { TokenQuotaMeter } from "./TokenQuotaMeter";
 import { Badge, ErrorNotice, Loading, useAction, useAsync } from "./ui";
-import { CommandPalette, Popover, type CommandItem } from "./primitives";
+import sztuLogo from "../assets/sztu-logo.png";
+import { CommandPalette, Tooltip, Popover, type CommandItem } from "./primitives";
 import { telemetryApi } from "../api/telemetry";
 import { sessionsApi } from "../api/sessions";
 import { TelemetryOverviewProvider, telemetryBadge, useTelemetryOverview } from "../lib/telemetryOverview";
@@ -27,28 +27,28 @@ export function AppNavigation() {
   const badge = telemetryBadge(overview.data, overview.error);
   return (
     <nav aria-label="主导航">
-      <NavLink to="/workspace" title="诊断工作台">
+      <Tooltip content="诊断工作台" side="right"><NavLink to="/workspace">
         <Activity aria-hidden="true" />
         <span className="sr-only">诊断工作台</span>
-      </NavLink>
-      <NavLink to="/monitor" title="实时监控">
+      </NavLink></Tooltip>
+      <Tooltip content="实时监控" side="right"><NavLink to="/monitor">
         <Gauge aria-hidden="true" />
         <span className="sr-only">实时监控</span>
         {badge && <span className={`monitor-badge ${badge}`} role="status" aria-label={badge === "fault" ? "设备有活跃故障" : "设备有活跃报警"} />}
-      </NavLink>
-      <NavLink to="/manuals" title="PDF 知识库">
+      </NavLink></Tooltip>
+      <Tooltip content="PDF 知识库" side="right"><NavLink to="/manuals">
         <BookOpen aria-hidden="true" />
         <span className="sr-only">PDF 知识库</span>
-      </NavLink>
-      {hasPermission(user, "diagnosis:read_own") && <NavLink to="/reports" title="诊断报告库">
+      </NavLink></Tooltip>
+      {hasPermission(user, "diagnosis:read_own") && <Tooltip content="诊断报告库" side="right"><NavLink to="/reports">
         <FileClock aria-hidden="true" />
         <span className="sr-only">诊断报告库</span>
-      </NavLink>}
+      </NavLink></Tooltip>}
       {hasPermission(user, "admin:manage") && (
-        <NavLink to="/admin" title="管理后台">
+        <Tooltip content="管理后台" side="right"><NavLink to="/admin">
           <ShieldCheck aria-hidden="true" />
           <span className="sr-only">管理后台</span>
-        </NavLink>
+        </NavLink></Tooltip>
       )}
     </nav>
   );
@@ -93,18 +93,18 @@ function LayoutContent() {
   return (
     <TelemetryOverviewProvider key={JSON.stringify([user.id, user.role, user.allowed_sources])}><div className="app-shell">
       <aside className="app-sidebar">
-        <NavLink to="/workspace" className="brand" aria-label="TuAgent" title="TuAgent">
+        <Tooltip content="TuAgent · MSPIC 实验室" side="right"><NavLink to="/workspace" className="brand" aria-label="TuAgent">
           <span className="brand-icon">
-            <Cpu size={22} aria-hidden="true" />
+            <img className="brand-logo-img" src={sztuLogo} alt="深圳技术大学" />
           </span>
-        </NavLink>
+        </NavLink></Tooltip>
         <AppNavigation />
         <div className="sidebar-bottom">
-          <button className="command-trigger" aria-label="快捷命令" title="快捷命令 (Ctrl+K)" onClick={() => setCommandsOpen(true)}><Search size={18} /></button>
+          <Tooltip content="快捷命令" side="right" shortcut="Ctrl+K"><button className="command-trigger" aria-label="快捷命令" onClick={() => setCommandsOpen(true)}><Search size={18} /></button></Tooltip>
           <Popover align="start" trigger={(props) =>
-            <button {...props} className="avatar" aria-label="账户信息" title="账户信息">
+            <Tooltip content="账户信息" side="right" disabled={!!props["aria-expanded"]}><button {...props} className="avatar" aria-label="账户信息">
               {user.display_name.slice(0, 1)}
-            </button>}>
+            </button></Tooltip>}>
             <div className="account-popover">
               <div className="account-heading">
                 <strong>{user.display_name}</strong>
@@ -119,10 +119,9 @@ function LayoutContent() {
               <AccountQuota />
             </div>
           </Popover>
-            <button
+            <Tooltip content="退出登录" side="right"><button
               className="logout-button"
               aria-label="退出登录"
-              title="退出登录"
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
@@ -133,7 +132,7 @@ function LayoutContent() {
               }
             >
               <LogOut size={18} />
-            </button>
+            </button></Tooltip>
         </div>
       </aside>
       <main className="app-main">

@@ -384,6 +384,20 @@ export interface Job {
   started_at: string | null;
   finished_at: string | null;
 }
+export interface ResolvedManual extends Pick<Manual, "id" | "file_name" | "document_number" | "edition" | "language" | "scope" | "status"> {
+  source: "manual" | "baseline";
+  matched_by: "metadata" | "sha256" | "baseline";
+  file_path: string;
+  canonical_document_number: string;
+  canonical_edition: string;
+}
+export interface ManualInspectResult {
+  sha256: string;
+  page_count: number | null;
+  matches_baseline: boolean;
+  duplicate_scopes: Manual["scope"][];
+  detected: Pick<Manual, "document_number" | "edition" | "language" | "device_series" | "control_units" | "firmware_versions">;
+}
 export interface Manual {
   id: string;
   owner_id: string;

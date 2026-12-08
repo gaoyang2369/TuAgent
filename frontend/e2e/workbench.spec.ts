@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockVoice, playTestUtterance } from "./voiceFixture";
 import { accessFor, defaultOverrides, diagnosis, message, quotaDefaults, quotaFixture, tokens } from "../src/test/fixtures";
-import type { Manual, SessionDetail } from "../src/api/types";
+import type { Manual, ResolvedManual, SessionDetail } from "../src/api/types";
 
 test("Stage E cancels before run_start, follows only near the bottom and aborts on route navigation", async ({ page }) => {
   const audit = await fixtures(page, false, { ...session, messages: [] });
@@ -296,31 +296,42 @@ const manual: Manual = {
   created_at: "2026-12-01T00:00:00Z",
   latest_job: null,
 };
-function pdfFixture() {
-  const stream =
-    "BT /F1 22 Tf 40 700 Td (SINAMICS G120 - Evidence fixture) Tj ET\n" +
-    "% range test padding\n".repeat(11000);
+function resolvedManual(item: Manual): ResolvedManual {
+  return { ...item, source: "manual", matched_by: "metadata", canonical_document_number: item.document_number,
+    canonical_edition: item.edition, file_path: `/manuals/${item.id}/file` };
+}
+function pdfFixture(pageCount = 2) {
+  const stream = "BT /F1 22 Tf 32 722 Td (SINAMICS G120) Tj 0 -30 Td /F1 14 Tf (Evidence fixture) Tj ET\n"
+    + "% range test padding\n".repeat(11000);
+  const citationStream = `BT /F1 22 Tf 32 722 Td (SINAMICS G120) Tj 0 -32 Td /F1 14 Tf (A5E33839529   |   02/2023) Tj 0 -24 Td (Citation preview fixture   /   Page 905) Tj ET\n`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    `<< /Type /Pages /Kids [${Array.from({ length: pageCount }, (_, i) => `${i + 6} 0 R`).join(" ")}] /Count ${pageCount} >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`,
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    `<< /Length ${Buffer.byteLength(citationStream)} >>\nstream\n${citationStream}endstream`,
+    ...Array.from({ length: pageCount }, (_, i) =>
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${i + 1 === 905 ? 5 : 4} 0 R >>`),
   ];
   let text = "%PDF-1.4\n";
   const offsets = [0];
+  let length = Buffer.byteLength(text);
   objects.forEach((value, i) => {
-    offsets.push(Buffer.byteLength(text));
-    text += `${i + 1} 0 obj\n${value}\nendobj\n`;
+    offsets.push(length);
+    const object = `${i + 1} 0 obj\n${value}\nendobj\n`;
+    text += object;
+    length += Buffer.byteLength(object);
   });
-  const xref = Buffer.byteLength(text);
-  text += `xref\n0 7\n0000000000 65535 f \n${offsets
+  const xref = length;
+  text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
-    .join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    .join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(text);
 }
+const samplePdf = pdfFixture();
+const baselinePdf = pdfFixture(942);
+
 async function fixtures(page: Page, admin = false, initial: SessionDetail = session, role: "admin" | "engineer" | "guest" = admin ? "admin" : "engineer", devices?: string[]) {
   const errors: string[] = [],
     requests: { path: string; method: string; body: unknown }[] = [],
@@ -543,6 +554,12 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
         body: "# Diagnosis",
       });
     if (path === "/diagnoses/record-1") return send(diagnosis);
+    if (path === "/manuals/inspect") return send({ sha256: "test-sha", page_count: 2,
+      matches_baseline: false, duplicate_scopes: [], detected: { document_number: manual.document_number,
+        edition: manual.edition, language: manual.language, device_series: manual.device_series,
+        control_units: manual.control_units, firmware_versions: manual.firmware_versions } });
+    if (path === "/manuals/resolve") return send({ items: url.searchParams.get("document_number") === manual.document_number
+      ? [resolvedManual(manual)] : [] });
     if (path === "/manuals/upload") {
       uploaded = true;
       return send(
@@ -572,7 +589,7 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
       );
     }
     if (path.endsWith("/file")) {
-      const bytes = pdfFixture(),
+      const bytes = path.startsWith("/manuals/baseline/") ? baselinePdf : samplePdf,
         range = req.headers().range;
       if (range) {
         ranges.push(range);
@@ -1254,8 +1271,8 @@ test("Stage G renders tolerant charts and switches ready manual editions", async
   const zero = { type: "donut", title: "空时段", items: [{ name: "运行", value: 0 }] };
   const answer = `# 运行报告\n\n> \x60\x60\x60chart title=温度\n> ${JSON.stringify(chart)}\n> \x60\x60\x60\n\n\x60\x60\x60chart\n${JSON.stringify(zero)}\n\x60\x60\x60\n\n[A5E03379753 · p. 1]`.replaceAll("\\x60", "`");
   const audit = await fixtures(page, false, { ...session, messages: [message({ content: answer })] });
-  await page.route("**/api/v1/manuals?*", (route) => route.fulfill({ json: { items: [manual, { ...manual, id: "manual-2", edition: "2026" },
-    { ...manual, id: "failed", status: "failed" }], page: 1, page_size: 100, total: 3 } }));
+  await page.route("**/api/v1/manuals/resolve?*", (route) => route.fulfill({ json: { items: [resolvedManual(manual),
+    resolvedManual({ ...manual, id: "manual-2", edition: "2026" }), resolvedManual({ ...manual, id: "failed", status: "failed" })] } }));
   const selected: string[] = [];
   await page.route("**/api/v1/manuals/*/file", (route) => {
     selected.push(route.request().url());
@@ -1610,6 +1627,76 @@ for (const width of [1280, 390]) {
     expect(probes).toBe(0);
     expect(uploads()).toBe(1);
     expect(audit.requests.filter(r => r.path.endsWith("/runs"))).toHaveLength(1);
+    expect(audit.errors).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`Stage U2 shows the lab identity, anchored tooltip and authenticated baseline page 905 at ${width}px`, async ({ page }) => {
+    const doc = "A5E33839529", citation = `[${doc} · P905]`;
+    const path = "/manuals/baseline/" + "b".repeat(64) + "/file";
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const audit = await fixtures(page, false, { ...session, messages: [message({ content: `请核对引用原文。\n\n${citation}` })] });
+    await page.route("**/api/v1/manuals/resolve?*", (route) => {
+      expect(new URL(route.request().url()).searchParams.get("document_number")).toBe(doc);
+      expect(route.request().headers().authorization).toBe("Bearer old-access");
+      return route.fulfill({ json: { items: [{ ...resolvedManual(manual), document_number: doc, canonical_document_number: doc,
+        canonical_edition: "02/2023", edition: "02/2023", source: "baseline", matched_by: "baseline",
+        scope: "global", file_path: path, id: "baseline:" + "b".repeat(16) }] } });
+    });
+    const capture = async (view: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      await page.screenshot({ animations: "disabled", path: `../docs/evidence/v5.4-ux-citation-branding/${view}-${width}.png` });
+    };
+    await page.goto("/workspace");
+    await expect(page).toHaveTitle("TuAgent · MSPIC 工业诊断工作台");
+    await expect(page.locator(".draft-title")).toHaveText("新对话MSPIC");
+    await expect(page.locator(".empty-brand")).toHaveText("SZTU · MSPIC LAB");
+    const brand = page.getByRole("link", { name: "TuAgent" });
+    await expect.poll(() => brand.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(908);
+    await expect(page.locator(".app-sidebar [title]")).toHaveCount(0);
+    await capture("workspace");
+    await brand.hover();
+    const tip = page.getByRole("tooltip", { name: "TuAgent · MSPIC 实验室" });
+    await expect(tip).toHaveAttribute("data-side", width === 390 ? "bottom" : "right");
+    const surface = await tip.evaluate((el) => {
+      const sample = document.createElement("span");
+      sample.style.backgroundColor = "color-mix(in oklch, var(--bg-surface) 95%, var(--accent-soft))";
+      el.appendChild(sample);
+      const expected = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      const actual = getComputedStyle(el).backgroundColor;
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = actual;
+      ctx.fillRect(0, 0, 1, 1);
+      return { actual, expected, rgb: Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3) };
+    });
+    expect(surface.actual).toBe(surface.expected);
+    expect(Math.min(...surface.rgb)).toBeGreaterThan(245);
+    const box = await tip.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    await capture("tooltip");
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    await page.goto("/workspace?session=session-1");
+    await page.getByRole("button", { name: citation, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "手册原文溯源" });
+    await expect(dialog.getByText("内置基线原件")).toBeVisible();
+    await expect(dialog.getByText("版次 02/2023 · 第 905 页")).toBeVisible();
+    const canvas = dialog.locator('canvas[aria-label="PDF 第 905 页"]');
+    // Wait for painted text, not just the canvas element created before loading.
+    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width >= 612 &&
+      el.getContext("2d")!.getImageData(0, 0, el.width, 200).data.some((value, i, data) =>
+        i % 4 === 0 && value < 100 && data[i + 3] === 255))).toBe(true);
+    expect(audit.requests.some((request) => request.path === path)).toBe(true);
+    expect(audit.ranges).toContain("bytes=0-0");
+    await expect(dialog.getByLabel("PDF 页码")).toHaveValue("905");
+    await expect(dialog.getByText("该引用尚无可预览的在线原件")).toHaveCount(0);
+    await expect(dialog.getByText("/ 942", { exact: true })).toBeVisible();
+    await capture("citation");
+    await dialog.getByRole("button", { name: "下一页" }).click();
+    await expect(dialog.getByLabel("PDF 页码")).toHaveValue("906");
     expect(audit.errors).toEqual([]);
   });
 }
