@@ -35,6 +35,8 @@
 
 ## 2. 最近完成项
 
+- **2026-12-08 · 新增简历与 Agent 实习面试学习文档**。在 [`docs/interview-guide/`](../interview-guide/README.md) 新建 6 篇面向 Agent 开发实习求职的系统化实现说明与面试准备指南，覆盖项目亮点分级与简历模板、自研 Agent 运行时与反幻觉核验、混合检索与条款级证据门控、Harness 工程闭环、四层纵深权限治理及实时流式语音与工作台前端工程，所有源码引用链接已核验通过。
+
 - **2026-12-08 · Linux Docker 部署与迁移指南精简重写**。重构 [部署与迁移指南](../architecture/deployment.md)，合并重复章节，以“同机已有业务 MySQL 迁移”为主线梳理源码传输、`.env.docker` 最小配置、数据卷一键导入、常见排障（宿主机 MySQL 连接/防火墙、浏览器 HTTPS 麦克风）与全新服务器差异步骤。
 
 - **2026-12-08 · Linux Docker 部署**。后端镜像支持可选的 CPU 本地语音依赖，Compose 支持唤醒与转写配置。默认和本地语音两组配置均通过 Compose 解析，后端 179 项测试通过。Linux 容器运行态待服务器验证。[部署手册](../architecture/deployment.md)
