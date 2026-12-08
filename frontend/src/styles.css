@@ -1688,3 +1688,17 @@
 .assignment-cell { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .assignment-form { display: grid; gap: 1rem; }
 .assignment-form fieldset { display: grid; gap: .65rem; }
+
+.voice-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.composer-region > .voice-control { margin: 4px 0; }
+.voice-control button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 8px; touch-action: manipulation; }
+.voice-control button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.voice-status, .voice-caption, .voice-error { font-size: 12px; overflow-wrap: anywhere; }
+.voice-status { display: inline-flex; align-items: center; gap: 5px; }
+.voice-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) { .voice-status::before { animation: voice-pulse 1.6s ease-in-out infinite alternate; } }
+@keyframes voice-pulse { to { opacity: .35; } }
+.voice-caption { color: var(--text-secondary); max-height: 3em; overflow: auto; }
+.voice-error { color: var(--status-fault); }
+.monitor-toolbar { flex-wrap: wrap; }
+.monitor-toolbar > .voice-control { flex: 1 1 180px; }

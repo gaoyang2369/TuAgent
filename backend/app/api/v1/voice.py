@@ -10,7 +10,7 @@ from app.core.errors import AppError
 from app.services.voice_service import MIME_EXT, VoiceService
 
 
-def get_voice(request: Request, user: CurrentUser):
+async def get_voice(request: Request, user: CurrentUser):
     request.app.state.voice_limit.record(user.id)
     return request.app.state.voice
 

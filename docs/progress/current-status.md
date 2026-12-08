@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.1 Stage V1 已验收，下一阶段为 V2 工作台和监控页接入。[阶段验收](../evidence/web-voice-interaction-verification.md)
+> **当前阶段**：v5.1 Web 语音 V1、V2 已验收。工作台和实时监控页已支持语音提问、回答播报与连续追问。[阶段验收](../evidence/web-voice-interaction-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -25,9 +25,11 @@
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 | v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已收官（Stage O 按需暂缓） | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md)、[Stage N 验收](../evidence/harness-stage-n-verification.md) |
 | v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P3 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | [分阶段验收](../evidence/rbac-device-scope-verification.md) |
-| v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | Stage V1 已验收，V2 待实施 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/web-voice-interaction-verification.md) |
+| v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | ✅ Stage V1、V2 已验收 | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | [语音验收](../evidence/web-voice-interaction-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.1 Web 语音 V1、V2**。工作台支持唤醒词与按住说话，监控页保留所选设备发起查询；完成态回答经净化后播报。核心 186、后端 149、前端 218、Chromium 35 项通过。[语音验收与截图](../evidence/web-voice-interaction-verification.md)
 
 - **2026-12-08 · 权限治理 Stage P3**。前端按账号权限显示导航、工作台建议、监控和手册操作，管理员可全量替换工程师负责设备。 [验收记录](../evidence/rbac-device-scope-verification.md)
 
@@ -139,7 +141,7 @@
 ## 4. 已知限制与下一步
 
 - **v5.0 P1～P3 已验收**。现有工程师升级后从空设备范围开始，由管理员在后台分配。历史会话与回放的兼容策略见 [P2 验收](../evidence/rbac-stage-p2-verification.md)。
-- **v5.1 Stage V1 已验收**。按 [语音交互计划](../plans/web-voice-interaction-plan.md) 推进 V2。
+- **v5.1 V1、V2 已验收**。现场复验项为实际中文唤醒模型、工业噪声下的识别率、回声与云服务延迟。配置 Key 与放置本地模型的方法见 [语音规范](../architecture/web-voice-interaction-spec.md#6-v51-启用与本地唤醒模型部署)。
 - **v4.0 Harness Stage J～N 已收官，Stage O（P2）按需暂缓**。当前运行指标为单 Worker 进程内统计，重启后重新累计。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。若未来需多 Worker 横向扩容或灰度演练，可按 [Harness 实施计划](../plans/harness-engineering-plan.md) 直接启动 Stage O。
 - **v3.2 真实库常态性能已验证，长尾仍需收敛**：热缓存 overview 最大 96.00ms，四设备 1h all_events 中位数均低于 100ms，但部分请求超过阈值，最大 5368.70ms（其中连接/事务启动 5336.46ms）。尚不能宣称逐次 `<100ms`；后续复验连接启动抖动、数据库负载、长窗及持续采集下的端到端表现。本轮浏览器使用模拟 API，数据库基准直接调用 MySQLTelemetrySource，只读访问 dcma，未调用真实模型。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。

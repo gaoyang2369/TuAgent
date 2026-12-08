@@ -9,8 +9,10 @@ def sanitize_for_speech(markdown: str) -> str:
     lines = []
     fence = ""
     in_table = False
-    for source in markdown.splitlines():
-        line = re.sub(r"^(?:\s*>\s*)+", "", source).strip()
+    source_lines = [
+        re.sub(r"^(?:\s*>\s*)+", "", s).strip() for s in markdown.splitlines()
+    ]
+    for index, line in enumerate(source_lines):
         marker = re.match(r"^(\x60{3,}|~{3,})", line)
         if fence:
             if line.startswith(fence) and not line.strip(fence[0]).strip():
@@ -19,7 +21,14 @@ def sanitize_for_speech(markdown: str) -> str:
         if marker:
             fence = marker[1]
             continue
-        if "|" in line and (line.startswith("|") or line.count("|") >= 2):
+        next_line = source_lines[index + 1] if index + 1 < len(source_lines) else ""
+        if "|" in line and (
+            in_table
+            or line.startswith("|")
+            or line.count("|") >= 2
+            or re.fullmatch(r"[:|\s-]+", next_line)
+            and "|" in next_line
+        ):
             if not in_table:
                 lines.append("详细数据表已显示在屏幕上。")
             in_table = True

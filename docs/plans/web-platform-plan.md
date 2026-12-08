@@ -162,3 +162,5 @@
 ## v5.1 Web 语音交互
 
 - [x] Stage V1。语音配置、鉴权限流、工业词规范化与摘要播报接口。[验收记录](../evidence/web-voice-interaction-verification.md)。
+
+- [x] Stage V2。工作台与监控页语音输入、连续追问和最终答复播报通过全栈回归。[验收记录](../evidence/web-voice-interaction-verification.md)。

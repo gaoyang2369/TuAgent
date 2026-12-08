@@ -13,7 +13,7 @@
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
 | **Stage V1** | 后端可插拔 `VoiceService`（OpenAI 兼容 ASR/TTS）、口播摘要净化器、工业热词纠偏与限流接口 | `backend/app/core/config.py`、`backend/app/services/voice_service.py`、`speech_sanitizer.py`、`api/v1/voice.py`、`api/v1/router.py`、`backend/.env.example`、`backend/tests/test_voice.py` | ✅ 已验收 |
-| **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ⬜ 待开始 |
+| **Stage V2** | 前端四态语音引擎（VAD + 双策略唤醒词 + 拾音自动提交 + 播报/追问/打断）、工作台/监控页接入与全链路验收 | `frontend/package.json`、`frontend/src/api/voice.ts`、`lib/voice/*`、`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、单测与 E2E | ✅ 已验收 |
 
 > **未来可选扩展（Stage V3，按需单开）**：`companion/` Windows 本地常驻唤醒伴侣（系统托盘离线监听唤醒词 + `127.0.0.1` 通知已开页面或自动拉起浏览器）。当前 v5.1 不实施。
 
@@ -51,19 +51,19 @@ cd backend
 ## Stage V2：前端四态 Web 语音引擎与工作台/监控页集成
 
 ### V2.1 任务拆解
-- [ ] **端侧语音基础库（`frontend/src/lib/voice/`、`frontend/src/api/voice.ts`）**：
+- [x] **端侧语音基础库（`frontend/src/lib/voice/`、`frontend/src/api/voice.ts`）**：
   - 接入轻量化端侧 VAD（`@ricky0123/vad-web` 或原生 Web Audio VAD 封装，确保 Vite 静态资源加载无误且构建体积受控，按需懒加载不拖慢首屏）。
   - 实现双策略 `WakeWordDetector`：
     1. 优先支持本地 `sherpa-onnx` WASM 静态模型路径检测（提供清晰的模型放置说明文档，未放置模型文件时不报错）；
     2. 无本地 WASM 模型时自动降级为“VAD 捕获短语 → `/voice/asr` 检测唤醒词前缀（支持一句话连说剥离唤醒词）”，保证零门槛开箱可用。
   - 实现音频播放器 `player.ts`：支持服务端 `audio/mpeg` 流播放、无服务端 TTS 时无缝回退浏览器 `window.speechSynthesis` 中文语音、Web Audio 合成清脆唤醒提示音、以及一键/语音打断（Barge-in）。
   - 实现纯函数口播净化 `speechText.ts` 与四态状态机 Hook `useVoiceAssistant.ts`（含 `echoCancellation`、播报期静音挂起、`350ms` 恢复防回声、8s 连续追问窗及卸载彻底释放麦克风轨道）。
-- [ ] **UI 组件与页面集成（`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`pages/MonitorPage.tsx`）**：
+- [x] **UI 组件与页面集成（`components/VoiceControl.tsx`、`pages/WorkspacePage.tsx`、`pages/MonitorPage.tsx`）**：
   - 严格延续冷白精密工业风：在工作台输入区提供「语音待命」开关按钮、按住说话（`Alt+V`）按钮、状态微胶囊、实时字幕预览与「停止播报」按钮。
   - 回答流式结束（`run_end` 且 `status="completed"`）且语音模式激活时，自动触发摘要口播；若本次提问为游客越权请求，如实播报礼貌权限提示。
   - 在 `/monitor` 顶栏接入快捷语音按钮，唤醒识别后跳转 `/workspace` 携带当前设备上下文发起提问。
   - 非 HTTPS / 拒绝麦克风权限场景提供清晰可恢复错误提示。
-- [ ] **单测、E2E 与证据留档**：
+- [x] **单测、E2E 与证据留档**：
   - 新增前端 Vitest 单测覆盖四态状态机、唤醒词连说剥离、打断、回声锁、口播净化与资源释放。
   - 新增 Playwright 模拟语音 E2E 回归，核验 1280px / 390px 布局无横向溢出。
   - 写入验收证据 `docs/evidence/web-voice-interaction-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
@@ -88,3 +88,5 @@ docs/architecture/web-voice-interaction-spec.md 和 docs/plans/web-voice-interac
 TuAgent v5.1 Web 内嵌语音唤醒与交互功能开发。
 每个 Stage 完成后运行对应全套测试与 lint，并按规范做本地原子提交。
 ```
+
+阶段结果与桌面、移动工作台截图见 [V1、V2 验收记录](../evidence/web-voice-interaction-verification.md)。

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { mockVoice } from "./voiceFixture";
 import { accessFor, diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
@@ -1354,4 +1355,74 @@ test("v5.0 unassigned engineer can ask manual questions without device reads", a
   await expect(page.getByRole("heading", { name: "暂未分配负责设备" })).toBeVisible();
   await expect(page.getByRole("button", { name: /故障码查询/ })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "查询问题" })).toBeEditable();
+});
+
+for (const width of [1280, 390]) {
+  test(`V2 voice hold to talk, final answer and stop playback at ${width}px`, async ({ page }) => {
+    const audit = await fixtures(page);
+    const uploads = await mockVoice(page, "查询 F30002");
+    await page.setViewportSize({ width, height: 840 });
+    await page.goto("/workspace");
+    await page.getByRole("button", { name: "语音待命" }).click();
+    await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+    const record = page.getByRole("button", { name: "按住说话" });
+    await record.scrollIntoViewIfNeeded();
+    const box = (await record.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+    await expect(page.getByText("聆听中", { exact: true })).toBeVisible();
+    await page.waitForTimeout(400); // Exercise a held pointer, above the 300 ms click threshold.
+    await page.mouse.up();
+    const stop = page.getByRole("button", { name: "停止播报" });
+    await expect(stop).toBeVisible();
+    expect(uploads()).toBe(1);
+    expect(audit.requests.filter((c) => c.path.endsWith("/runs"))).toHaveLength(1);
+    await expect(page.locator("body")).toHaveAttribute("data-spoken", "流式诊断已完成，母线电压需现场复核。");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `../docs/evidence/images/web-voice-${width}.png` });
+    await stop.click();
+    await expect(page.getByText("可继续追问")).toBeVisible();
+    await page.getByRole("button", { name: "语音待命" }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tracks")));
+    await expect(page.locator("body")).toHaveAttribute("data-live-tracks", "0");
+    expect(audit.errors).toEqual([]);
+  });
+}
+
+test("V2 guest hears the completed permission reply through server MP3 after local wake", async ({ page }) => {
+  const audit = await fixtures(page, false, { ...session, messages: [] }, "guest");
+  const uploads = await mockVoice(page, "你好小图，生成运行报告");
+  const reply = "当前游客账号可查询设备统计，请联系管理员开通运行报告权限。";
+  await page.route("**/api/v1/voice/config", (route) => route.fulfill({ json: {
+    enabled: true, asr_available: true, tts_mode: "server", max_audio_bytes: 1048576, wake_words: ["你好小图"],
+  } }));
+  // Exercise the production Worker protocol with a deterministic Sherpa API double.
+  await page.context().route("**/voice/kws/keywords.txt", (r) => r.fulfill({ body: "n ǐ h ǎo x iǎo t ú @你好小图" }));
+  await page.context().route("**/voice/kws/sherpa-onnx-kws.js", (r) => r.fulfill({ contentType: "text/javascript", body:
+    "function createKws() { return { handle: 1, createStream: () => ({acceptWaveform(){},inputFinished(){},free(){}}), isReady: () => true, decode(){}, getResult: () => ({keyword:'你好小图'}) }; }" }));
+  await page.context().route("**/voice/kws/sherpa-onnx-wasm-kws-main.js", (r) => r.fulfill({ contentType: "text/javascript", body: "self.Module.onRuntimeInitialized();" }));
+  await page.route("**/api/v1/sessions/session-1/runs", (r) => {
+    expect(r.request().postDataJSON()).toEqual({ prompt: "生成运行报告" });
+    return r.fulfill({ contentType: "text/event-stream", body: [
+      ["run_start", { session_id: "session-1" }], ["text_delta", { turn: 1, delta: reply }],
+      ["run_end", { status: "completed", can_continue: false }],
+    ].map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify({ run_id: "guest-voice", ...data as object })}\n\n`).join("") });
+  });
+  // MPEG-1 Layer III, 128 kbps, 44.1 kHz, zeroed (silent) audio frames.
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0]);
+  let syntheses = 0;
+  await page.route("**/api/v1/voice/tts", (r) => {
+    expect(r.request().postDataJSON().text).toBe(reply); syntheses++;
+    return r.fulfill({ contentType: "audio/mpeg", body: Buffer.concat(Array(36).fill(frame)) });
+  });
+  await page.goto("/workspace?session=session-1");
+  await page.getByRole("button", { name: "语音待命" }).click();
+  await expect(page.getByText("待命中 · 本地唤醒")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+  await expect(page.getByText("可继续追问")).toBeVisible();
+  expect(uploads()).toBe(1); expect(syntheses).toBe(1);
+  expect(await page.locator("body").getAttribute("data-spoken")).toBeNull();
+  expect(audit.errors).toEqual([]);
 });

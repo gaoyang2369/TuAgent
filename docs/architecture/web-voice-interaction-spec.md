@@ -146,3 +146,28 @@ frontend/src/
    - 状态机转换测试（`OFF → STANDBY → LISTENING → THINKING → SPEAKING → FOLLOW_UP → STANDBY`）、打断测试（Barge-in）、一句话连说剥离唤醒词前缀测试、`speechText` 清洗测试、非 HTTPS 环境友好提示、页面切换/卸载释放麦克风流 (`MediaStreamTrack.stop()`)。
 3. **E2E 与视觉验收**：
    - 模拟 `/voice/config` 与 `/voice/asr` 验证工作台开启语音开关、按住说话提交问答、播报停止按钮以及 1280px / 390px 布局无挤压溢出。
+
+## 6. v5.1 启用与本地唤醒模型部署
+
+1. 在后端的私有配置中设置 `VOICE_ENABLED=true` 和 `VOICE_API_KEY`，或单独设置 ASR 的 Key、地址与模型。重启后端，通过 HTTPS 或 localhost 打开工作台。仅配置 ASR 时，浏览器使用系统中文语音播报。
+2. 点击「语音待命」并允许麦克风。界面显示「联网识别」时，本地 Web Audio VAD 先切出有声短句，再将短句交给 ASR 匹配唤醒词。按住说话或使用 Alt+V 可以直接提问。采集使用 16 kHz 单声道 PCM，按录音时长及服务端字节上限切段。字幕在每段转写返回时更新。
+3. 如需离线判断唤醒词，使用同一版本的 sherpa-onnx KWS 构建产物。将 wenetspeech 3.3M 模型的 encoder、decoder、joiner 和 tokens.txt 放入上游 `wasm/kws/assets/`，按上游脚本构建后，从 `build-wasm-simd-kws/install/bin/wasm/` 取出下列四个文件。[上游模型准备说明](https://github.com/k2-fsa/sherpa-onnx/blob/master/wasm/kws/assets/README.md) · [上游构建脚本](https://github.com/k2-fsa/sherpa-onnx/blob/master/build-wasm-simd-kws.sh)
+4. 将四个文件与 UTF-8 编码的 `keywords.txt` 一起放到 `frontend/public/voice/kws/` 后构建前端，或在同源静态服务器的 `/voice/kws/` 提供它们。WASM 的媒体类型为 `application/wasm`。站点应实际返回文件内容，SPA 首页无法用于加载模型。
+
+```text
+keywords.txt
+sherpa-onnx-kws.js
+sherpa-onnx-wasm-kws-main.js
+sherpa-onnx-wasm-kws-main.wasm
+sherpa-onnx-wasm-kws-main.data
+```
+
+`keywords.txt` 每行包含模型使用的带声调拼音 token 和显示词。默认两组唤醒词及本地播报停止口令可写为以下三行。
+
+```text
+n ǐ h ǎo x iǎo t ú @你好小图
+x iǎo t ú x iǎo t ú @小图小图
+t íng zh ǐ b ō b ào @停止播报
+```
+
+开启后显示「本地唤醒」表示 Worker 已创建关键词识别器。待命时仅命中唤醒词的短句进入 ASR。播报期间只处理本地停止口令，按钮和 Alt+V 也可打断。没有本地模型时，播报期间暂停拾音，可用按钮打断。播报结束后间隔 350 毫秒再开启 8 秒追问，单次模式超时释放麦克风，待命模式超时恢复唤醒检测。

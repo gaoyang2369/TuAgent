@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import httpx
@@ -35,6 +36,10 @@ def test_report():
 
 
 def test_visual_blocks():
+    assert (
+        sanitize_for_speech("项 | 值\n--- | ---\n电压 | 800")
+        == "详细数据表已显示在屏幕上。"
+    )
     text = "# **结论**\n~~~chart\n{}\n~~~\n\x60\x60\x60python\ncode\n\x60\x60\x60\n|波形|A|\n|---|---|\n|99|0|\n![图](img)\n[手册](https://doc) <b>正常</b>"
     assert sanitize_for_speech(text) == "结论 详细数据表已显示在屏幕上。 手册 正常"
 
@@ -120,3 +125,13 @@ async def test_audio_roundtrip(app, client, monkeypatch):
         "voice/tts", json={"text": "字" * 601, "sanitize": False}, headers=headers
     )
     assert long.status_code == 400
+
+
+async def test_concurrent_voice_requests_share_one_window(app, client):
+    headers = bearer(await account(client, role="guest"))
+    app.state.voice_limit.rpm = 3
+    responses = await asyncio.gather(
+        *(client.get("voice/config", headers=headers) for _ in range(8))
+    )
+    assert sorted(r.status_code for r in responses) == [200] * 3 + [429] * 5
+    assert all(r.headers.get("retry-after") for r in responses if r.status_code == 429)

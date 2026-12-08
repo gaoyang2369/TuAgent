@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { mockVoice } from "./voiceFixture";
 import { tokens } from "../src/test/fixtures";
 import { monitorEvents, monitorHealth, monitorOverview, monitorSeries } from "../src/test/monitorFixtures";
 import { MONITOR_DEVICES } from "../src/lib/telemetrySignals";
@@ -157,3 +158,21 @@ test("Stage I seven-day aggregates drill from an actual event bar and respond at
   await page.keyboard.press("Escape");
   expect(audit.errors).toEqual([]);
 });
+
+test("V2 monitor wake phrase submits once with the selected device", async ({ page }) => {
+  const audit = await fixture(page);
+  const uploads = await mockVoice(page, "你好小图，检查电压");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/monitor?device=${MONITOR_DEVICES[2]}`);
+  const created = page.waitForRequest((req) => req.url().endsWith("/sessions") && req.method() === "POST");
+  const asked = page.waitForRequest((req) => req.url().endsWith("/runs"));
+  await page.getByRole("button", { name: "语音待命" }).click();
+  await expect(page.getByText("待命中 · 联网识别")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("voice-test-tone")));
+  expect((await created).postDataJSON()).toEqual({ default_source: MONITOR_DEVICES[2] });
+  expect((await asked).postDataJSON()).toEqual({ prompt: "检查电压" });
+  await expect(page).toHaveURL(/workspace\?session=monitor-session/);
+  expect(uploads()).toBe(1);
+  expect(audit.created()).toBe(1);
+})

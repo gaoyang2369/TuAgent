@@ -1,4 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import VoiceControl from "../components/VoiceControl";
+import { useVoiceAssistant } from "../lib/voice/useVoiceAssistant";
+import { handoffVoice } from "../lib/voice/handoff";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Crosshair, Pause, Play, RefreshCw, Settings2, Sparkles, X } from "lucide-react";
 import { hasPermission, useAuth } from "../store/auth";
@@ -33,6 +36,12 @@ export default function MonitorPage() {
 }
 function MonitorView({ table, devices, canDiagnose, windowName, onSelect }: { table: string; devices: string[]; canDiagnose: boolean; windowName: MonitorWindow; onSelect: (table: string, window: MonitorWindow) => void }) {
   const overview = useTelemetryOverview(), visible = usePageVisible(), navigate = useNavigate();
+  const userId = useAuth((state) => state.user?.id);
+  const voice = useVoiceAssistant({ question: async (text, standby) => {
+    if (!userId) return;
+    const nonce = handoffVoice({ text, source: table, standby, userId });
+    await navigate("/workspace", { state: { voiceHandoff: nonce } });
+  } });
   const [preset, setPreset] = useState("core"), [custom, setCustom] = useState<SignalName[]>(["dc_voltage", "speed_actual", "current_actual", "motor_temp"]);
   const [paused, setPaused] = useState(false), [range, setRange] = useState<Range | null>(null), [zoom, setZoom] = useState<Range | null>(null);
   const [drillLabel, setDrillLabel] = useState("");
@@ -83,6 +92,7 @@ function MonitorView({ table, devices, canDiagnose, windowName, onSelect }: { ta
   const statusText = live ? `实时 · ${formatDuration(snapshot?.lag_seconds)}` : `${!visible ? "已暂停 · 页面隐藏" : data.failed || overview.failures >= 3 ? "已暂停 · 连接中断" : long ? "已暂停 · 历史浏览" : range ? "已暂停 · 时段下钻" : "已暂停 · 波形聚焦"} · 恢复实时`;
   return <div className="monitor-page">
     <header className="monitor-toolbar"><div className="monitor-title"><h1>实时监控</h1><button className={`monitor-live ${live ? "is-live" : ""}`} onClick={live ? () => { setPaused(true); data.cancel(); } : restore} aria-label={live ? "暂停实时" : "恢复实时"}>{live ? <Pause size={12} /> : <Play size={12} />}{statusText}</button><time className="monitor-read-time">{beijingTime(snapshot?.latest_timestamp_ms)}</time></div>
+      <VoiceControl {...voice} />
       <div className="monitor-toolbar-actions"><div className="monitor-windows" role="group" aria-label="监控时间窗">{(Object.keys(MONITOR_WINDOWS) as MonitorWindow[]).map((window) => <button key={window} aria-pressed={windowName === window} onClick={() => onSelect(table, window)}>{window}</button>)}</div><button aria-label="刷新监控数据" title="刷新监控数据" onClick={() => { overview.refresh(); data.refresh(); }}><RefreshCw size={15} className={data.loading ? "spinning" : ""} /></button>{canDiagnose && <button className="primary monitor-diagnose" disabled={busy} onClick={() => void diagnose()}><Sparkles size={14} />AI 诊断</button>}</div>
     </header>
     <div className="monitor-body">
