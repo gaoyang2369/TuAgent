@@ -11,7 +11,9 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from openai import AsyncOpenAI
+from starlette.websockets import WebSocketDisconnect
 from test_auth_and_isolation import account, bearer
 
 from app.core.config import Settings
@@ -290,6 +292,7 @@ async def test_local_asr_lazy_offline_concurrent_decode(model_dir, monkeypatch):
         tokens=str(model_dir / "tokens.txt"),
         provider="cpu",
         use_itn=True,
+        num_threads=2,
     )
     assert [result["text"] for result in answers] == ["F30002", "F30002"]
     for stream in streams:
@@ -316,3 +319,114 @@ async def test_local_asr_missing_files_or_optional_package(model_dir, monkeypatc
         with pytest.raises(AppError) as exc:
             await service.transcribe(pcm_wav(), "audio/wav")
         assert exc.value.code == "VOICE_ASR_UNAVAILABLE"
+
+
+async def test_voice_client_pools_close(app, client):
+    service = app.state.voice = VoiceService(
+        Settings(_env_file=None, voice_api_key="test")
+    )
+    clients = [provider.client() for provider in (service.asr, service.tts)]
+    assert clients == [service.asr.client(), service.tts.client()]
+    await service.aclose()
+    assert all(c.is_closed() for c in clients)
+    await service.aclose()
+
+
+async def test_wake_tickets_and_stream(app, client, monkeypatch):
+    assert (await client.post("voice/wake/ticket")).status_code == 401
+    headers = bearer(await account(client, role="guest"))
+    cfg = (await client.get("voice/config", headers=headers)).json()
+    assert (cfg["kws_mode"], cfg["asr_provider"]) == ("server_asr", "openai")
+    assert (await client.post("voice/wake/ticket", headers=headers)).status_code == 503
+    kws = app.state.voice.kws = Mock(available=True)
+    assert (await client.get("voice/config", headers=headers)).json()[
+        "kws_mode"
+    ] == "server_ws"
+    sessions = [Mock(), Mock(), Mock()]
+    kws.open_session.side_effect = sessions
+    sessions[0].accept_pcm16.return_value = "你好小图"
+
+    async def issue():
+        resp = await client.post("voice/wake/ticket", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["expires_in"] == 30
+        return resp.json()["ticket"]
+
+    ws_client = TestClient(app)
+
+    def connect(ticket):
+        return ws_client.websocket_connect("/api/v1/voice/wake/ws?ticket=" + ticket)
+
+    first, second, third, expired = [await issue() for _ in range(4)]
+    with monkeypatch.context() as elapsed:
+        elapsed.setattr("app.services.wake_registry.monotonic", lambda: float("inf"))
+        for invalid in ("", expired):
+            with (
+                connect(invalid) as socket,
+                pytest.raises(WebSocketDisconnect) as closed,
+            ):
+                socket.receive_json()
+            assert closed.value.code == 4401
+    with connect(first) as old:
+        assert old.receive_json()["type"] == "ready"
+        old.send_bytes(bytes(3200))
+        assert old.receive_json() == {"type": "wake", "keyword": "你好小图"}
+        old.send_json({"type": "reset"})
+        old.send_json({"type": "ping"})
+        assert old.receive_json()["type"] == "pong"
+        sessions[0].reset.assert_called_once()
+        with connect(first) as replay, pytest.raises(WebSocketDisconnect) as closed:
+            replay.receive_json()
+        assert closed.value.code == 4401
+        with connect(second) as new:
+            assert new.receive_json()["type"] == "ready"
+            with pytest.raises(WebSocketDisconnect) as closed:
+                old.receive_json()
+            assert closed.value.code == 4409
+            new.send_bytes(bytes(65538))
+            with pytest.raises(WebSocketDisconnect) as closed:
+                new.receive_json()
+            assert closed.value.code == 1009
+    monkeypatch.setattr("app.api.v1.voice.IDLE_SECONDS", 0.01)
+    with connect(third) as idle:
+        assert idle.receive_json()["type"] == "ready"
+        with pytest.raises(WebSocketDisconnect) as closed:
+            idle.receive_json()
+        assert closed.value.code == 1001
+    assert not app.state.wake.active
+    for session in sessions:
+        session.close.assert_called_once()
+
+
+def test_streaming_kws_defaults_and_reset(model_dir, monkeypatch):
+    from app.services.local_sherpa_kws import LocalSherpaKWSProvider
+
+    for name in ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"):
+        (model_dir / name).touch()
+    spotter = Mock()
+    spotter.is_ready.return_value = True
+    spotter.get_result.return_value = "小图小图"
+    factory = Mock(return_value=spotter)
+    monkeypatch.setitem(
+        sys.modules,
+        "sherpa_onnx",
+        SimpleNamespace(
+            __spec__=ModuleSpec("sherpa_onnx", None), KeywordSpotter=factory
+        ),
+    )
+    provider = LocalSherpaKWSProvider(
+        Settings(
+            _env_file=None,
+            voice_kws_provider="local_sherpa",
+            voice_local_kws_model_dir=str(model_dir),
+        )
+    )
+    assert provider.available
+    session = provider.open_session()
+    provider.open_session()
+    factory.assert_called_once()
+    words = Path(factory.call_args.kwargs["keywords_file"]).read_text("utf8")
+    assert "@你好小图" in words and "@小图小图" in words
+    assert session.accept_pcm16(bytes(3200)) == "小图小图"
+    spotter.reset_stream.assert_called_once_with(session.stream)
+    session.close()

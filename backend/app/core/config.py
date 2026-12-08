@@ -74,6 +74,13 @@ class Settings(DatabaseSettings):
     voice_base_url: str = "https://api.siliconflow.cn/v1"
     voice_asr_provider: Literal["openai", "local_sherpa"] = "openai"
     voice_local_asr_model_dir: str = ""
+    voice_local_asr_num_threads: PositiveInt = 2
+    voice_local_preload: bool = True
+    voice_kws_provider: Literal["off", "local_sherpa"] = "off"
+    voice_local_kws_model_dir: str = ""
+    voice_local_kws_keywords_file: str = ""
+    voice_local_kws_threshold: float = Field(default=0.25, ge=0.1, le=0.9)
+    voice_local_kws_score: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     voice_asr_api_key: SecretStr = SecretStr("")
     voice_asr_base_url: str = ""
     voice_asr_model: str = "FunAudioLLM/SenseVoiceSmall"

@@ -13,7 +13,8 @@ from app.core.errors import AppError
 
 
 class LocalSherpaASRProvider:
-    def __init__(self, directory: str):
+    def __init__(self, directory: str, num_threads: int = 2):
+        self.num_threads = num_threads
         self.directory = Path(directory) if directory else None
         self.recognizer = None
         self.limiter = CapacityLimiter(1)
@@ -56,22 +57,7 @@ class LocalSherpaASRProvider:
                 "本地识别需要完整的 16 kHz 单声道 16 位 PCM WAV 录音",
             ) from None
 
-        if self.recognizer is None:
-            try:
-                from sherpa_onnx import OfflineRecognizer
-
-                self.recognizer = OfflineRecognizer.from_sense_voice(
-                    model=str(self.directory / "model.int8.onnx"),
-                    tokens=str(self.directory / "tokens.txt"),
-                    provider="cpu",
-                    use_itn=True,
-                )
-            except (ImportError, OSError, RuntimeError, ValueError):
-                raise AppError(
-                    503,
-                    "VOICE_ASR_UNAVAILABLE",
-                    "本地识别器加载失败，请检查 sherpa-onnx 与 SenseVoice 模型配置",
-                ) from None
+        self._load()
         samples = array("h", pcm)
         if sys.byteorder != "little":
             samples.byteswap()
@@ -81,3 +67,25 @@ class LocalSherpaASRProvider:
         )
         self.recognizer.decode_stream(stream)
         return stream.result.text
+
+    async def preload(self):
+        await to_thread.run_sync(self._load, limiter=self.limiter)
+
+    def _load(self):
+        if self.recognizer is None:
+            try:
+                from sherpa_onnx import OfflineRecognizer
+
+                self.recognizer = OfflineRecognizer.from_sense_voice(
+                    model=str(self.directory / "model.int8.onnx"),
+                    tokens=str(self.directory / "tokens.txt"),
+                    provider="cpu",
+                    use_itn=True,
+                    num_threads=self.num_threads,
+                )
+            except (ImportError, OSError, RuntimeError, ValueError):
+                raise AppError(
+                    503,
+                    "VOICE_ASR_UNAVAILABLE",
+                    "本地识别器加载失败，请检查 sherpa-onnx 与 SenseVoice 模型配置",
+                ) from None

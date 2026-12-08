@@ -168,3 +168,5 @@
 - [x] Stage V2.1。语音上游诊断、可选离线转写、真实采样率与待命恢复修复通过回归。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v21--2026-12-08)。
 
 - [x] 浏览器语音反馈。工作台和监控页显示麦克风电平、转写等待状态、空结果提示和未命中唤醒词的短时字幕。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#浏览器语音反馈)
+
+- [x] Stage V3.1。实时唤醒 WS、一次性票据与本地 CPU 模型部署。[验收记录](../evidence/v5.1-web-voice/web-voice-interaction-verification.md)

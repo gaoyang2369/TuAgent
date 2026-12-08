@@ -19,6 +19,7 @@ from app.services.metrics import Metrics, TimedTelemetrySource
 from app.services.rate_limit import MemoryRateLimiter, RequestWindow
 from app.services.runtime_service import ActiveRunRegistry
 from app.services.voice_service import VoiceService
+from app.services.wake_registry import WakeRegistry
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -46,21 +47,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if settings.enable_run_flight_recorder
                     else None
                 )
+                preload = asyncio.create_task(app.state.voice.preload())
                 try:
                     yield
                 finally:
+                    await preload
                     if sweep is not None:
                         sweep.cancel()
                         await asyncio.gather(sweep, return_exceptions=True)
             finally:
                 await app.state.runs.shutdown()
                 await app.state.manual_jobs.shutdown()
+                await app.state.voice.aclose()
                 await factory.close()
                 await engine.dispose()
 
     app = FastAPI(title="TuAgent", lifespan=lifespan)
     app.state.settings = settings
     app.state.voice = VoiceService(settings)
+    app.state.wake = WakeRegistry()
+    app.state.wake_limit = RequestWindow(settings.voice_requests_per_minute_per_user)
     app.state.voice_limit = RequestWindow(settings.voice_requests_per_minute_per_user)
     app.state.rate_limiter = MemoryRateLimiter(
         settings.max_concurrent_runs, settings.runs_per_minute_per_user

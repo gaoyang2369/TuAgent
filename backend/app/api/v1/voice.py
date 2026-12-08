@@ -1,6 +1,9 @@
+import asyncio
+import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from anyio import to_thread
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -88,3 +91,92 @@ class SpeechRequest(BaseModel):
 @router.post("/tts", responses={200: {"content": {"audio/mpeg": {}}}})
 async def tts(body: SpeechRequest, voice: Voice):
     return await voice.speak(body.text, body.sanitize)
+
+
+IDLE_SECONDS = 30 * 60
+MAX_FRAME_BYTES = 64 * 1024
+
+
+@router.post("/wake/ticket")
+async def wake_ticket(request: Request, user: CurrentUser):
+    state = request.app.state
+    if not state.voice.settings.voice_enabled or not state.voice.kws.available:
+        raise AppError(503, "VOICE_KWS_UNAVAILABLE", "实时唤醒服务未启用")
+    state.wake_limit.record(user.id)
+    return {
+        "ticket": state.wake.issue(user.id),
+        "expires_in": 30,
+        "sample_rate": 16000,
+        "channels": 1,
+        "encoding": "pcm_s16le",
+    }
+
+
+@router.websocket("/wake/ws")
+async def wake_socket(ws: WebSocket, ticket: str = ""):
+    state = ws.app.state
+    user = state.wake.consume(ticket)
+    # Browsers can receive application close codes only after the upgrade.
+    await ws.accept()
+    if user is None:
+        await ws.close(4401)
+        return
+    active = state.wake.active
+    previous = active.get(user)
+    active[user] = ws
+    session = None
+    try:
+        if previous is not None:
+            await previous.close(4409)
+        session = await to_thread.run_sync(state.voice.kws.open_session)
+        if active.get(user) is not ws:
+            return
+        await ws.send_json(
+            {"type": "ready", "wake_words": state.voice.config()["wake_words"]}
+        )
+        while active.get(user) is ws:
+            msg = await asyncio.wait_for(ws.receive(), IDLE_SECONDS)
+            if msg["type"] == "websocket.disconnect" or active.get(user) is not ws:
+                break
+            chunk = msg.get("bytes")
+            if chunk is not None:
+                if not chunk or len(chunk) % 2 or len(chunk) > MAX_FRAME_BYTES:
+                    await ws.close(1009 if len(chunk) > MAX_FRAME_BYTES else 1003)
+                    break
+                keyword = await to_thread.run_sync(session.accept_pcm16, chunk)
+                if keyword and active.get(user) is ws:
+                    await ws.send_json({"type": "wake", "keyword": keyword})
+            else:
+                raw = msg.get("text", "")
+                if len(raw.encode("utf8")) > MAX_FRAME_BYTES:
+                    await ws.close(1009)
+                    break
+                try:
+                    control = json.loads(raw)
+                except (ValueError, RecursionError):
+                    control = None
+                if control == {"type": "reset"}:
+                    session.reset()
+                elif control == {"type": "ping"}:
+                    await ws.send_json({"type": "pong"})
+                else:
+                    await ws.send_json(
+                        {
+                            "type": "error",
+                            "code": "INVALID_CONTROL",
+                            "message": "无效的唤醒控制消息",
+                        }
+                    )
+    except TimeoutError:
+        if active.get(user) is ws:
+            await ws.close(1001)
+    except WebSocketDisconnect:
+        pass
+    except (ImportError, RuntimeError, ValueError, OSError):
+        if active.get(user) is ws:
+            await ws.close(1011)
+    finally:
+        if active.get(user) is ws:
+            del active[user]
+        if session is not None:
+            session.close()

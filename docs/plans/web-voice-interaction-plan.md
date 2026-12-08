@@ -26,21 +26,21 @@
 > **关联规范**：[技术规范第 8 节](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3) · [ADR-014](../product/product-decisions.md#adr-014v52-实时流式关键词唤醒websocket-kws本地极速转写与类小爱全屏边缘唤醒感知)
 
 ### V3.1 后端实时流式 KWS、连接池复用与一键模型脚本
-- [ ] **后端配置与连接池优化（`backend/app/core/config.py`、`voice_service.py`、`main.py`、`backend/.env.example`）**：
+- [x] **后端配置与连接池优化（`backend/app/core/config.py`、`voice_service.py`、`main.py`、`backend/.env.example`）**：
   - 新增 `VOICE_LOCAL_ASR_NUM_THREADS`、`VOICE_LOCAL_PRELOAD`、`VOICE_KWS_PROVIDER`（`off | local_sherpa`）、`VOICE_LOCAL_KWS_MODEL_DIR`、`VOICE_LOCAL_KWS_KEYWORDS_FILE`、`VOICE_LOCAL_KWS_THRESHOLD`、`VOICE_LOCAL_KWS_SCORE`。
   - `OpenAICompatibleASRProvider` 与 `OpenAICompatibleTTSProvider` 改为复用持久化 `AsyncOpenAI` 客户端，在应用 `lifespan` 关闭时调用 `aclose()`。
   - `LocalSherpaASRProvider` 支持 `num_threads` 与非阻塞后台预热（`preload()`）。
-- [ ] **后端流式 KWS 引擎（`backend/app/services/local_sherpa_kws.py`）**：
+- [x] **后端流式 KWS 引擎（`backend/app/services/local_sherpa_kws.py`）**：
   - 封装 `LocalSherpaKWSProvider`（懒导入 `sherpa_onnx`，零强制依赖），从目录加载 `encoder/decoder/joiner` ONNX 与 `tokens.txt`，未指定自定义文件时自动写入/构造默认拼音关键词（`你好小图`、`小图小图`）。
   - 提供独立 session/stream 接口：`accept_pcm16(chunk: bytes) -> str | None`、`reset()`、`close()`，命中唤醒词立即返回显示名并重置流防止连发。
-- [ ] **一次性票据与 WebSocket 端点（`backend/app/api/v1/voice.py`、`deploy/nginx.conf`、`frontend/vite.config.ts`）**：
+- [x] **一次性票据与 WebSocket 端点（`backend/app/api/v1/voice.py`、`deploy/nginx.conf`、`frontend/vite.config.ts`）**：
   - `GET /api/v1/voice/config` 增量返回 `kws_mode`（`server_ws | server_asr`）与 `asr_provider`（`local_sherpa | openai`）。
   - 新增 `POST /api/v1/voice/wake/ticket`（JWT 鉴权，30s 一次性内存票据，消费即删）。
   - 新增 `WS /api/v1/voice/wake/ws?ticket=...`（无效票据 `4401`、单用户仅允许 1 条活跃连接且新连顶替旧连 `4409`、单帧大小校验、30 分钟空闲超时清理、音频仅内存处理不落盘）。
   - 更新 `frontend/vite.config.ts`（`/api` 启用 `ws: true`）与 `deploy/nginx.conf`（新增 `location = /api/v1/voice/wake/ws` WebSocket 升级块）。
-- [ ] **一键本地模型脚本（`backend/scripts/setup_local_voice.py`）**：
+- [x] **一键本地模型脚本（`backend/scripts/setup_local_voice.py`）**：
   - 支持幂等拉取 KWS 3.3M 与 SenseVoice INT8 模型到 `storage/voice_models/`（受 `.gitignore` 保护），自动生成 `keywords.txt` 并输出 `.env` 配置指引。
-- [ ] **后端回归测试（`backend/tests/test_voice.py`）**：
+- [x] **后端回归测试（`backend/tests/test_voice.py`）**：
   - 覆盖 `/voice/config` 新增字段、票据签发/一次性消费/过期/无效拒绝、WS 握手 `4401` / 同用户顶替 `4409` / 流式音频推送命中 `wake` 与 `reset`、连接池复用与关闭、以及 KWS 未配置时自动降级 `server_asr`。
 
 ### V3.2 前端流式唤醒客户端、待命静音防误报与类小爱全屏唤醒感知

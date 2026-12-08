@@ -14,6 +14,7 @@ from tuagent.redaction import redact_text
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.services.local_sherpa_asr import LocalSherpaASRProvider
+from app.services.local_sherpa_kws import LocalSherpaKWSProvider
 from app.services.speech_sanitizer import sanitize_for_speech
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ def normalize_transcript(text: str) -> str:
 
 class AudioProvider:
     def __init__(self, key, url, timeout, model, secrets):
+        self._client = None
         self.secrets = secrets
         self.key = key
         self.url = url
@@ -125,19 +127,25 @@ class AudioProvider:
         return error
 
     def client(self):
-        return AsyncOpenAI(
-            api_key=self.key, base_url=self.url, timeout=self.timeout, max_retries=0
-        )
+        if self._client is None:
+            self._client = AsyncOpenAI(
+                api_key=self.key, base_url=self.url, timeout=self.timeout, max_retries=0
+            )
+        return self._client
+
+    async def aclose(self):
+        if self._client is not None:
+            await self._client.close()
+            self._client = None
 
 
 class OpenAICompatibleASRProvider(AudioProvider):
     async def transcribe(self, audio, mime):
         try:
-            async with self.client() as client:
-                result = await client.audio.transcriptions.create(
-                    model=self.model, file=(f"clip.{MIME_EXT[mime]}", audio, mime)
-                )
-                return result.text
+            result = await self.client().audio.transcriptions.create(
+                model=self.model, file=(f"clip.{MIME_EXT[mime]}", audio, mime)
+            )
+            return result.text
         except APIError as exc:
             raise self.upstream_error("ASR", exc) from None
 
@@ -163,7 +171,7 @@ class SpeechStream(StreamingResponse):
 class OpenAICompatibleTTSProvider(AudioProvider):
     async def speak(self, text, voice):
         async with AsyncExitStack() as stack:
-            client = await stack.enter_async_context(self.client())
+            client = self.client()
             response = await stack.enter_async_context(
                 client.audio.speech.with_streaming_response.create(
                     model=self.model, input=text, voice=voice, response_format="mp3"
@@ -183,10 +191,13 @@ class OpenAICompatibleTTSProvider(AudioProvider):
 class VoiceService:
     def __init__(self, settings: Settings):
         self.settings = settings
+        self.kws = LocalSherpaKWSProvider(settings)
         shared = settings.voice_api_key.get_secret_value()
         secrets = settings.observation_secrets()
         if settings.voice_asr_provider == "local_sherpa":
-            self.asr = LocalSherpaASRProvider(settings.voice_local_asr_model_dir)
+            self.asr = LocalSherpaASRProvider(
+                settings.voice_local_asr_model_dir, settings.voice_local_asr_num_threads
+            )
         else:
             self.asr = OpenAICompatibleASRProvider(
                 settings.voice_asr_api_key.get_secret_value() or shared,
@@ -203,10 +214,29 @@ class VoiceService:
             secrets,
         )
 
+    async def preload(self):
+        if self.settings.voice_enabled and self.settings.voice_local_preload:
+            providers = [self.kws]
+            if isinstance(self.asr, LocalSherpaASRProvider):
+                providers.append(self.asr)
+            for provider in providers:
+                if provider.available:
+                    try:
+                        await provider.preload()
+                    except (AppError, OSError, RuntimeError, ValueError, ImportError):
+                        logger.warning("本地语音模型预热失败，请检查模型配置")
+
+    async def aclose(self):
+        if isinstance(self.asr, AudioProvider):
+            await self.asr.aclose()
+        await self.tts.aclose()
+
     def config(self):
         enabled = self.settings.voice_enabled
         return {
             "enabled": enabled,
+            "asr_provider": self.settings.voice_asr_provider,
+            "kws_mode": "server_ws" if enabled and self.kws.available else "server_asr",
             "asr_available": enabled and self.asr.available,
             "tts_mode": "server" if enabled and self.tts.key else "browser",
             "wake_words": ["你好小图", "小图小图"],
