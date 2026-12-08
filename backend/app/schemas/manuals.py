@@ -8,6 +8,42 @@ from tuagent.manual.contracts import ManualEdition
 Scope = Literal["global", "private"]
 
 
+class ResolvedManualInfo(BaseModel):
+    id: str
+    source: Literal["manual", "baseline"]
+    matched_by: Literal["metadata", "sha256", "baseline"]
+    file_path: str
+    document_number: str
+    edition: str
+    canonical_document_number: str
+    canonical_edition: str
+    language: str
+    file_name: str
+    scope: Scope
+    status: str
+
+
+class ResolvedManualList(BaseModel):
+    items: list[ResolvedManualInfo]
+
+
+class DetectedManualMetadata(BaseModel):
+    document_number: str = ""
+    edition: str = ""
+    language: str = ""
+    device_series: str = ""
+    control_units: list[str] = Field(default_factory=list)
+    firmware_versions: list[str] = Field(default_factory=list)
+
+
+class ManualInspectResponse(BaseModel):
+    sha256: str
+    page_count: int | None
+    matches_baseline: bool
+    duplicate_scopes: list[Scope] = Field(default_factory=list)
+    detected: DetectedManualMetadata
+
+
 class UploadEdition(ManualEdition):
     language: str = Field(default="en", min_length=1, max_length=32, pattern=r"\S")
     page_start: int | None = Field(default=None, ge=1, le=4294967295)

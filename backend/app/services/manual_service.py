@@ -8,8 +8,14 @@ from sqlalchemy import func, or_, select
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
 from app.models.tables import Manual, ManualJob
-from app.schemas.manuals import JobInfo, ManualInfo
+from app.schemas.manuals import JobInfo, ManualInfo, ResolvedManualInfo
 
+from .manual_baseline import (
+    SHA256,
+    baseline_entries,
+    baseline_files,
+    inspect_pdf_metadata,
+)
 from .manual_jobs import same_scope, vector_status
 from .manual_storage import pdf_path, publish, remove_from_index, save_upload, scope_dir
 from .permission_service import CAPABILITIES
@@ -26,6 +32,85 @@ def authorize_write(scope, user):
         raise AppError(403, "FORBIDDEN", "游客仅可读取全局手册")
     if scope == "global" and "manual:manage_global" not in CAPABILITIES[user.role]:
         raise AppError(403, "FORBIDDEN", "全局手册仅管理员可修改")
+
+
+async def _preferred_manuals(db, stmt):
+    rows = (await db.scalars(stmt.order_by(Manual.created_at.desc(), Manual.id))).all()
+    return [row for row in rows if row.status == "ready"] or rows
+
+
+def _resolved_manual(manual, canonical=None):
+    return ResolvedManualInfo(
+        id=manual.id,
+        source="manual",
+        matched_by="sha256" if canonical else "metadata",
+        file_path=f"/manuals/{manual.id}/file",
+        file_name=manual.file_name,
+        document_number=manual.document_number,
+        edition=manual.edition,
+        canonical_document_number=(canonical or manual).document_number,
+        canonical_edition=(canonical or manual).edition,
+        language=manual.language,
+        scope=manual.scope,
+        status=manual.status,
+    )
+
+
+async def resolve(db, user, settings, document_number, edition):
+    doc, ed = document_number.casefold(), edition.casefold()
+    visible_manuals = select(Manual).where(visible(user))
+    exact = visible_manuals.where(func.lower(Manual.document_number) == doc)
+    if ed:
+        exact = exact.where(func.lower(Manual.edition) == ed)
+    rows = await _preferred_manuals(db, exact)
+    if rows:
+        return {"items": [_resolved_manual(row) for row in rows]}
+
+    matches = {
+        entry.sha256: entry.metadata
+        for entry in await asyncio.to_thread(baseline_entries, settings)
+        if entry.metadata.document_number.casefold() == doc
+        and (not ed or entry.metadata.edition.casefold() == ed)
+    }
+    if not matches:
+        return {"items": []}
+    rows = await _preferred_manuals(
+        db, visible_manuals.where(Manual.sha256.in_(matches.keys()))
+    )
+    if rows:
+        return {"items": [_resolved_manual(row, matches[row.sha256]) for row in rows]}
+
+    files = await asyncio.to_thread(baseline_files, settings)
+    return {
+        "items": [
+            ResolvedManualInfo(
+                id=f"baseline:{digest[:16]}",
+                source="baseline",
+                matched_by="baseline",
+                file_path=f"/manuals/baseline/{digest}/file",
+                file_name=files[digest].file_name,
+                document_number=metadata.document_number,
+                edition=metadata.edition,
+                canonical_document_number=metadata.document_number,
+                canonical_edition=metadata.edition,
+                language=metadata.language,
+                scope="global",
+                status="ready",
+            )
+            for digest, metadata in matches.items()
+            if digest in files
+        ]
+    }
+
+
+def get_baseline_file(settings, sha256):
+    if SHA256.fullmatch(sha256) and any(
+        e.sha256 == sha256 for e in baseline_entries(settings)
+    ):
+        file = baseline_files(settings).get(sha256)
+        if file:
+            return file
+    raise not_found()
 
 
 async def get(db, user, manual_id, *, write=False):
@@ -121,11 +206,41 @@ def accepted(manual, job):
     }
 
 
-async def upload(db, user, runner, file, scope, edition, vectors, manual_id):
-    authorize_write(scope, user)
-    name = PureWindowsPath(file.filename or "").name
+def _pdf_name(filename):
+    name = PureWindowsPath(filename or "").name
     if len(name) > 255 or not name.lower().endswith(".pdf"):
         raise AppError(400, "VALIDATION_ERROR", "请上传扩展名为 .pdf 的文件")
+    return name
+
+
+def _inspect_upload(file, settings):
+    with TemporaryDirectory() as directory:
+        path, _, digest = save_upload(
+            file, Path(directory), settings.max_manual_upload_bytes
+        )
+        try:
+            return inspect_pdf_metadata(path, digest, settings)
+        finally:
+            path.unlink(missing_ok=True)
+
+
+async def inspect(db, user, settings, file):
+    authorize_write("private", user)
+    _pdf_name(file.filename)
+    result = await asyncio.to_thread(_inspect_upload, file.file, settings)
+    scopes = await db.scalars(
+        select(Manual.scope)
+        .where(visible(user), Manual.sha256 == result.sha256)
+        .distinct()
+        .order_by(Manual.scope)
+    )
+    result.duplicate_scopes = list(scopes)
+    return result
+
+
+async def upload(db, user, runner, file, scope, edition, vectors, manual_id):
+    authorize_write(scope, user)
+    name = _pdf_name(file.filename)
     root = runner.settings.storage_dir
     directory = scope_dir(root, scope, user.id)
     path = pdf_path(directory, manual_id)

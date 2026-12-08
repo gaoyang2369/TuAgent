@@ -97,6 +97,7 @@ class Settings(DatabaseSettings):
     llm_base_url: str = "https://api.deepseek.com"
     llm_default_model: str = "deepseek-chat"
     default_manual_index_dir: Path = BACKEND_DIR.parent / ".manual" / "index"
+    default_manual_pdf_dir: Path | None = None
     max_manual_upload_bytes: PositiveInt = 100 * 1024 * 1024
     public_api_base_url: str = "http://localhost:8000"
     ollama_base_url: str = ""

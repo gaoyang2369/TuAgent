@@ -1,15 +1,23 @@
+import asyncio
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import BeforeValidator, ValidationError
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
 from app.api.manual_upload import ManualUploadRoute
 from app.core.deps import CurrentUser, Db
 from app.core.errors import AppError, not_found
 from app.models.base import new_id
-from app.schemas.manuals import JobInfo, Scope, UploadEdition
+from app.schemas.manuals import (
+    JobInfo,
+    ManualInspectResponse,
+    ResolvedManualList,
+    Scope,
+    UploadEdition,
+)
 from app.services import manual_service as service
 from app.services.manual_storage import pdf_path
 
@@ -77,7 +85,35 @@ async def upload(
     )
 
 
+@upload_router.post("/inspect", response_model=ManualInspectResponse)
+async def inspect(request: Request, db: Db, user: CurrentUser, file: UploadFile):
+    return await service.inspect(db, user, request.app.state.settings, file)
+
+
 router.include_router(upload_router)
+
+
+@router.get("/resolve", response_model=ResolvedManualList)
+async def resolve(
+    request: Request,
+    db: Db,
+    user: CurrentUser,
+    document_number: Annotated[
+        str, Query(min_length=1, max_length=128), BeforeValidator(str.strip)
+    ],
+    edition: Annotated[str, Query(max_length=64), BeforeValidator(str.strip)] = "",
+):
+    return await service.resolve(
+        db, user, request.app.state.settings, document_number, edition
+    )
+
+
+@router.get("/baseline/{sha256}/file")
+async def baseline_download(sha256: str, request: Request, user: CurrentUser):
+    file = await asyncio.to_thread(
+        service.get_baseline_file, request.app.state.settings, sha256
+    )
+    return _serve_pdf_file(request, file.path, file.file_name)
 
 
 @router.get("/{manual_id}")
@@ -112,6 +148,10 @@ async def rebuild(
 async def download(manual_id: str, request: Request, db: Db, user: CurrentUser):
     manual = await service.get(db, user, manual_id)
     path = pdf_path(request.app.state.manual_jobs.directory(manual), manual.id)
+    return _serve_pdf_file(request, path, manual.file_name)
+
+
+def _serve_pdf_file(request: Request, path: Path, file_name: str):
     try:
         stat = path.stat()
     except FileNotFoundError:
@@ -119,7 +159,7 @@ async def download(manual_id: str, request: Request, db: Db, user: CurrentUser):
     response = FileResponse(
         path,
         stat_result=stat,
-        filename=manual.file_name,
+        filename=file_name,
         media_type="application/pdf",
         content_disposition_type="inline",
         headers={"Cache-Control": "private, no-store"},

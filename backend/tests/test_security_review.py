@@ -39,7 +39,8 @@ async def test_every_business_route_requires_authentication(app, client):
                             "firmware_versions": "V4.7",
                         },
                     }
-                    if target == "manuals/upload"
+                    if "multipart/form-data"
+                    in operation.get("requestBody", {}).get("content", {})
                     else {}
                 )
                 response = await client.request(method, target, **body)

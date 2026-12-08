@@ -33,6 +33,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-[]}
       STORAGE_DIR: /app/storage
       DEFAULT_MANUAL_INDEX_DIR: /app/storage/baseline/index
+      # Optional; defaults to the parent of DEFAULT_MANUAL_INDEX_DIR.
+      # DEFAULT_MANUAL_PDF_DIR: /app/storage/baseline
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-http://localhost:8080}
       MAX_MANUAL_UPLOAD_BYTES: ${MAX_MANUAL_UPLOAD_BYTES:-104857600}
       SSE_PING_SECONDS: 15

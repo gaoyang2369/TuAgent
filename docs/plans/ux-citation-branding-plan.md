@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage U1** | 后端三级引用解析（`/manuals/resolve`）、内置基线 PDF 受控 Range 流式下载（`/manuals/baseline/{sha256}/file`）与上传前元数据自动探测（`/manuals/inspect`） | `backend/app/core/config.py`、`services/manual_baseline.py`、`services/manual_service.py`、`schemas/manuals.py`、`api/v1/manuals.py`、`backend/.env.example`、`docker-compose.yml`、`backend/tests/test_manuals.py` | ⏳ 待实施 |
+| **Stage U1** | 后端三级引用解析（`/manuals/resolve`）、内置基线 PDF 受控 Range 流式下载（`/manuals/baseline/{sha256}/file`）与上传前元数据自动探测（`/manuals/inspect`） | `backend/app/core/config.py`、`services/manual_baseline.py`、`services/manual_service.py`、`schemas/manuals.py`、`api/v1/manuals.py`、`backend/.env.example`、`docker-compose.yml`、`backend/tests/test_manuals.py` | ✅ 已验收 · [U1 后端验收](../evidence/v5.4-ux-citation-branding/ux-citation-branding-verification.md) |
 | **Stage U2** | 前端接入权威溯源解析与上传自动预填、自研冷白精密 `<Tooltip>` 替换全站黑底原生 `title`、左上角/登录页/Favicon 替换 SZTU 校徽与新对话 MSPIC 实验室标识 + 全量回归与视觉验收 | `frontend/src/assets/sztu-logo.png`、`frontend/public/sztu-logo.png`、`index.html`、`api/types.ts`、`api/manuals.ts`、`components/primitives/Tooltip.tsx`、`PdfViewerPanel.tsx`、`CitationPreview.tsx`、`AppLayout.tsx`、`SessionRows.tsx`、`VoiceControl.tsx`、`VoiceOverlay.tsx`、`pages/LoginPage.tsx`、`ManualsPage.tsx`、`ReportsPage.tsx`、`WorkspacePage.tsx`、`styles.css`、单测、Playwright E2E 与验收文档 | ⏳ 待实施 |
 
 ---
@@ -20,21 +20,21 @@
 ## Stage U1：后端溯源三级解析、基线原件 Range 服务与上传元数据探测
 
 ### U1.1 任务拆解
-- [ ] **可选配置与基线目录解析（`backend/app/core/config.py`、`.env.example`、`docker-compose.yml`）**：
+- [x] **可选配置与基线目录解析（`backend/app/core/config.py`、`.env.example`、`docker-compose.yml`）**：
   - `Settings` 新增可选字段 `default_manual_pdf_dir: Path | None = None`；未配置时默认取 `default_manual_index_dir.parent`。
   - `.env.example` 与 `docker-compose.yml` 补充可选注释项（保持向后兼容，无新增必填变量）。
-- [ ] **基线索引与原件安全映射模块（`backend/app/services/manual_baseline.py`）**：
+- [x] **基线索引与原件安全映射模块（`backend/app/services/manual_baseline.py`）**：
   - 实现只读读取 `default_manual_index_dir / "manuals.sqlite3"` 的缓存函数（按 `mtime_ns` + `size` 缓存，校验 `PRAGMA user_version == 1`），返回全部基线条目（`document_number`、`edition`、`language`、`device_series`、`control_units`、`firmware_versions`、`sha256`）。
   - 实现受控基线 PDF 扫描函数：仅扫描基线 PDF 目录直接子级 `*.pdf`（不递归、校验 `resolved.is_relative_to(base_dir.resolve())` 防逃逸符号链接），按 `(path, mtime_ns, size)` 缓存 SHA-256，仅保留与基线索引 `sha256` 精确一致的条目映射。
   - 实现轻量 PDF 元数据探测函数 `inspect_pdf_metadata(pdf_path, sha256, settings)`：命中基线指纹时优先返回基线权威元数据并置 `matches_baseline=True`；未命中时使用 `pypdf.PdfReader` 解析文档 Info 与前 5 页文本，正则提取 `document_number`（如 `A5E...`）、`edition`（`MM/YYYY`）、`device_series`、`control_units`、`firmware_versions` 与 `language`，异常安全降级为空字段。
-- [ ] **三级引用解析、基线 Range 下载与上传探测接口（`backend/app/schemas/manuals.py`、`services/manual_service.py`、`api/v1/manuals.py`）**：
+- [x] **三级引用解析、基线 Range 下载与上传探测接口（`backend/app/schemas/manuals.py`、`services/manual_service.py`、`api/v1/manuals.py`）**：
   - 在 `schemas/manuals.py` 新增 `ResolvedManualInfo`、`ResolvedManualList`、`DetectedManualMetadata`、`ManualInspectResponse`。
   - 抽取 `_serve_pdf_file(request, path, file_name)` 共享 `FileResponse` + HTTP `Range` / `If-Range` / `206` / `416` 处理，复用至 `GET /manuals/{manual_id}/file` 与 `GET /manuals/baseline/{sha256}/file`。
   - 在 `api/v1/manuals.py` 中，**确保注册于 `GET /{manual_id}` 之前**：
     1. `GET /api/v1/manuals/resolve?document_number=...&edition=...`（`CurrentUser`）：严格按 Level 1（`visible(user)` 精确元数据，大小写不敏感，`ready` 优先）→ Level 2（基线索引 `sha256` 桥接 `visible(user)` 手册）→ Level 3（基线索引匹配且本地存在同指纹 PDF）顺序返回解析结果。
     2. `GET /api/v1/manuals/baseline/{sha256}/file`（`CurrentUser`）：校验 64 位小写 hex `sha256`、核验基线索引与本地同指纹文件存在后，内联返回 PDF 并支持 HTTP Range；未命中一律 `404 NOT_FOUND`。
     3. `POST /api/v1/manuals/inspect`（挂载在 `upload_router`，校验 `authorize_write("private", user)`）：复用 `.pdf` 与 `%PDF-` 校验并写入临时文件计算 `sha256`（`finally` 必删），返回 `detected`、`matches_baseline` 与基于 `visible(user)` 过滤的 `duplicate_scopes`。
-- [ ] **后端测试与校验（`backend/tests/test_manuals.py`）**：
+- [x] **后端测试与校验（`backend/tests/test_manuals.py`）**：
   - 新增单测覆盖：
     - Level 1：精确文档号/版次大小写不敏感匹配与 `ready` 优先。
     - Level 2：用户上传与基线同 SHA-256 但手填不同 `document_number`（如 `g120`）时，用基线文档号（如 `A5E33839529`）可成功解析到本人私有 PDF（`matched_by="sha256"`）；同时验证**另一用户（含游客）绝不会越权解析到该私有 PDF**，而是正确落到 Level 3 或空列表。
