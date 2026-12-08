@@ -57,7 +57,7 @@ Authorization: Bearer <access_token>
 | `POST` | `/api/v1/auth/login` | 公开 | 登录，返回 `access_token`、`refresh_token` 与 `user` 基本信息 |
 | `POST` | `/api/v1/auth/refresh` | 公开 | 使用 `refresh_token` 轮换签发新的 `access_token` + `refresh_token` |
 | `POST` | `/api/v1/auth/logout` | 登录用户 | 吊销当前 `refresh_token` |
-| `GET` | `/api/v1/users/me` | 登录用户 | 获取当前登录用户信息与配额统计 |
+| `GET` | `/api/v1/users/me` | 登录用户 | 获取本人资料、权限、设备范围与资源计数 |
 | `GET` | `/api/v1/admin/users` | `admin` | 分页查看用户列表、角色、启停状态、负责设备及当日配额摘要（`quota`），顶层附带系统默认配额 `quota_defaults` |
 | `PUT` | `/api/v1/admin/users/{user_id}/devices` | `admin` | 全量替换负责设备，接收 `table_names`，返回 `user_id` 和 `assigned_devices` |
 | `PATCH` | `/api/v1/admin/users/{user_id}` | `admin` | 修改用户 `role` 或 `is_active` 状态 |
@@ -68,6 +68,8 @@ Authorization: Bearer <access_token>
 配额响应含 `day`、`daily_token_limit`、`daily_cost_limit_usd`、`max_concurrent_runs`、`used_tokens`、`estimated_cost_usd`、`remaining_tokens` 和 `remaining_cost_usd`。PATCH 可提交三个限额字段中的任意组合：省略保留原值，显式 `null` 恢复部署默认值。金额限额为 `0` 或 Token 限额为 `0` 时关闭对应限额检查（不限额），对应余额返回 `null`；为正数时按 UTC 当日累计用量校验，归零返回 `429 QUOTA_EXCEEDED`。并发覆盖范围为 `1～255`。
 
 管理员汇总返回 `{day, items}`，每项含 `user_id`、`username`、`display_name`、`model_name`、`runs`、`failed_runs`、`error_rate`、输入/输出/总 Token（`input_tokens`、`output_tokens`、`total_tokens`）及 `estimated_cost_usd`。错误率为 failed 运行数除以该组运行总数。
+
+用户列表中每项的 `quota` 使用同一 UTC 当日口径。`overrides` 回显三个原始覆写值，继承项为 `null`。只要其中一项有值，`is_custom` 即为 `true`。分页根的 `quota_defaults` 提供三个限额的部署默认值。
 
 用量按 Run 的 UTC 开始日期归属，包含运行中已提交的检查点。检查点与终态以供应商上报的累计输入、输出用量，按启动时配置的每百万 Token 美元单价重算至六位小数。部署可通过 `MODEL_PRICING_JSON` 设置模型对应的 `input`、`output` 单价。缺少价目的旧记录及仅按 Token 准入的未定价运行，估算费用记 0。Trace 详情与列表均返回 `estimated_cost_usd`。
 

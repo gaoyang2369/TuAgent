@@ -5,7 +5,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.engine import make_url
 from test_auth_and_isolation import account, assert_error, bearer
 from test_conversations import ScriptedProvider, events, factory, session
@@ -165,12 +165,13 @@ async def test_quota_checkpoint_cost_scope_reset_and_admin_summary(client, app):
             if len(self.inputs) == 2:
                 entered.set()
                 await finish.wait()
-            async for event in super().stream(request):
-                yield event
+            async for frame in super().stream(request):
+                yield frame
 
     app.state.agent_factory = factory(WaitAfterTwo())
     args = {
-        "headers": {**alice, "Idempotency-Key": "priced-run"}, "json": {"prompt": "test"}
+        "headers": {**alice, "Idempotency-Key": "priced-run"},
+        "json": {"prompt": "test"},
     }
     task = asyncio.create_task(client.post(first + "/runs", **args))
     try:
@@ -198,6 +199,8 @@ async def test_quota_checkpoint_cost_scope_reset_and_admin_summary(client, app):
     assert Decimal(str(trace["estimated_cost_usd"])) == Decimal("0.000210")
     summary = (await client.get("admin/usage/summary", headers=admin)).json()
     [item] = summary["items"]
+    assert item["username"] == "alice"
+    assert item["display_name"] == a["user"]["display_name"]
     assert (item["user_id"], item["model_name"], item["runs"], item["error_rate"]) == (
         uid,
         "priced",
@@ -229,6 +232,75 @@ async def test_quota_checkpoint_cost_scope_reset_and_admin_summary(client, app):
         "admin/usage/summary", params={"day": row.started_at.date()}, headers=admin
     )
     assert old.json()["items"] == [item]
+
+
+async def test_admin_batch_quota_and_zero_null_admission(client, app):
+    pair = await account(client, "alice")
+    uid, alice = pair["user"]["id"], bearer(pair)
+    admin = await admin_account(client, app)
+    path = f"admin/users/{uid}/quota"
+    settings = app.state.settings
+    settings.default_user_daily_tokens = 12
+    app.state.agent_factory = factory(ScriptedProvider())
+    run = await session(client, alice) + "/runs"
+    assert (
+        events(await client.post(run, headers=alice, json={"prompt": "test"}))[-1][1][
+            "status"
+        ]
+        == "completed"
+    )
+
+    assert_error(await client.get("admin/users", headers=alice), 403, "FORBIDDEN")
+    assert "quota" not in (await client.get("users/me", headers=alice)).json()
+    queries = []
+
+    def capture(conn, cursor, statement, parameters, context, many):
+        if "FROM user_quotas" in statement or "FROM run_traces" in statement:
+            queries.append(statement)
+
+    async with app.state.sessions() as db:
+        engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        page = (await client.get("admin/users", headers=admin)).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert len(queries) == 2 and all(" IN (" in sql for sql in queries)
+    assert page["quota_defaults"]["daily_token_limit"] == 12
+    quotas = {row["username"]: row["quota"] for row in page["items"]}
+    assert (
+        quotas["alice"]["remaining_tokens"] == 0
+        and quotas["alice"]["used_tokens"] == 15
+    )
+    assert quotas["boss"]["remaining_tokens"] == 12 and not quotas["boss"]["is_custom"]
+
+    unlimited = {"daily_token_limit": 0, "max_concurrent_runs": 3}
+    await client.patch(path, headers=admin, json=unlimited)
+    [row] = (await client.get("admin/users?q=alice", headers=admin)).json()["items"]
+    assert row["quota"]["is_custom"] and row["quota"]["remaining_tokens"] is None
+    assert row["quota"]["overrides"] == {**unlimited, "daily_cost_limit_usd": None}
+    assert (
+        events(await client.post(run, headers=alice, json={"prompt": "next"}))[-1][1][
+            "status"
+        ]
+        == "completed"
+    )
+    restored = (
+        await client.patch(
+            path,
+            headers=admin,
+            json={"daily_token_limit": None, "max_concurrent_runs": None},
+        )
+    ).json()
+    assert restored["daily_token_limit"] == 12 and not restored["is_custom"]
+    assert_error(
+        await client.post(run, headers=alice, json={"prompt": "more"}),
+        429,
+        "QUOTA_EXCEEDED",
+    )
+    settings.default_user_daily_tokens = 0
+    own = (await client.get("users/me/quota", headers=alice)).json()
+    assert own["remaining_tokens"] is None and not own["is_custom"]
 
 
 async def test_cost_limit_requires_known_price_and_patch_validates(client, app):

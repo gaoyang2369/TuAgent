@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -65,8 +66,31 @@ class UserStats(BaseModel):
     private_manual_count: int
 
 
+class QuotaOverrides(BaseModel):
+    daily_token_limit: int | None
+    daily_cost_limit_usd: Decimal | None
+    max_concurrent_runs: int | None
+
+
+class QuotaDefaults(BaseModel):
+    daily_token_limit: int
+    daily_cost_limit_usd: Decimal
+    max_concurrent_runs: int
+
+
+class UserQuotaSummary(QuotaDefaults):
+    day: date
+    used_tokens: int
+    estimated_cost_usd: Decimal
+    remaining_tokens: int | None
+    remaining_cost_usd: Decimal | None
+    is_custom: bool
+    overrides: QuotaOverrides
+
+
 class ManagedUser(PublicUser):
     assigned_devices: list[str]
+    quota: UserQuotaSummary
 
 
 class DeviceAssignment(BaseModel):
@@ -74,7 +98,8 @@ class DeviceAssignment(BaseModel):
     table_names: list[str]
 
 
-class Profile(ManagedUser):
+class Profile(PublicUser):
+    assigned_devices: list[str]
     permissions: list[str]
     allowed_sources: list[str]
     stats: UserStats
@@ -82,6 +107,7 @@ class Profile(ManagedUser):
 
 class UserPage(BaseModel):
     items: list[ManagedUser]
+    quota_defaults: QuotaDefaults
     total: int
     page: int
     page_size: int

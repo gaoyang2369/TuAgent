@@ -11,7 +11,7 @@ from app.core.deps import require_admin
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
 from app.models.tables import RunTrace, User, UserQuota
-from app.services.ownership import user_scoped_query
+from app.schemas.users import QuotaDefaults
 
 
 class QuotaPatch(BaseModel):
@@ -36,37 +36,53 @@ def _day_filter(day: date):
     return RunTrace.started_at >= start, RunTrace.started_at < start + timedelta(days=1)
 
 
-async def current_quota(db, user, settings):
+def quota_defaults(settings):
+    return QuotaDefaults(
+        daily_token_limit=settings.default_user_daily_tokens,
+        daily_cost_limit_usd=settings.default_user_daily_cost_usd,
+        max_concurrent_runs=settings.max_user_concurrent_runs,
+    )
+
+
+async def list_user_quotas(db, user_ids, defaults: QuotaDefaults):
+    if not user_ids:
+        return {}
     day = utc_now().date()
-    quota = await db.get(UserQuota, user.id)
-
-    def limit(name, default):
-        override = getattr(quota, name, None)
-        return default if override is None else override
-
-    tokens = limit("daily_token_limit", settings.default_user_daily_tokens)
-    cost = limit("daily_cost_limit_usd", settings.default_user_daily_cost_usd)
-    query = (
-        user_scoped_query(RunTrace, user)
-        .where(*_day_filter(day))
-        .with_only_columns(
+    rows = await db.scalars(select(UserQuota).where(UserQuota.user_id.in_(user_ids)))
+    quotas = {row.user_id: row for row in rows}
+    usage = await db.execute(
+        select(
+            RunTrace.user_id,
             func.coalesce(func.sum(RunTrace.total_tokens), 0),
             func.coalesce(func.sum(RunTrace.estimated_cost_usd), 0),
         )
+        .where(RunTrace.user_id.in_(user_ids), *_day_filter(day))
+        .group_by(RunTrace.user_id)
     )
-    used_tokens, used_cost = (await db.execute(query)).one()
-    return {
-        "day": day,
-        "daily_token_limit": tokens,
-        "daily_cost_limit_usd": cost,
-        "max_concurrent_runs": limit(
-            "max_concurrent_runs", settings.max_user_concurrent_runs
-        ),
-        "used_tokens": int(used_tokens),
-        "estimated_cost_usd": used_cost,
-        "remaining_tokens": max(0, tokens - used_tokens),
-        "remaining_cost_usd": max(0, cost - used_cost) if cost else None,
-    }
+    totals = {uid: (int(tokens), cost) for uid, tokens, cost in usage}
+    result = {}
+    for uid in user_ids:
+        overrides = {name: getattr(quotas.get(uid), name, None) for name, _ in defaults}
+        custom = {name: value for name, value in overrides.items() if value is not None}
+        limits = defaults.model_dump() | custom
+        used_tokens, used_cost = totals.get(uid, (0, Decimal(0)))
+        tokens, cost = limits["daily_token_limit"], limits["daily_cost_limit_usd"]
+        result[uid] = {
+            **limits,
+            "day": day,
+            "used_tokens": used_tokens,
+            "estimated_cost_usd": used_cost,
+            "remaining_tokens": max(0, tokens - used_tokens) if tokens else None,
+            "remaining_cost_usd": max(0, cost - used_cost) if cost else None,
+            "is_custom": bool(custom),
+            "overrides": overrides,
+        }
+    return result
+
+
+async def current_quota(db, user, settings):
+    quotas = await list_user_quotas(db, [user.id], quota_defaults(settings))
+    return quotas[user.id]
 
 
 async def check_admission(db, user, settings, model_name):
@@ -103,6 +119,8 @@ async def usage_summary(db, admin, day):
         select(
             RunTrace.user_id,
             RunTrace.model_name,
+            func.coalesce(User.username, "").label("username"),
+            func.coalesce(User.display_name, "").label("display_name"),
             func.count().label("runs"),
             func.sum(case((RunTrace.status == "failed", 1), else_=0)).label(
                 "failed_runs"
@@ -112,8 +130,11 @@ async def usage_summary(db, admin, day):
             func.sum(RunTrace.total_tokens).label("total_tokens"),
             func.sum(RunTrace.estimated_cost_usd).label("estimated_cost_usd"),
         )
+        .outerjoin(User, User.id == RunTrace.user_id)
         .where(*_day_filter(day))
-        .group_by(RunTrace.user_id, RunTrace.model_name)
+        .group_by(
+            RunTrace.user_id, RunTrace.model_name, User.username, User.display_name
+        )
         .order_by(RunTrace.user_id, RunTrace.model_name)
     )
     rows = (await db.execute(query)).mappings()

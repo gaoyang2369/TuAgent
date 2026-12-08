@@ -51,11 +51,12 @@ async def me(db: Db, user: CurrentUser) -> Profile:
 async def users(
     db: Db,
     admin: Admin,
+    settings: Config,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     q: Annotated[str, Query(max_length=128)] = "",
 ) -> UserPage:
-    return await user_service.list_users(db, page, page_size, q.strip())
+    return await user_service.list_users(db, admin, page, page_size, q.strip(), settings)
 
 
 @router.patch("/admin/users/{user_id}", response_model=PublicUser)

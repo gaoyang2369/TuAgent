@@ -12,7 +12,7 @@
 
 | 阶段 | 目标 | 核心改动范围 | 状态 |
 |---|---|---|---|
-| **Stage Q1** | 后端配额语义统一（`0` = 不限、`null` = 恢复默认）、`/admin/users` 批量聚合配额摘要、`/admin/usage/summary` 附带用户名 | `backend/app/services/quota_service.py`、`user_service.py`、`schemas/users.py`、`api/v1/users.py`、`tests/test_rate_limit_and_quota.py` | ⏳ 规划冻结，待实施 |
+| **Stage Q1** | 后端配额语义统一（`0` = 不限、`null` = 恢复默认）、`/admin/users` 批量聚合配额摘要、`/admin/usage/summary` 附带用户名 | `backend/app/services/quota_service.py`、`user_service.py`、`schemas/users.py`、`api/v1/users.py`、`tests/test_rate_limit_and_quota.py` | ✅ 已验收 |
 | **Stage Q2** | 前端管理后台配额配置弹窗与按日用量明细、个人账户 Popover 额度展示、超限指引与全量回归验收 | `frontend/src/api/types.ts`、`admin.ts`、`auth.ts`、`pages/AdminPage.tsx`、`components/AppLayout.tsx`、`styles.css`、单测、Playwright E2E 与验收文档 | ⏳ 规划冻结，待实施 |
 
 ---
@@ -20,15 +20,15 @@
 ## Stage Q1：后端配额语义统一与列表/汇总聚合
 
 ### Q1.1 任务拆解
-- [ ] **统一 `daily_token_limit = 0` 不限额语义（`backend/app/services/quota_service.py`）**：
+- [x] **统一 `daily_token_limit = 0` 不限额语义（`backend/app/services/quota_service.py`）**：
   - `current_quota()`：当有效 `daily_token_limit == 0` 时，`remaining_tokens` 返回 `None`（与 `daily_cost_limit_usd == 0` 返回 `remaining_cost_usd: None` 保持一致）。
   - `check_admission()`：仅在 `remaining_tokens == 0` 或 `remaining_cost_limit` 剩余为 `0` 时拒绝 `429 QUOTA_EXCEEDED`（`None` 视为不限额）。
   - 新增批量查询辅助函数（如 `list_user_quotas(db, user_ids, settings)`），以 2 条批量 SQL 计算指定用户集合当日已用 Token/费用、生效上限、剩余量、是否自定义及 `overrides`（避免 N+1 查询）。
-- [ ] **扩展用户列表与用量汇总响应（`backend/app/schemas/users.py`、`user_service.py`、`api/v1/users.py`）**：
+- [x] **扩展用户列表与用量汇总响应（`backend/app/schemas/users.py`、`user_service.py`、`api/v1/users.py`）**：
   - 新增 `QuotaOverrides`、`UserQuotaSummary`、`QuotaDefaults` Pydantic Schema。
   - `ManagedUser` 增量增加 `quota: UserQuotaSummary` 字段；`UserPage` 增量增加 `quota_defaults: QuotaDefaults` 字段；`GET /api/v1/admin/users` 传入 `settings` 填充该信息（保持 `Profile` 继承关系或清晰拆分以免破坏 `/users/me` 既有结构）。
   - `quota_service.usage_summary()` 通过 `outerjoin(User, User.id == RunTrace.user_id)` 附带 `username` 与 `display_name`，保留全部既有统计字段。
-- [ ] **后端测试与校验（`backend/tests/test_rate_limit_and_quota.py`、`test_rbac_and_devices.py`）**：
+- [x] **后端测试与校验（`backend/tests/test_rate_limit_and_quota.py`、`test_rbac_and_devices.py`）**：
   - 新增单测：`daily_token_limit = 0` 不拦截运行且 `remaining_tokens is None`；显式 `null` 恢复系统默认；`GET /api/v1/admin/users` 返回批量 `quota` 与 `quota_defaults`；`GET /api/v1/admin/usage/summary` 返回 `username` / `display_name`；非管理员访问仍返回 `403`。
   - 核对 `docs/architecture/api-contract.md` 一致性。
 

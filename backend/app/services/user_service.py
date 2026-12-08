@@ -3,6 +3,8 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
+from app.core.deps import require_admin
 from app.core.errors import AppError, not_found
 from app.core.security import utc_now
 from app.models.tables import (
@@ -24,6 +26,7 @@ from app.schemas.users import (
 
 from .ownership import user_scoped_query
 from .permission_service import ALL_DEVICES, get_access_policy, require_capability
+from .quota_service import list_user_quotas, quota_defaults
 
 
 async def overview(db: AsyncSession):
@@ -113,7 +116,10 @@ async def profile(db: AsyncSession, user: User) -> Profile:
     )
 
 
-async def list_users(db: AsyncSession, page: int, page_size: int, q: str) -> UserPage:
+async def list_users(
+    db: AsyncSession, admin: User, page: int, page_size: int, q: str, settings: Settings
+) -> UserPage:
+    require_admin(admin)
     stmt = select(User)
     if q:
         stmt = stmt.where(
@@ -138,14 +144,19 @@ async def list_users(db: AsyncSession, page: int, page_size: int, q: str) -> Use
         .order_by(UserDeviceAssignment.table_name)
     ):
         assignments[uid].append(source)
+    defaults = quota_defaults(settings)
+    quotas = await list_user_quotas(db, list(assignments), defaults)
     items = [
         ManagedUser(
             **PublicUser.model_validate(user).model_dump(),
             assigned_devices=assignments[user.id],
+            quota=quotas[user.id],
         )
         for user in users
     ]
-    return UserPage(items=items, total=total, page=page, page_size=page_size)
+    return UserPage(
+        items=items, total=total, page=page, page_size=page_size, quota_defaults=defaults
+    )
 
 
 async def update_user(
