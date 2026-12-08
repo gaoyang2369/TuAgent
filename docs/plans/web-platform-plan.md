@@ -156,3 +156,5 @@
 - [x] Stage P1。公开注册默认游客，设备分配、归档归属和手册范围已接入 REST 服务。 [验证记录](../evidence/rbac-stage-p1-verification.md)。
 
 - [x] Stage P2。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [验证记录](../evidence/rbac-stage-p2-verification.md)。
+
+- [x] Stage P3。前端按账号权限显示导航、工作台建议、监控和手册操作，管理员可全量替换工程师负责设备。 [验证记录](../evidence/rbac-device-scope-verification.md)。

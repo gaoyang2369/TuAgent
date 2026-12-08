@@ -1,4 +1,12 @@
-export type Role = "admin" | "engineer";
+export type Role = "guest" | "engineer" | "admin";
+export interface DeviceAccess {
+  permissions: string[];
+  allowed_sources: string[];
+  assigned_devices: string[];
+}
+export interface ManagedUser extends User {
+  assigned_devices: string[];
+}
 export interface User {
   id: string;
   username: string;
@@ -8,7 +16,7 @@ export interface User {
   is_active: boolean;
   last_login_at: string | null;
 }
-export interface Profile extends User {
+export interface Profile extends User, DeviceAccess {
   stats: {
     session_count: number;
     diagnosis_record_count: number;

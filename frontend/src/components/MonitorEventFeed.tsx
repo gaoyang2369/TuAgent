@@ -5,7 +5,7 @@ import { beijingTime, eventStart, eventState, formatDuration, isTrigger } from "
 
 export default function MonitorEventFeed({ events, health, aggregated, truncated, onFocus, onDiagnose, onBucket, busy }: {
   events: TelemetryEvent[]; health?: Health; aggregated: boolean; truncated?: boolean; busy: boolean;
-  onFocus: (event: TelemetryEvent) => void; onDiagnose: (event: TelemetryEvent) => void;
+  onFocus: (event: TelemetryEvent) => void; onDiagnose?: (event: TelemetryEvent) => void;
   onBucket: (start: number, end: number) => void;
 }) {
   const [filter, setFilter] = useState<CodeField | "all">("all");
@@ -25,7 +25,7 @@ export default function MonitorEventFeed({ events, health, aggregated, truncated
       </> : visible.map((event) => <article key={event.ref} className={`monitor-event ${event.code_field === "fault_code" ? "fault" : "warn"}`}>
         <div className="monitor-event-heading"><strong className="mono">{event.code}</strong><span className="monitor-state">{eventState(event)}</span></div>
         <div className="monitor-event-time"><span>{isTrigger(event) ? "触发" : "首见"} <time>{beijingTime(eventStart(event), true)}</time></span><span>已确认持续 {formatDuration(event.confirmed_duration_in_window_ms / 1000)}</span>{event.start_boundary === "continued_from_before_window" && event.end_boundary === "window_open" && <span>活跃中</span>}</div>
-        <div className="monitor-event-actions"><button onClick={() => onFocus(event)}><Crosshair size={13} />定位波形</button><button disabled={busy} onClick={() => onDiagnose(event)}><Sparkles size={13} />AI 诊断</button></div>
+        <div className="monitor-event-actions"><button onClick={() => onFocus(event)}><Crosshair size={13} />定位波形</button>{onDiagnose && <button disabled={busy} onClick={() => onDiagnose(event)}><Sparkles size={13} />AI 诊断</button>}</div>
       </article>)}
       {!(aggregated ? buckets.length : visible.length) && <div className="monitor-empty"><CheckCircle2 size={24} /><p>本时段暂无{filter === "fault_code" ? "故障" : filter === "alarm_code" ? "报警" : "故障与报警"}触发</p></div>}
     </div>

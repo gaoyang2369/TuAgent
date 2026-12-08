@@ -65,7 +65,7 @@ docker compose --env-file .env.docker exec backend python -m app.cli seed-admin 
 ```powershell
 backend/.venv/Scripts/python.exe -m pip install -r deploy/requirements-validation.txt
 backend/.venv/Scripts/python.exe deploy/validate_config.py
-# 以下命令会真实注册临时账号、上传 PDF、调用已配置模型并消耗其用量。
+# 以下命令会注册临时游客，在业务库将该验收账号设为工程师并分配 DEV-03，上传 PDF 并调用已配置模型。
 # 先构建 frontend，并安装浏览器：在 frontend/ 执行 npx playwright install chromium
 backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run
 ```

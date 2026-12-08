@@ -2,7 +2,7 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.0 Stage P2 已验收。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [阶段验收](../evidence/rbac-stage-p2-verification.md)
+> **当前阶段**：v5.0 Stage P3 已验收。前端按账号权限显示导航、工作台建议、监控和手册操作，管理员可全量替换工程师负责设备。 [阶段验收](../evidence/rbac-device-scope-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -24,10 +24,12 @@
 | v3.1 精修 | 去模拟自白、去防御性文案、参数/截断与规划图表修复 | ✅ Stage F～G 已完成 | [ADR-009](../product/product-decisions.md)、[v3.1 技术规范](../architecture/product-v3-1-refinement-spec.md)、[v3.1 实施计划](../plans/product-v3-1-refinement-plan.md) | [Stage F 验收](../evidence/product-v3-1-stage-f-verification.md)、[v3.1 完整验收](../evidence/product-v3-1-refinement-verification.md) |
 | v3.2 实时监控 | 独立 `/monitor` 监控页、四维触发条件、双联波形与工作台联动 | ✅ Stage H～I 已完成 | [ADR-010](../product/product-decisions.md)、[实时监控技术规范](../architecture/realtime-monitor-spec.md)、[实时监控实施计划](../plans/realtime-monitor-plan.md) | [Stage H 验收](../evidence/realtime-monitor-stage-h-verification.md)、[Stage I 验收与截图](../evidence/realtime-monitor-verification.md) |
 | v4.0 Harness | 端到端评估、Turn 检查点/幂等、Token 预算、限流配额、回放指标与多 Worker 抽象 | ✅ Stage J～N 已收官（Stage O 按需暂缓） | [ADR-011](../product/product-decisions.md)、[Harness 技术规范](../architecture/harness-engineering-spec.md)、[Harness 实施计划](../plans/harness-engineering-plan.md) | [Stage J 验收](../evidence/harness-stage-j-verification.md)、[Stage K 验收](../evidence/harness-stage-k-verification.md)、[Stage L 验收](../evidence/harness-stage-l-verification.md)、[Stage M 验收](../evidence/harness-stage-m-verification.md)、[Stage N 验收](../evidence/harness-stage-n-verification.md) |
-| v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P2 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | 待验收 |
+| v5.0 权限治理 | 游客/工程师/管理员三角色、公开注册默认游客、设备级数据隔离与 Agent 工具/Skill 运行时硬拦截 | ✅ P1～P3 已验收 | [ADR-012](../product/product-decisions.md)、[v5.0 权限技术规范](../architecture/rbac-device-scope-spec.md)、[v5.0 实施计划](../plans/rbac-device-scope-plan.md) | [分阶段验收](../evidence/rbac-device-scope-verification.md) |
 | v5.1 语音交互 | Web 内嵌语音待命开关、端侧唤醒词、OpenAI 兼容高性价比 ASR/TTS、口播净化与连续追问 | 📋 规划已冻结（Stage V1～V2 待实施，依赖 v5.0） | [ADR-013](../product/product-decisions.md)、[v5.1 语音技术规范](../architecture/web-voice-interaction-spec.md)、[v5.1 实施计划](../plans/web-voice-interaction-plan.md) | 待验收 |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · 权限治理 Stage P3**。前端按账号权限显示导航、工作台建议、监控和手册操作，管理员可全量替换工程师负责设备。 [验收记录](../evidence/rbac-device-scope-verification.md)
 
 - **2026-12-08 · 权限治理 Stage P2**。Agent 按权限装配工具、Skill、设备别名和手册索引，工具执行前校验设备范围。 [验收记录](../evidence/rbac-stage-p2-verification.md)
 
@@ -128,17 +130,16 @@
 
 ## 3. 再次启动与演示
 
-1. 本地从 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动，另从 `frontend/` 使用 `npm run dev`。部署 Stage N 前先对目标应用业务库运行 `alembic upgrade head`，确认修订为 `0004`。启用金额限额前须为运行模型配置 `MODEL_PRICING_JSON`。本轮仅迁移临时测试库。
+1. 本地从 `backend/` 使用 `uvicorn app.main:create_app --factory` 启动，另从 `frontend/` 使用 `npm run dev`。部署 v5.0 前先对目标应用业务库运行 `alembic upgrade head`，确认修订为 `0005`，再由管理员为已有工程师分配设备。启用金额限额前须为运行模型配置 `MODEL_PRICING_JSON`。本轮仅迁移临时测试库。
 2. Docker 从 `.env.docker.example` 创建私有配置，按 [部署手册](../architecture/deployment.md) 填写参数；自托管业务库默认 `COMPOSE_PROFILES=mysql`，外部业务库清空此值。首启自动迁移，当前只允许一个实例与一个 ASGI worker。
-3. 原演示账号和测试手册已删除，复演应新建账号、上传正式且版本适配的手册并选有故障的模拟窗口。截图中的合成 PDF 不是厂家手册，不能作为现场处置依据。
+3. 原演示账号和测试手册已删除，复演应新建账号，由管理员授予工程师角色并分配设备，再上传正式且版本适配的手册并选有故障的模拟窗口。截图中的合成 PDF 不是厂家手册，不能作为现场处置依据。
 4. 真实验收复现：先构建前端并安装 Playwright Chromium，再执行 `backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run`。它会真实创建临时数据并调用已配置模型，用量并非免费；退出时按精确账号与受限路径清理。
 5. 模型、遥测、业务库连接仍分别配置。不要将 Web 依赖引入核心，也不要向 dcma 写业务表。
 
 ## 4. 已知限制与下一步
 
-- **下一步开发顺序（推荐串行分 Session）**：
-  1. **Session 1（v5.0 权限治理）**：按 [rbac-device-scope-plan.md](../plans/rbac-device-scope-plan.md) 依次落地 Stage P1（`0005` 迁移 + REST 鉴权）、Stage P2（SDK 能力开关 + `tool_guard` 防越权）、Stage P3（前端三角色适配 + 管理员设备分配 UI）。
-  2. **Session 2（v5.1 语音交互）**：待 v5.0 验收提交后，按 [web-voice-interaction-plan.md](../plans/web-voice-interaction-plan.md) 依次落地 Stage V1（后端 OpenAI 兼容 ASR/TTS + 口播净化 + 限流）与 Stage V2（前端四态 Web 语音引擎与工作台/监控页接入）。
+- **v5.0 P1～P3 已验收**。现有工程师升级后从空设备范围开始，由管理员在后台分配。历史会话与回放的兼容策略见 [P2 验收](../evidence/rbac-stage-p2-verification.md)。
+- **下一开发阶段为 v5.1 语音交互**。按 [语音交互计划](../plans/web-voice-interaction-plan.md) 在独立会话实施 V1 和 V2。
 - **v4.0 Harness Stage J～N 已收官，Stage O（P2）按需暂缓**。当前运行指标为单 Worker 进程内统计，重启后重新累计。Stage M 的并发与速率限制采用单 Worker 内存状态，日配额使用业务库检查点。Stage L 的真实模型窗口估算误差仍待实测。若未来需多 Worker 横向扩容或灰度演练，可按 [Harness 实施计划](../plans/harness-engineering-plan.md) 直接启动 Stage O。
 - **v3.2 真实库常态性能已验证，长尾仍需收敛**：热缓存 overview 最大 96.00ms，四设备 1h all_events 中位数均低于 100ms，但部分请求超过阈值，最大 5368.70ms（其中连接/事务启动 5336.46ms）。尚不能宣称逐次 `<100ms`；后续复验连接启动抖动、数据库负载、长窗及持续采集下的端到端表现。本轮浏览器使用模拟 API，数据库基准直接调用 MySQLTelemetrySource，只读访问 dcma，未调用真实模型。
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。

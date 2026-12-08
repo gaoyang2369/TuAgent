@@ -13,15 +13,15 @@ import {
   Gauge,
 } from "lucide-react";
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { useAuth } from "../store/auth";
+import { hasPermission, roleNames, useAuth } from "../store/auth";
 import { authApi } from "../api/auth";
-import { Badge, ErrorNotice, useAction, useAsync } from "./ui";
-import type { Role } from "../api/types";
+import { Badge, ErrorNotice, Loading, useAction, useAsync } from "./ui";
 import { CommandPalette, Popover, type CommandItem } from "./primitives";
 import { telemetryApi } from "../api/telemetry";
 import { sessionsApi } from "../api/sessions";
 import { TelemetryOverviewProvider, telemetryBadge, useTelemetryOverview } from "../lib/telemetryOverview";
-export function AppNavigation({ role }: { role: Role }) {
+export function AppNavigation() {
+  const user = useAuth((s) => s.user);
   const overview = useTelemetryOverview();
   const badge = telemetryBadge(overview.data, overview.error);
   return (
@@ -39,11 +39,11 @@ export function AppNavigation({ role }: { role: Role }) {
         <BookOpen aria-hidden="true" />
         <span className="sr-only">PDF 知识库</span>
       </NavLink>
-      <NavLink to="/reports" title="诊断报告库">
+      {hasPermission(user, "diagnosis:read_own") && <NavLink to="/reports" title="诊断报告库">
         <FileClock aria-hidden="true" />
         <span className="sr-only">诊断报告库</span>
-      </NavLink>
-      {role === "admin" && (
+      </NavLink>}
+      {hasPermission(user, "admin:manage") && (
         <NavLink to="/admin" title="管理后台">
           <ShieldCheck aria-hidden="true" />
           <span className="sr-only">管理后台</span>
@@ -52,15 +52,16 @@ export function AppNavigation({ role }: { role: Role }) {
     </nav>
   );
 }
-export function AuthGuard({ admin = false }: { admin?: boolean }) {
+export function AuthGuard({ permission }: { permission?: string }) {
   const { accessToken, user } = useAuth();
   if (!accessToken || !user) return <Navigate to="/login" replace />;
-  if (admin && user.role !== "admin")
+  if (permission && !hasPermission(user, permission))
     return <Navigate to="/workspace" replace />;
   return <Outlet />;
 }
 export default function AppLayout() {
-  return <TelemetryOverviewProvider><LayoutContent /></TelemetryOverviewProvider>;
+  const user = useAuth((s) => s.user);
+  return user && <LayoutContent key={user.id} />;
 }
 function LayoutContent() {
   const navigate = useNavigate();
@@ -69,19 +70,19 @@ function LayoutContent() {
   const sources = useAsync(useCallback(() => commandsOpen ? telemetryApi.sources() : Promise.resolve(null), [commandsOpen]));
   const user = useAuth((state) => state.user)!,
     action = useAction();
-  const profile = useAsync(
-    useCallback(async () => {
-      const p = await authApi.me();
-      useAuth.getState().setUser(p);
-      return p;
-    }, []),
-  );
+  const token = useAuth((s) => s.accessToken);
+  const profile = useAsync(useCallback(async () => {
+    const current = await authApi.me();
+    const auth = useAuth.getState();
+    if (auth.accessToken === token && auth.user?.id === current.id) auth.setUser(current);
+    return current;
+  }, [token]));
   const commands: CommandItem[] = [
     { id: "workspace", label: "诊断工作台", group: "导航", icon: <Activity />, onSelect: () => { void navigate("/workspace"); } },
     { id: "monitor", label: "实时监控", group: "导航", icon: <Gauge />, onSelect: () => { void navigate("/monitor"); } },
     { id: "manuals", label: "PDF 知识库", group: "导航", icon: <BookOpen />, onSelect: () => { void navigate("/manuals"); } },
-    { id: "reports", label: "诊断报告库", group: "导航", icon: <FileClock />, onSelect: () => { void navigate("/reports"); } },
-    ...(user.role === "admin" ? [{ id: "admin", label: "管理后台", group: "导航", icon: <ShieldCheck />, onSelect: () => { void navigate("/admin"); } }] : []),
+    ...(hasPermission(user, "diagnosis:read_own") ? [{ id: "reports", label: "诊断报告库", group: "导航", icon: <FileClock />, onSelect: () => { void navigate("/reports"); } }] : []),
+    ...(hasPermission(user, "admin:manage") ? [{ id: "admin", label: "管理后台", group: "导航", icon: <ShieldCheck />, onSelect: () => { void navigate("/admin"); } }] : []),
     { id: "create", label: "新建诊断会话", group: "操作", icon: <Plus />, onSelect: () => {
       void navigate("/workspace", { state: { newDraft: true } });
     } },
@@ -89,14 +90,14 @@ function LayoutContent() {
       group: "最近会话", icon: <MessageSquare />, onSelect: () => { void navigate(`/workspace?session=${encodeURIComponent(session.id)}`); } })),
   ];
   return (
-    <div className="app-shell">
+    <TelemetryOverviewProvider key={JSON.stringify([user.id, user.role, user.allowed_sources])}><div className="app-shell">
       <aside className="app-sidebar">
         <NavLink to="/workspace" className="brand" aria-label="TuAgent" title="TuAgent">
           <span className="brand-icon">
             <Cpu size={22} aria-hidden="true" />
           </span>
         </NavLink>
-        <AppNavigation role={user.role} />
+        <AppNavigation />
         <div className="sidebar-bottom">
           <button className="command-trigger" aria-label="快捷命令" title="快捷命令 (Ctrl+K)" onClick={() => setCommandsOpen(true)}><Search size={18} /></button>
           <Popover align="start" trigger={(props) =>
@@ -106,7 +107,7 @@ function LayoutContent() {
             <div className="account-popover">
               <div className="account-heading">
                 <strong>{user.display_name}</strong>
-                <Badge>{user.role === "admin" ? "管理员" : "工程师"}</Badge>
+                <Badge>{roleNames[user.role]}</Badge>
               </div>
               <small>@{user.username}</small>
               <div className="side-stats tabular-nums">
@@ -135,10 +136,11 @@ function LayoutContent() {
       </aside>
       <main className="app-main">
         <ErrorNotice error={action.error} />
-        <Outlet />
+        {profile.error ? <><ErrorNotice error={profile.error} /><button onClick={profile.reload}>重新读取账号权限</button></>
+          : profile.data && user.permissions ? <Outlet /> : <Loading text="正在读取账号权限…" />}
       </main>
       <CommandPalette open={commandsOpen} onOpenChange={setCommandsOpen} items={commands}
         loading={recent.loading} error={recent.error ? "最近会话加载失败，可重新打开重试。" : undefined} />
-    </div>
+    </div></TelemetryOverviewProvider>
   );
 }

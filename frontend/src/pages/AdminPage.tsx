@@ -9,14 +9,18 @@ import {
   Search,
 } from "lucide-react";
 import { adminApi } from "../api/admin";
-import type { Role } from "../api/types";
-import { useAuth } from "../store/auth";
+import type { ManagedUser, Role } from "../api/types";
+import { roleNames, useAuth } from "../store/auth";
+import { deviceDisplayName } from "../lib/devices";
+import { MONITOR_DEVICES } from "../lib/telemetrySignals";
 import Chart from "../components/Chart";
 import { Select } from "../components/primitives";
 import {
   Empty,
   ErrorNotice,
   Loading,
+  Modal,
+  Badge,
   Pagination,
   useAction,
   useAsync,
@@ -33,6 +37,7 @@ export default function AdminPage() {
     [metric, setMetric] = useState<
       "run_count" | "total_tokens" | "avg_duration_ms"
     >("run_count");
+  const [editing, setEditing] = useState<ManagedUser>();
   const overview = useAsync(
       useCallback(() => {
         void revision;
@@ -149,7 +154,7 @@ export default function AdminPage() {
                   <th>邮箱</th>
                   <th>角色</th>
                   <th>账号状态</th>
-                  <th>说明</th>
+                  <th>负责设备</th>
                 </tr>
               </thead>
               <tbody>
@@ -173,7 +178,7 @@ export default function AdminPage() {
                             setRevision((v) => v + 1);
                           })
                         }
-                        options={[{ value: "engineer", label: "工程师" }, { value: "admin", label: "管理员" }]}
+                        options={Object.entries(roleNames).map(([value, label]) => ({ value, label }))}
                       />
                     </td>
                     <td>
@@ -197,11 +202,12 @@ export default function AdminPage() {
                       </button>
                     </td>
                     <td>
-                      <small>
-                        {item.id === user.id
-                          ? "当前管理员不可修改自身权限与状态"
-                          : "变更即时生效"}
-                      </small>
+                      {item.role === "engineer" ? <div className="assignment-cell">
+                        {item.assigned_devices.length ? item.assigned_devices.map((table) =>
+                          <Badge key={table}>{deviceDisplayName(table)}</Badge>) : <Badge>未分配</Badge>}
+                        <button onClick={() => setEditing(item)} aria-label={`为 ${item.username} 分配设备`}>分配设备</button>
+                      </div> : item.role === "guest" ? "全部设备（只读）" : "全部设备"}
+                      {item.id === user.id && <small>当前管理员不可修改自身权限与状态</small>}
                     </td>
                   </tr>
                 ))}
@@ -220,6 +226,33 @@ export default function AdminPage() {
           )}
         </section>
       </div>
+      {editing && <DeviceAssignmentModal user={editing} onClose={() => setEditing(undefined)}
+        onSaved={() => { setEditing(undefined); setRevision((value) => value + 1); }} />}
     </>
   );
+}
+
+function DeviceAssignmentModal({ user, onClose, onSaved }: {
+  user: ManagedUser; onClose: () => void; onSaved: () => void;
+}) {
+  const [selected, setSelected] = useState(user.assigned_devices);
+  const action = useAction();
+  return <Modal title={`为 ${user.username} 分配设备`} onClose={() => { if (!action.busy) onClose(); }}>
+    <form className="assignment-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (action.busy) return;
+      void action.run(async () => { await adminApi.updateUserDevices(user.id, selected); onSaved(); });
+    }}>
+      <fieldset disabled={action.busy}><legend>负责设备</legend>
+        {MONITOR_DEVICES.map((table, index) => <label className="checkbox-field" key={table}>
+          <input type="checkbox" checked={selected.includes(table)} onChange={(event) => {
+            const checked = event.target.checked;
+            setSelected((values) => checked ? [...values, table] : values.filter((value) => value !== table));
+          }} /> DEV-0{index + 1} · {deviceDisplayName(table)}
+        </label>)}
+      </fieldset>
+      <ErrorNotice error={action.error} />
+      <button className="primary" type="submit" disabled={action.busy}>{action.busy ? "正在保存…" : "保存分配"}</button>
+    </form>
+  </Modal>;
 }

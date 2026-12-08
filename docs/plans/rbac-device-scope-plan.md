@@ -14,7 +14,7 @@
 |---|---|---|---|
 | **Stage P1** | 业务库 `0005` 迁移、统一策略中心 `permission_service` 与全量 REST/Service 鉴权收口 | `backend/alembic/versions/0005_*`、`backend/app/models/tables.py`、`schemas/users.py`、`services/permission_service.py`、`auth_service.py`、`user_service.py`、`api/v1/*` | ✅ 已验收 |
 | **Stage P2** | SDK 通用能力裁剪开关 + Web `AgentFactory` 角色裁剪 + `tool_guard` 设备参数硬拦截（防 Prompt 注入） | `src/tuagent/diagnosis/runner.py`、`backend/app/services/tool_guard.py`、`agent_factory.py`、`history_tool.py`、`runtime_service.py` | ✅ 已验收 |
-| **Stage P3** | 前端三角色权限适配、游客/空设备引导、管理后台设备分配 UI 与全链路 E2E 验收 | `frontend/src/api/*`、`store/auth.ts`、`components/AppLayout.tsx`、`DiagnosticSuggestions.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、`ManualsPage.tsx`、`AdminPage.tsx` | ⬜ 待开始 |
+| **Stage P3** | 前端三角色权限适配、游客/空设备引导、管理后台设备分配 UI 与全链路 E2E 验收 | `frontend/src/api/*`、`store/auth.ts`、`components/AppLayout.tsx`、`DiagnosticSuggestions.tsx`、`pages/WorkspacePage.tsx`、`MonitorPage.tsx`、`ManualsPage.tsx`、`AdminPage.tsx` | ✅ 已验收 |
 
 ---
 
@@ -85,19 +85,19 @@ cd backend
 ## Stage P3：前端三角色适配、管理后台设备分配与全栈验收
 
 ### P3.1 任务拆解
-- [ ] **类型与鉴权状态（`frontend/src/api/types.ts`、`api/admin.ts`、`store/auth.ts`）**：
+- [x] **类型与鉴权状态（`frontend/src/api/types.ts`、`api/admin.ts`、`store/auth.ts`）**：
   - 扩展 `Role = "guest" | "engineer" | "admin"`、`UserProfile`（含 `permissions`、`allowed_sources`、`assigned_devices`）与 `adminApi.updateUserDevices(userId, tableNames)`。
-- [ ] **全局导航与路由守卫（`AppLayout.tsx`、`main.tsx`）**：
+- [x] **全局导航与路由守卫（`AppLayout.tsx`、`main.tsx`）**：
   - 路由守卫增加按能力校验（`/reports` 需 `diagnosis:read_own`，`/admin` 需 `admin:manage`）。
   - 导航轨、`Ctrl+K` 命令面板与头像徽章按角色适配。
-- [ ] **业务页按权限呈现**：
+- [x] **业务页按权限呈现**：
   - `WorkspacePage.tsx` & `DiagnosticSuggestions.tsx`：游客只读提示与查询/统计类推荐卡；空设备工程师清晰引导态。
   - `MonitorPage.tsx`：游客隐藏“AI 诊断”按钮；空设备工程师展示引导空态。
   - `ManualsPage.tsx`：游客隐藏上传、重建与删除操作。
-- [ ] **管理后台设备分配 UI（`AdminPage.tsx`）**：
+- [x] **管理后台设备分配 UI（`AdminPage.tsx`）**：
   - 用户列表角色 `Select` 支持 `游客 / 工程师 / 管理员`。
   - 新增「负责设备」列与设备分配弹窗（复选框多选 `DEV-01`～`DEV-04`），保存后即时刷新用户列表。
-- [ ] **单测、E2E 与证据留档**：
+- [x] **单测、E2E 与证据留档**：
   - 补齐前端 Vitest 权限/设备分配单测与 Playwright 模拟 E2E 回归（覆盖 1280px / 390px 无横向溢出）。
   - 写入验收证据 `docs/evidence/rbac-device-scope-verification.md`，更新 `docs/progress/current-status.md` 与本计划勾选状态。
 

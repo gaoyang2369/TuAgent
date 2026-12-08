@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import MonitorPage from "../../pages/MonitorPage";
+import { useAuth } from "../../store/auth";
+import { accessFor, tokens } from "../../test/fixtures";
 import WorkspacePage from "../../pages/WorkspacePage";
 import { AppNavigation } from "../AppLayout";
 import { TelemetryOverviewProvider } from "../../lib/telemetryOverview";
@@ -18,7 +20,7 @@ vi.mock("../CitationPreview", () => ({ default: () => null }));
 const session = { id: "monitor-session", title: "3# 变频电机 · F30002", default_source: MONITOR_DEVICES[2], default_window_mode: "none", default_last_seconds: null, default_start_ms: null, default_end_ms: null, manual_scope: "all", messages: [], diagnosis_records: [], total_tokens: 0, message_count: 0 } as unknown as SessionDetail;
 function RouteState() { const location = useLocation(); return <output data-testid="route-state">{JSON.stringify(location.state)}</output>; }
 async function mount(path = `/monitor?device=${MONITOR_DEVICES[2]}&window=1h`) {
-  render(<MemoryRouter initialEntries={[path]}><TelemetryOverviewProvider><AppNavigation role="engineer" /><Routes><Route path="/monitor" element={<MonitorPage />} /><Route path="/workspace" element={<WorkspacePage />} /><Route path="/reports" element={<p>报告页</p>} /></Routes><RouteState /></TelemetryOverviewProvider></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><TelemetryOverviewProvider><AppNavigation /><Routes><Route path="/monitor" element={<MonitorPage />} /><Route path="/workspace" element={<WorkspacePage />} /><Route path="/reports" element={<p>报告页</p>} /></Routes><RouteState /></TelemetryOverviewProvider></MemoryRouter>);
   await act(async () => {});
 }
 const tick = async (ms: number) => {
@@ -26,6 +28,7 @@ const tick = async (ms: number) => {
   while (ms > 0) { const step = Math.min(ms, 1000); await act(async () => { await vi.advanceTimersByTimeAsync(step); }); ms -= step; }
 };
 beforeEach(() => {
+  useAuth.getState().setTokens(tokens);
   vi.useFakeTimers(); vi.setSystemTime(monitorNow);
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   vi.spyOn(telemetryApi, "overview").mockResolvedValue(monitorOverview());
@@ -207,4 +210,20 @@ it("drills downsampled event focus into its padded range with 2000-point capacit
   await tick(12000); expect(telemetryApi.series).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "返回 1h 总览" })); await act(async () => {});
   expect(vi.mocked(telemetryApi.series).mock.calls.at(-1)?.[4]).toBe(500);
+});
+
+it("keeps guest telemetry visible and hides every AI diagnosis action", async () => {
+  useAuth.getState().setUser({ ...tokens.user, role: "guest", ...accessFor("guest") });
+  await mount();
+  expect(screen.getByRole("heading", { name: "实时监控" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "AI 诊断" })).not.toBeInTheDocument();
+  expect(telemetryApi.series).toHaveBeenCalled();
+});
+
+it("resolves a foreign device deep link to the assigned device before reads", async () => {
+  useAuth.getState().setUser({ ...tokens.user, ...accessFor("engineer", [MONITOR_DEVICES[1]]) });
+  await mount();
+  expect(screen.getAllByRole("button", { name: /选择 .*变频电机/ })).toHaveLength(1);
+  expect(vi.mocked(telemetryApi.series).mock.calls.every(([name]) => name === MONITOR_DEVICES[1])).toBe(true);
+  expect(telemetryApi.series).toHaveBeenCalled();
 });

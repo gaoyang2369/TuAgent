@@ -47,6 +47,7 @@ import CitationPreview, {
   type CitationTarget,
 } from "../components/CitationPreview";
 import SessionRows, { sessionActions, type SessionAction } from "../components/SessionRows";
+import { useAuth } from "../store/auth";
 import DiagnosticSuggestions from "../components/DiagnosticSuggestions";
 
 export default function WorkspacePage() {
@@ -217,6 +218,9 @@ function ActiveConversation({
   initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, collapseSidebar, onToggleSidebar, onRunning, onChanged, onManage, renamed,
 }: ConversationProps & { initial?: ChatSession; onCreated?: (id: string) => void }) {
   const location = useLocation(), navigate = useNavigate();
+  const user = useAuth((state) => state.user);
+  const guest = user?.role === "guest";
+  const unassigned = user?.role === "engineer" && user.allowed_sources?.length === 0;
   const composer = useRef<HTMLTextAreaElement>(null);
   const prefilled = useRef<string | null>(null);
   const prefill = (location.state as { prefillPrompt?: unknown } | null)?.prefillPrompt;
@@ -570,9 +574,9 @@ function ActiveConversation({
               <span className="assistant-symbol">
                 <Sparkles size={26} />
               </span>
-              <h2>从设备现象开始诊断</h2>
-              <p>描述故障、指定时间窗，或从以下问题开始。</p>
-              <DiagnosticSuggestions target={session.default_source} sources={sources} disabled={running || action.busy}
+              <h2>{unassigned ? "暂未分配负责设备" : guest ? "查询设备数据与故障码" : "从设备现象开始诊断"}</h2>
+              <p>{unassigned ? "请联系管理员绑定设备。您仍可查询 SINAMICS G120 手册故障码。" : guest ? "当前为游客只读账号，可查询设备统计与故障码。如需故障诊断或运行报告，请联系管理员。" : "描述故障、指定时间窗，或从以下问题开始。"}</p>
+              <DiagnosticSuggestions guest={guest} unassigned={unassigned} allowed={user?.allowed_sources ?? []} target={session.default_source} sources={sources} disabled={running || action.busy}
                 onSend={(text) => { setPrompt(text); void run(text); }} />
             </div>
           )}
@@ -641,7 +645,7 @@ function ActiveConversation({
           <textarea
             autoFocus={!initial.id}
             ref={composer}
-            aria-label="诊断问题"
+            aria-label={guest || unassigned ? "查询问题" : "诊断问题"}
             placeholder="描述设备现象，或输入故障代码…"
             value={prompt}
             disabled={running || action.busy}
@@ -677,7 +681,7 @@ function ActiveConversation({
                 disabled={!prompt.trim() || action.busy}
               >
                 <Send size={16} />
-                开始诊断
+                {guest || unassigned ? "发送查询" : "开始诊断"}
               </button>
             )}
           </div>

@@ -138,6 +138,7 @@ class AccessPolicy:
 - `build_diagnosis_agent(...)` 新增两个默认保持向后兼容的可选关键字参数：
   - `allowed_skills: Collection[str] | None = None`：为 `None` 时加载全部内置 Skills；传入集合时仅将白名单内的 Skill 注册到 `SkillRegistry`（目录提示与 `load_skill` 工具同步生效）。
   - `enable_diagnosis_record: bool = True`：为 `False` 时不注册 `submit_diagnosis_record` 工具。
+- SDK 的可选 `allowed_sources` 仅筛选提示中的设备别名。Web 设备鉴权由第 4.2 节的工具守卫执行。
 - 现有全部 160+ 核心离线测试调用默认参数，行为 100% 保持兼容。
 
 ### 4.2 Web 装配层硬隔离（`backend/app/services/agent_factory.py` + `tool_guard.py`）
@@ -156,14 +157,14 @@ class AccessPolicy:
      - 全量 Skills、全量工具、全量设备别名。
 
 2. **运行时工具参数硬拦截（`backend/app/services/tool_guard.py`）**：
-   - 在 `AgentFactory.__call__` 中（在 `configure_tool_sanitizer` 之前或之后统一包裹）注册 `configure_tool_guard(agent.tools, allowed_sources)`：
+   - 在 `AgentFactory.__call__` 中于回执净化器外层注册 `configure_tool_guard(agent.tools, allowed_sources, diagnosis_record=diagnose)`：
    - 拦截全部携带 `table_name` 参数的工具：
      - `get_signal_metadata` (`MetadataArgs`)
      - `query_telemetry` (`QueryArgs`)
      - `summarize_telemetry` (`SummaryArgs`)
      - `find_code_events` (`EventArgs`)
      - `summarize_device_health` (`HealthSummaryArgs`)
-     - `submit_diagnosis_record`（校验 `args.record.source.table_name`）
+     - `submit_diagnosis_record`（SDK 直接接收 `DiagnosisRecord`，校验 `args.table_name`）
      - `search_diagnosis_history`（强制追加 `DiagnosisRecord.table_name.in_(allowed_sources)`，且显式传未授权 `table_name` 时直接拦截）
    - 拦截返回值：
      ```json

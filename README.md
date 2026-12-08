@@ -71,7 +71,7 @@ docker compose --env-file .env.docker ps
 Invoke-RestMethod http://localhost:8080/api/v1/health
 ```
 
-打开 `http://localhost:8080` 注册工程师账号。启动入口自动等待业务库、执行 Alembic 迁移，再启动一个 Uvicorn worker。PDF 和索引保存在 `tuagent_storage` 命名卷；业务库保存在 `tuagent_mysql`。
+打开 `http://localhost:8080` 注册游客账号。管理员可在管理后台将用户设为工程师并分配负责设备。启动入口自动等待业务库、执行 Alembic 迁移，再启动一个 Uvicorn worker。PDF 和索引保存在 `tuagent_storage` 命名卷；业务库保存在 `tuagent_mysql`。
 
 连接已有 MySQL 时将 `COMPOSE_PROFILES` 设为空并修改 `APP_DATABASE_URL`。配置字段、管理员初始化、手动迁移、持久化与回滚见 [部署说明](docs/architecture/deployment.md)。
 

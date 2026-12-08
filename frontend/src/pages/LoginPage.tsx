@@ -128,7 +128,7 @@ export default function LoginPage() {
                 action.setError(undefined);
               }}
             >
-              {register ? "返回登录" : "注册工程师账号"}
+              {register ? "返回登录" : "注册游客账号"}
             </button>
           </p>
         </form>

@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Crosshair, Pause, Play, RefreshCw, Settings2, Sparkles, X } from "lucide-react";
+import { hasPermission, useAuth } from "../store/auth";
+import { Empty } from "../components/ui";
 import { sessionsApi } from "../api/sessions";
 import type { Health, TelemetryEvent, TelemetrySnapshot } from "../api/types";
 import type { ChartClick } from "../components/Chart";
@@ -19,12 +21,17 @@ type Range = { start_ms: number; end_ms: number };
 
 export default function MonitorPage() {
   const [params, setParams] = useSearchParams();
-  const device = MONITOR_DEVICES.find((table) => table === params.get("device")) ?? MONITOR_DEVICES[0];
+  const user = useAuth((s) => s.user);
+  const overview = useTelemetryOverview();
+  const devices = MONITOR_DEVICES.filter((table) =>
+    user?.allowed_sources?.includes(table) && (!overview.data || overview.data.items.some((d) => d.table_name === table)));
+  const device = devices.find((table) => table === params.get("device")) ?? devices[0];
+  if (!device) return <section className="page-content"><h1>实时监控</h1><Empty title="暂未分配负责设备">请联系管理员分配设备后查看实时监控。</Empty></section>;
   const windowName = Object.hasOwn(MONITOR_WINDOWS, params.get("window") ?? "") ? params.get("window") as MonitorWindow : "1h";
-  return <MonitorView key={`${device}:${windowName}`} table={device} windowName={windowName}
+  return <MonitorView key={`${device}:${windowName}`} table={device} devices={devices} canDiagnose={hasPermission(user, "agent:diagnose")} windowName={windowName}
     onSelect={(table, window) => setParams({ device: table, window }, { replace: true })} />;
 }
-function MonitorView({ table, windowName, onSelect }: { table: string; windowName: MonitorWindow; onSelect: (table: string, window: MonitorWindow) => void }) {
+function MonitorView({ table, devices, canDiagnose, windowName, onSelect }: { table: string; devices: string[]; canDiagnose: boolean; windowName: MonitorWindow; onSelect: (table: string, window: MonitorWindow) => void }) {
   const overview = useTelemetryOverview(), visible = usePageVisible(), navigate = useNavigate();
   const [preset, setPreset] = useState("core"), [custom, setCustom] = useState<SignalName[]>(["dc_voltage", "speed_actual", "current_actual", "motor_temp"]);
   const [paused, setPaused] = useState(false), [range, setRange] = useState<Range | null>(null), [zoom, setZoom] = useState<Range | null>(null);
@@ -64,7 +71,7 @@ function MonitorView({ table, windowName, onSelect }: { table: string; windowNam
     if (bucket && (bucket.fault_triggers || bucket.alarm_triggers)) drill(bucket.start_ms, bucket.start_ms + (data.health?.trend_buckets?.bucket_seconds ?? 300) * 1000, `${beijingTime(bucket.start_ms, true)} 事件时段`);
   };
   async function diagnose(event?: TelemetryEvent) {
-    if (creating.current) return;
+    if (!canDiagnose || creating.current) return;
     creating.current = true; setBusy(true); setDiagnosisError(false);
     const name = deviceDisplayName(table);
     const prompt = event ? `分析 ${name}在 ${beijingTime(eventStart(event), true)} ${event.start_boundary === "observed_trigger" || event.start_boundary === "code_change" ? "触发" : "观测到"}的 ${event.code} ${event.code_field === "fault_code" ? "故障" : "报警"}（已确认持续 ${formatDuration(event.confirmed_duration_in_window_ms / 1000)}），结合该时刻前后 10 分钟的关键运行参数波动与设备手册，给出故障原因与排查步骤。` : `检查 ${name}最近 ${windowName === "15m" ? "15 分钟" : windowName === "7d" ? "7 天" : `${windowName.slice(0, -1)} 小时`}的运行状态、关键参数波动及故障报警情况。`;
@@ -76,13 +83,13 @@ function MonitorView({ table, windowName, onSelect }: { table: string; windowNam
   const statusText = live ? `实时 · ${formatDuration(snapshot?.lag_seconds)}` : `${!visible ? "已暂停 · 页面隐藏" : data.failed || overview.failures >= 3 ? "已暂停 · 连接中断" : long ? "已暂停 · 历史浏览" : range ? "已暂停 · 时段下钻" : "已暂停 · 波形聚焦"} · 恢复实时`;
   return <div className="monitor-page">
     <header className="monitor-toolbar"><div className="monitor-title"><h1>实时监控</h1><button className={`monitor-live ${live ? "is-live" : ""}`} onClick={live ? () => { setPaused(true); data.cancel(); } : restore} aria-label={live ? "暂停实时" : "恢复实时"}>{live ? <Pause size={12} /> : <Play size={12} />}{statusText}</button><time className="monitor-read-time">{beijingTime(snapshot?.latest_timestamp_ms)}</time></div>
-      <div className="monitor-toolbar-actions"><div className="monitor-windows" role="group" aria-label="监控时间窗">{(Object.keys(MONITOR_WINDOWS) as MonitorWindow[]).map((window) => <button key={window} aria-pressed={windowName === window} onClick={() => onSelect(table, window)}>{window}</button>)}</div><button aria-label="刷新监控数据" title="刷新监控数据" onClick={() => { overview.refresh(); data.refresh(); }}><RefreshCw size={15} className={data.loading ? "spinning" : ""} /></button><button className="primary monitor-diagnose" disabled={busy} onClick={() => void diagnose()}><Sparkles size={14} />AI 诊断</button></div>
+      <div className="monitor-toolbar-actions"><div className="monitor-windows" role="group" aria-label="监控时间窗">{(Object.keys(MONITOR_WINDOWS) as MonitorWindow[]).map((window) => <button key={window} aria-pressed={windowName === window} onClick={() => onSelect(table, window)}>{window}</button>)}</div><button aria-label="刷新监控数据" title="刷新监控数据" onClick={() => { overview.refresh(); data.refresh(); }}><RefreshCw size={15} className={data.loading ? "spinning" : ""} /></button>{canDiagnose && <button className="primary monitor-diagnose" disabled={busy} onClick={() => void diagnose()}><Sparkles size={14} />AI 诊断</button>}</div>
     </header>
     <div className="monitor-body">
       {(overview.error || data.error) && <div className="monitor-error" role="alert">{data.failed || overview.failures >= 3 ? "连续读取失败，已暂停自动刷新。" : "数据刷新失败，当前保留上次读取结果。"}<button onClick={restore}>重新连接</button></div>}
       {diagnosisError && <div className="monitor-error" role="alert">诊断会话创建失败，请重试。<button onClick={() => setDiagnosisError(false)} aria-label="关闭会话错误"><X size={14} /></button></div>}
-      {data.notice.length > 0 && <div className={`monitor-notice ${data.notice[0].code_field === "fault_code" ? "fault" : "warn"}`} role="status"><span>{deviceDisplayName(table)} 新触发{data.notice[0].code_field === "fault_code" ? "故障" : "报警"} <b className="mono">{data.notice[0].code}</b>（{beijingTime(eventStart(data.notice[0]))}）{data.notice.length > 1 ? ` · 另 ${data.notice.length - 1} 条` : ""}</span><button onClick={() => focus(data.notice[0])}><Crosshair size={13} />定位波形</button><button disabled={busy} onClick={() => void diagnose(data.notice[0])}>AI 诊断</button><button aria-label="关闭新事件通知" onClick={data.dismiss}><X size={14} /></button></div>}
-      <MonitorDeviceStrip overview={overview.data} selected={table} onSelect={(device) => onSelect(device, windowName)} />
+      {data.notice.length > 0 && <div className={`monitor-notice ${data.notice[0].code_field === "fault_code" ? "fault" : "warn"}`} role="status"><span>{deviceDisplayName(table)} 新触发{data.notice[0].code_field === "fault_code" ? "故障" : "报警"} <b className="mono">{data.notice[0].code}</b>（{beijingTime(eventStart(data.notice[0]))}）{data.notice.length > 1 ? ` · 另 ${data.notice.length - 1} 条` : ""}</span><button onClick={() => focus(data.notice[0])}><Crosshair size={13} />定位波形</button>{canDiagnose && <button disabled={busy} onClick={() => void diagnose(data.notice[0])}>AI 诊断</button>}<button aria-label="关闭新事件通知" onClick={data.dismiss}><X size={14} /></button></div>}
+      <MonitorDeviceStrip devices={devices} overview={overview.data} selected={table} onSelect={(device) => onSelect(device, windowName)} />
       <div className="monitor-section-label"><h2>{deviceDisplayName(table)}</h2><span>SINAMICS G120 <span aria-hidden="true">/</span> {range ? "局部时段" : windowName} 运行概览</span></div>
       <MonitorKpis snapshot={snapshot} health={data.health} now={overview.data?.read_at_ms ?? Date.now()} />
       <div className="monitor-workspace"><section className="monitor-wave monitor-card">
@@ -93,7 +100,7 @@ function MonitorView({ table, windowName, onSelect }: { table: string; windowNam
         <div className="monitor-chart-caption"><span>{long ? "核心趋势 · 均值与峰谷包络" : "运行状态与双联波形"}</span><span className="monitor-chart-key"><i className="fault-line" />故障<i className="alarm-line" />报警{long ? " · 点击事件柱下钻" : " · 阴影为持续区间"}</span></div>
         {data.loading && !data.health ? <div className="monitor-chart-loading" role="status">正在读取运行数据…</div> : !data.health ? <div className="monitor-chart-loading">暂无运行数据</div> : <Suspense fallback={<div className="monitor-chart-loading">正在加载波形…</div>}><Chart option={option} label={long ? "运行趋势与事件频次" : "实时双联波形"} height={long ? 560 : 470} onDataZoom={long ? undefined : pauseZoom} onChartClick={clickBucket} zoomRange={long ? undefined : zoom} /></Suspense>}
         <footer className="monitor-chart-footer"><span>{long ? "聚合数据 · 点击时段查看高清曲线" : `北京时间 · ${data.series?.points.length ?? 0} 个采样点${data.series?.downsampled ? " · 已降采样" : ""}`}</span>{data.loading && data.health && <span>正在刷新…</span>}</footer>
-      </section><MonitorEventFeed events={events} health={data.health} aggregated={windowName === "7d" && !range} truncated={data.events?.events_truncated} busy={busy} onFocus={focus} onDiagnose={(event) => void diagnose(event)} onBucket={(start, end) => drill(start, end, `${beijingTime(start, true)} 时段`)} /></div>
+      </section><MonitorEventFeed events={events} health={data.health} aggregated={windowName === "7d" && !range} truncated={data.events?.events_truncated} busy={busy} onFocus={focus} onDiagnose={canDiagnose ? diagnose : undefined} onBucket={(start, end) => drill(start, end, `${beijingTime(start, true)} 时段`)} /></div>
       <MonitorSignalTable snapshot={snapshot} health={data.health} />
     </div>
   </div>;

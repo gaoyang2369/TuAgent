@@ -7,7 +7,7 @@ import AppLayout from "../../AppLayout";
 import { sessionsApi } from "../../../api/sessions";
 import { authApi } from "../../../api/auth";
 import { useAuth } from "../../../store/auth";
-import { tokens } from "../../../test/fixtures";
+import { tokens, accessFor } from "../../../test/fixtures";
 import type { Session } from "../../../api/types";
 
 vi.mock("../../../api/sessions", () => ({ sessionsApi: { list: vi.fn(), create: vi.fn() } }));
@@ -106,7 +106,7 @@ it("loads recent sessions only when opened, navigates and opens an unsaved draft
   expect(sessionsApi.create).not.toHaveBeenCalled();
 });
 it("offers admin navigation and keeps commands usable if recent sessions fail", async () => {
-  const admin = { ...tokens.user, role: "admin" as const };
+  const admin = { ...tokens.user, role: "admin" as const, ...accessFor("admin") };
   useAuth.setState({ user: admin });
   vi.mocked(authApi.me).mockResolvedValue({ ...admin, stats: { session_count: 0, diagnosis_record_count: 0, private_manual_count: 0 } });
   vi.mocked(sessionsApi.list).mockRejectedValue(new Error("offline"));

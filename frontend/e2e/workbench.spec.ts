@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { diagnosis, message, tokens } from "../src/test/fixtures";
+import { accessFor, diagnosis, message, tokens } from "../src/test/fixtures";
 import type { Manual, SessionDetail } from "../src/api/types";
 
 test("Stage E cancels before run_start, follows only near the bottom and aborts on route navigation", async ({ page }) => {
@@ -320,11 +320,12 @@ function pdfFixture() {
     .join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(text);
 }
-async function fixtures(page: Page, admin = false, initial: SessionDetail = session) {
+async function fixtures(page: Page, admin = false, initial: SessionDetail = session, role: "admin" | "engineer" | "guest" = admin ? "admin" : "engineer", devices?: string[]) {
   const errors: string[] = [],
     requests: { path: string; method: string; body: unknown }[] = [],
     ranges: string[] = [];
-  const user = { ...tokens.user, role: admin ? "admin" : "engineer" };
+  const user = { ...tokens.user, role, ...accessFor(role, devices) };
+  let assigned: string[] = [];
   let current = structuredClone(initial),
     polls = 0,
     uploaded = false;
@@ -677,10 +678,15 @@ async function fixtures(page: Page, admin = false, initial: SessionDetail = sess
             id: "other",
             username: "colleague",
             display_name: "其他工程师",
+            assigned_devices: assigned,
             role: "engineer",
           },
         ]),
       );
+    if (path === "/admin/users/other/devices" && method === "PUT") {
+      assigned = req.postDataJSON().table_names;
+      return send({ user_id: "other", assigned_devices: assigned });
+    }
     if (path.startsWith("/admin/users/"))
       return send({ ...user, id: "other", ...req.postDataJSON() });
     return route.fulfill({ status: 204 });
@@ -730,7 +736,7 @@ test("register, logout and email login use the authentication contract", async (
     });
   });
   await page.goto("/login");
-  await page.getByRole("button", { name: "注册工程师账号" }).click();
+  await page.getByRole("button", { name: "注册游客账号" }).click();
   await page.getByLabel("用户名", { exact: true }).fill("engineer");
   await page.getByLabel("邮箱", { exact: true }).fill("engineer@example.test");
   await page.getByLabel("密码", { exact: true }).fill("fixture-password");
@@ -1034,7 +1040,7 @@ test("Stage 2 login stays centered and password visibility preserves labels", as
     expect(Math.abs(card!.y + card!.height / 2 - viewport.height / 2)).toBeLessThan(1);
     await password.clear();
     await page.screenshot({ path: `.smoke/stage2-login-${viewport.width}.png`, fullPage: true });
-    await page.getByRole("button", { name: "注册工程师账号" }).click();
+    await page.getByRole("button", { name: "注册游客账号" }).click();
     await expect(page.getByLabel("显示名称", { exact: true })).toBeVisible();
     await expect(page.getByLabel("确认密码", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1054,7 +1060,7 @@ test("Stage 2 dialog Select remains interactive in the top layer and submits sco
   const scope = dialog.getByRole("combobox", { name: "作用域", exact: true });
   await scope.click();
   await expect(dialog.getByRole("listbox")).toBeVisible();
-  await dialog.getByRole("option", { name: "全局 · 所有工程师可见" }).click();
+  await dialog.getByRole("option", { name: "全局 · 所有账号可见" }).click();
   await expect(scope).toContainText("全局");
   expect(await dialog.locator("form").evaluate((form) => new FormData(form as HTMLFormElement).get("scope"))).toBe("global");
   await scope.click();
@@ -1299,4 +1305,53 @@ test("Stage G answer copy falls back without Clipboard API and exports registry 
   for await (const chunk of stream!) chunks.push(chunk);
   expect(Buffer.concat(chunks).toString("utf8")).toBe("# 压缩机组 运行报告\n\n运行 2 h。[DOC · p1]");
   expect(audit.errors).toEqual([]);
+});
+
+for (const width of [1280, 390]) {
+  test(`v5.0 guest routes and read-only controls at ${width}px`, async ({ page }) => {
+    await fixtures(page, false, session, "guest");
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/reports");
+    await expect(page).toHaveURL(/workspace/);
+    await expect(page.getByText(/当前为游客只读账号/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /事件次数查询/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /近一周运行状态报告/ })).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("option", { name: /诊断报告库|管理后台/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.goto("/manuals");
+    await expect(page.getByRole("heading", { name: "PDF 知识库" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /上传 PDF 手册|重建 |删除 / })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  test(`v5.0 assigns and revokes engineer devices at ${width}px`, async ({ page }) => {
+    const audit = await fixtures(page, true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/admin");
+    const row = page.getByRole("row").filter({ hasText: "其他工程师" });
+    await expect(row.getByText("未分配")).toBeVisible();
+    for (const checked of [true, false]) {
+      await row.getByRole("button", { name: "为 colleague 分配设备" }).click();
+      const dialog = page.getByRole("dialog", { name: "为 colleague 分配设备" });
+      await dialog.getByRole("checkbox", { name: /DEV-03/ }).setChecked(checked);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await dialog.getByRole("button", { name: "保存分配" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(row.getByText(checked ? "3# 变频电机" : "未分配")).toBeVisible();
+    }
+    expect(audit.errors).toEqual([]);
+  });
+}
+
+test("v5.0 unassigned engineer can ask manual questions without device reads", async ({ page }) => {
+  const audit = await fixtures(page, false, session, "engineer", []);
+  await page.goto("/monitor?device=sim_normal");
+  await expect(page.getByRole("heading", { name: "暂未分配负责设备" })).toBeVisible();
+  expect(audit.requests.filter((r) => /telemetry\/sources\/.+\/(health|series|events)/.test(r.path))).toHaveLength(0);
+  await page.goto("/workspace");
+  await expect(page.getByRole("heading", { name: "暂未分配负责设备" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /故障码查询/ })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "查询问题" })).toBeEditable();
 });

@@ -11,8 +11,8 @@ import {
   Search,
 } from "lucide-react";
 import { manualsApi } from "../api/manuals";
-import type { Job, Manual } from "../api/types";
-import { useAuth } from "../store/auth";
+import type { Job, Manual, User, DeviceAccess } from "../api/types";
+import { hasPermission, useAuth } from "../store/auth";
 import {
   Badge,
   Empty,
@@ -34,11 +34,11 @@ const statusNames = {
 };
 export function canManageManual(
   manual: Manual,
-  user: { id: string; role: string },
+  user: User & Partial<DeviceAccess>,
 ) {
   return manual.scope === "global"
-    ? user.role === "admin"
-    : manual.owner_id === user.id;
+    ? hasPermission(user, "manual:manage_global")
+    : manual.owner_id === user.id && hasPermission(user, "manual:manage_private");
 }
 export default function ManualsPage() {
   const { q, setQ, query, page, setPage, reset } = useSearch();
@@ -51,17 +51,18 @@ export default function ManualsPage() {
     [upload, setUpload] = useState(false),
     [preview, setPreview] = useState<Manual>(),
     [jobs, setJobs] = useState<{ manual: Manual; items: Job[] }>();
+  const canUpload = hasPermission(user, "manual:manage_private");
   const list = useAsync(
       useCallback(() => {
         void revision;
         return manualsApi.list({
           q: query,
-          scope,
+          scope: canUpload ? scope : "global",
           status,
           device_series: seriesQuery,
           page,
         });
-      }, [query, scope, status, seriesQuery, page, revision]),
+      }, [query, scope, status, seriesQuery, page, revision, canUpload]),
     ),
     action = useAction();
   const working = list.data?.items.some(
@@ -77,14 +78,14 @@ export default function ManualsPage() {
     <>
       <header className="page-header compact-header">
         <h1>PDF 知识库</h1>
-        <button className="primary" onClick={() => setUpload(true)}>
+        {canUpload && <button className="primary" onClick={() => setUpload(true)}>
           <Upload size={17} />
           上传 PDF 手册
-        </button>
+        </button>}
       </header>
       <div className="page-content">
         <p className="manual-index-note"><BookOpen size={15} aria-hidden="true" />
-          系统已内置 SINAMICS G120 默认手册索引。上传 PDF 可扩展个人或团队知识库。
+          系统已内置 SINAMICS G120 默认手册索引。{canUpload && "上传 PDF 可扩展个人或团队知识库。"}
         </p>
         <div className="filter-bar">
           <div className="search-input">
@@ -98,7 +99,7 @@ export default function ManualsPage() {
               }}
             />
           </div>
-          <Select
+          {canUpload && <Select
             aria-label="手册作用域"
             value={scope}
             onChange={(value) => {
@@ -107,7 +108,7 @@ export default function ManualsPage() {
             }}
             options={[{ value: "", label: "全部作用域" }, { value: "global", label: "全局手册" },
               { value: "private", label: "我的私有手册" }]}
-          />
+          />}
           <Select
             aria-label="构建状态"
             value={status}
@@ -270,7 +271,7 @@ export default function ManualsPage() {
           </div>
           {!list.loading && !list.data?.items.length && (
             <Empty title="暂无匹配手册">
-              上传 SINAMICS PDF 手册，或调整筛选条件。
+              {canUpload ? "上传 SINAMICS PDF 手册，或调整筛选条件。" : "可调整筛选条件查看全局手册。"}
             </Empty>
           )}
           {list.data && (
@@ -286,9 +287,9 @@ export default function ManualsPage() {
         )}
       </div>
       {confirmation && <ConfirmModal {...confirmation} onClose={() => setConfirmation(null)} />}
-      {upload && (
+      {canUpload && upload && (
         <UploadModal
-          admin={user.role === "admin"}
+          admin={hasPermission(user, "manual:manage_global")}
           onClose={() => setUpload(false)}
           onSuccess={() => {
             setUpload(false);
@@ -417,7 +418,7 @@ function UploadModal({
             作用域
             <Select name="scope" aria-label="作用域" value={scope} onChange={setScope} disabled={action.busy}
               options={[{ value: "private", label: "私有 · 仅自己可见" },
-                ...(admin ? [{ value: "global", label: "全局 · 所有工程师可见" }] : [])]} />
+                ...(admin ? [{ value: "global", label: "全局 · 所有账号可见" }] : [])]} />
           </label>
           <label>
             文档编号

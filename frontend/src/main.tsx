@@ -23,8 +23,10 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/workspace" element={<WorkspacePage />} />
               <Route path="/monitor" element={<MonitorPage />} />
               <Route path="/manuals" element={<ManualsPage />} />
-              <Route path="/reports" element={<ReportsPage />} />
-              <Route element={<AuthGuard admin />}>
+              <Route element={<AuthGuard permission="diagnosis:read_own" />}>
+                <Route path="/reports" element={<ReportsPage />} />
+              </Route>
+              <Route element={<AuthGuard permission="admin:manage" />}>
                 <Route path="/admin" element={<AdminPage />} />
               </Route>
             </Route>

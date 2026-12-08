@@ -1,15 +1,23 @@
-import type { DiagnosisDetail, Message, TokenPair } from "../api/types";
-export const tokens: TokenPair = {
+import { MONITOR_DEVICES } from "../lib/telemetrySignals";
+import type { DiagnosisDetail, Message, Role } from "../api/types";
+export function accessFor(role: Role, devices = [...MONITOR_DEVICES] as string[]) {
+  const permissions = ["telemetry:read", "manual:read_global", "agent:query_stats"];
+  if (role !== "guest") permissions.push("manual:manage_private", "agent:diagnose", "agent:operational_report", "diagnosis:read_own");
+  if (role === "admin") permissions.push("admin:manage", "manual:manage_global");
+  return { permissions, allowed_sources: devices, assigned_devices: role === "engineer" ? devices : [] };
+}
+export const tokens = {
   access_token: "old-access",
   refresh_token: "old-refresh",
-  token_type: "bearer",
+  token_type: "bearer" as const,
   expires_in: 1800,
   user: {
     id: "engineer-1",
     username: "engineer",
     display_name: "测试工程师",
     email: "engineer@example.test",
-    role: "engineer",
+    role: "engineer" as const,
+    ...accessFor("engineer"),
     is_active: true,
     last_login_at: null,
   },

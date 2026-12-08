@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuth } from "../../store/auth";
+import { tokens } from "../../test/fixtures";
 import WorkspacePage from "../../pages/WorkspacePage";
 import { sessionsApi } from "../../api/sessions";
 import { telemetryApi } from "../../api/telemetry";
@@ -38,6 +40,7 @@ const session: SessionDetail = {
   diagnosis_records: [],
 };
 beforeEach(() => {
+  useAuth.getState().setTokens(tokens);
   vi.spyOn(sessionsApi, "abort").mockResolvedValue({ status: "aborting" });
   vi.spyOn(sessionsApi, "list").mockResolvedValue({
     items: [session],

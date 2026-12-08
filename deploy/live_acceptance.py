@@ -119,6 +119,7 @@ async def cleanup(settings, username, email):
         RunTrace,
         Session,
         User,
+        UserDeviceAssignment,
     )
 
     engine = business_engine(settings.business_url)
@@ -145,6 +146,7 @@ async def cleanup(settings, username, email):
                 User,
                 Session,
                 RefreshToken,
+                UserDeviceAssignment,
                 RunTrace,
                 DiagnosisRecord,
                 Manual,
@@ -176,6 +178,49 @@ async def cleanup(settings, username, email):
             emit("cleanup", remaining_rows=counts, private_directory_removed=True)
     finally:
         await engine.dispose()
+
+
+async def grant_demo_device(settings, username, email, user_id):
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.core.database import business_engine
+    from app.models.tables import User, UserDeviceAssignment
+
+    engine = business_engine(settings.business_url)
+    try:
+        async with async_sessionmaker(engine).begin() as db:
+            # Match the newly registered, random fixture identity and original role.
+            user = (await db.scalars(select(User).where(
+                User.id == user_id, User.username == username, User.email == email, User.role == "guest"
+            ).with_for_update())).one()
+            user.role = "engineer"
+            db.add(UserDeviceAssignment(user_id=user.id, table_name="sim_f30002_overvoltage"))
+    finally:
+        await engine.dispose()
+
+
+async def run_browser(settings, payload):
+    process = await asyncio.create_subprocess_exec(
+        shutil.which("node"), str(ROOT / "frontend/e2e/live-acceptance.mjs"),
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, cwd=ROOT / "frontend",
+    )
+    try:
+        async with asyncio.timeout(1200):
+            process.stdin.write(json.dumps(payload).encode())
+            await process.stdin.drain()
+            process.stdin.close()
+            async for line in process.stdout:
+                event = json.loads(line)
+                if event.get("event") == "registered_and_logged_in":
+                    await grant_demo_device(settings, payload["username"], payload["email"], event["user_id"])
+                print(line.decode().rstrip(), flush=True)
+            if await process.wait():
+                raise RuntimeError("Browser acceptance failed")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
 
 
 def main():
@@ -253,18 +298,7 @@ def main():
                 "model": bool(settings.llm_api_key.get_secret_value()),
                 "assets": str(ROOT / "docs/assets"),
             }
-            subprocess.run(
-                [
-                    shutil.which("node"),
-                    str(ROOT / "frontend/e2e/live-acceptance.mjs"),
-                ],
-                input=json.dumps(payload),
-                text=True,
-                encoding="utf-8",
-                check=True,
-                cwd=ROOT / "frontend",
-                timeout=1200,
-            )
+            asyncio.run(run_browser(settings, payload))
     finally:
         if preview is not None and preview.poll() is None:
             preview.terminate()

@@ -34,7 +34,7 @@ try {
   expect(health.status()).toBe(200);
   expect((await health.json()).checks.app_database).toBe('ok');
   await page.goto(base + '/login');
-  await page.getByRole('button', { name: '注册工程师账号' }).click();
+  await page.getByRole('button', { name: '注册游客账号' }).click();
   await page.getByLabel('用户名', { exact: true }).fill(config.username);
   await page.getByLabel('邮箱', { exact: true }).fill(config.email);
   await page.getByLabel('显示名称').fill('验收演示工程师');
@@ -43,7 +43,10 @@ try {
   await page.getByRole('button', { name: '注册并进入工作台' }).click();
   await expect(page).toHaveURL(/workspace/);
   token = await page.evaluate(() => JSON.parse(sessionStorage.getItem('tuagent-auth')).state.accessToken);
-  emit('registered_and_logged_in');
+  const visitor = await api('users/me');
+  expect(visitor.role).toBe('guest');
+  emit('registered_and_logged_in', { user_id: visitor.id });
+  await expect.poll(async () => (await api('users/me')).role).toBe('engineer');
 
   const source = 'sim_f30002_overvoltage';
   const events = await api(`telemetry/sources/${source}/events?last_seconds=3600`);

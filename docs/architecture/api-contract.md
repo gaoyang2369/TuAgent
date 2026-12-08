@@ -112,7 +112,7 @@ Authorization: Bearer <access_token>
 
 会话列表使用统一分页结构，按更新时间倒序排列，`q` 对标题做字面子串匹配。会话详情中的 `messages` 按 `seq_no` 升序排列，`diagnosis_records` 返回诊断摘要。删除会话返回 204，之后访问该会话返回 404。归档和重置均保留诊断记录、Trace 与历史累计 Token。
 
-时间窗模式支持 `last_seconds`、`range`、`none`。v3 Stage B 起，新会话默认 `default_window_mode="none"`、`default_last_seconds=null`、`manual_scope="all"`；没有显式时间窗时由 Agent 按问题采用查询/排查最近 1 小时、运行报告最近 24 小时，目标设备缺失时简短询问。既有会话配置与 PATCH 字段保持兼容。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
+时间窗模式支持 `last_seconds`、`range`、`none`。v3 Stage B 起，新会话默认 `default_window_mode="none"`、`default_last_seconds=null`、工程角色采用 `manual_scope="all"`，游客采用 `"global"`。没有显式时间窗时由 Agent 按问题采用查询/排查最近 1 小时、运行报告最近 24 小时，目标设备缺失时简短询问。既有会话配置与 PATCH 字段保持兼容。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
 
 ---
 
@@ -200,7 +200,7 @@ data: <json_payload>
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/api/v1/telemetry/overview` | 返回 4 台设备最新实时快照（状态、活跃故障/报警、核心与全量物理量、在线延迟态）及短缓存窗口事件摘要 |
+| `GET` | `/api/v1/telemetry/overview` | 返回当前账号可访问设备的最新实时快照（状态、活跃故障/报警、核心与全量物理量、在线延迟态）及短缓存窗口事件摘要 |
 | `GET` | `/api/v1/telemetry/sources` | 返回可用设备源列表（`sim_normal`、`sim_f07900_blocked`、`sim_f30002_overvoltage`、`sim_f07011_overtemp`）及其描述与字段版本 |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/metadata` | 返回信号字段清单、单位与中文说明（复用 `get_signal_metadata`） |
 | `GET` | `/api/v1/telemetry/sources/{table_name}/series` | 获取指定时间窗的波形时序数据（Query: `fields=dc_voltage,speed_actual`, `start_ms`, `end_ms` 或 `last_seconds`, `max_points=500`） |
@@ -288,7 +288,7 @@ data: <json_payload>
 
 上传和重建均返回 202，响应含 `manual_id`、`job_id`、`manual` 和 `job`。重建可传查询参数 `build_vectors=false`；相同手册已有活动任务时返回 `409 MANUAL_JOB_ACTIVE`。状态轮询使用详情的 `latest_job` 或 `/jobs` 的 `items`（最新在前）。任务依次报告 `pending/0`、`parsing/20`、`indexing/60`、可选 `embedding/80` 和 `succeeded/100`；失败时手册与任务均含 `error_message`。
 
-列表支持 `page`、`page_size`、`scope`、`status`、`device_series`，以及匹配文件名、文档编号和版次的 `q`。各列表项同样含 `latest_job`。私有手册的所有操作均限本人，管理员也受此限制；工程师可读取全局手册，只有管理员能上传、重建或删除全局手册。
+列表支持 `page`、`page_size`、`scope`、`status`、`device_series`，以及匹配文件名、文档编号和版次的 `q`。各列表项同样含 `latest_job`。私有手册的所有操作均限本人，管理员也受此限制；游客仅可读取全局手册，工程师可读取全局及本人私有手册，只有管理员能上传、重建或删除全局手册。
 
 PDF 原件以 `application/pdf` 内联返回。请求 `Range: bytes=0-15` 返回 206 和 `Content-Range: bytes 0-15/{文件字节数}`，越界返回 416。PDF.js 读取引用时须携带 Bearer 凭据。手册引用 URL 使用部署配置 `PUBLIC_API_BASE_URL` 加受鉴权的文件路径和 `#page=N`。删除已索引手册时同时清理段落、词项及该域的旧向量文件。剩余手册可立即使用规则检索，重建其中任一本即可恢复该域向量。
 
