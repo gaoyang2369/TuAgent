@@ -2,7 +2,9 @@
 
 > **最后更新**：2026-12-08
 >
-> **当前阶段**：v5.3 配额与用量管理已按 Q1 → Q2 验收。管理员可配置个人限额并按 UTC 日期核对用量，用户可在账户面板查看本人余额。[实施计划](../plans/quota-management-plan.md) · [验收报告与截图](../evidence/v5.3-quota-management/quota-management-verification.md)
+> **当前阶段**：v5.4 溯源预览修复、悬停提示美化与 SZTU/MSPIC 实验室品牌定制规划已冻结（待按 U1 → U2 实施）。[实施计划](../plans/ux-citation-branding-plan.md) · [技术规范](../architecture/ux-citation-branding-spec.md) · [ADR-016](../product/product-decisions.md#adr-016v54-诊断引用在线溯源闭环自研冷白悬停提示与-sztumspic-实验室品牌定制)
+>
+> **上一验收基线**：v5.3 配额与用量管理已按 Q1 → Q2 验收。管理员可配置个人限额并按 UTC 日期核对用量，用户可在账户面板查看本人余额。[实施计划](../plans/quota-management-plan.md) · [验收报告与截图](../evidence/v5.3-quota-management/quota-management-verification.md)
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
@@ -29,8 +31,11 @@
 | v5.2 实时唤醒与光效 | 后端 WebSocket 流式 KWS（3.3M）、本地 SenseVoice INT8 极速转写、待命防误报与类小爱全屏边缘光效 | ✅ V3.1、V3.2 已验收 | [ADR-014](../product/product-decisions.md)、[语音规范第 8 节](../architecture/web-voice-interaction-spec.md#8-v52-实时流式关键词唤醒极速本地推理与全屏唤醒感知stage-v3)、[Stage V3 计划](../plans/web-voice-interaction-plan.md#stage-v3v52-实时流式唤醒本地极速转写与类小爱全屏唤醒感知) | [实时唤醒验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#stage-v32) |
 | v5.2.1 单入口语音输入 | 唤醒前缀剥离、待命直连、文本答复 | ✅ 已验收 | [ADR-014 修订](../product/product-decisions.md) | [验收与截图](../evidence/v5.1-web-voice/web-voice-interaction-verification.md#v521-单入口语音输入) |
 | v5.3 配额与用量管理 | 统一配额零值语义、管理后台配额弹窗与按日用量明细、个人额度展示 | ✅ Q1、Q2 已验收 | [ADR-015](../product/product-decisions.md)、[配额技术规范](../architecture/quota-management-spec.md)、[配额实施计划](../plans/quota-management-plan.md) | [Q1、Q2 验收](../evidence/v5.3-quota-management/quota-management-verification.md) |
+| v5.4 溯源预览、提示美化与实验室定制 | 手册引用三级解析/基线 Range 预览与上传元数据自动探测、自研冷白 `<Tooltip>`、SZTU 校徽与 MSPIC 标识 | ⏳ U1～U2 规划冻结 | [ADR-016](../product/product-decisions.md)、[v5.4 技术规范](../architecture/ux-citation-branding-spec.md)、[v5.4 实施计划](../plans/ux-citation-branding-plan.md)、[SZTU 校徽](../assets/sztu-logo.png) | 待 U1～U2 实施后归档 |
 
 ## 2. 最近完成项
+
+- **2026-12-08 · v5.4 溯源预览、悬停提示美化与实验室定制规划冻结**。实证定位 `[A5E33839529 · P905]` 无法预览根因（基线 `.manual/g120-cu240be-2-0223-en.pdf` 与用户上传 PDF 同 SHA-256，但手填文档号失配且缺少基线受控预览与上传自动探测），归档深圳技术大学校徽至 `docs/assets/sztu-logo.png`，写入 [ADR-016](../product/product-decisions.md)、[v5.4 技术规范](../architecture/ux-citation-branding-spec.md)、[API 契约增量](../architecture/api-contract.md#7-pdf-手册上传与知识库接口manuals) 与 [Stage U1～U2 实施计划](../plans/ux-citation-branding-plan.md)。
 
 - **2026-12-08 · v5.3 配额与用量管理**。统一 Token 与金额零值语义，以两次批量查询取得当页用户的配额和当日用量。管理端支持配置与恢复默认，工作台超限时保留请求 ID 和重置时间。[验收记录](../evidence/v5.3-quota-management/quota-management-verification.md)
 

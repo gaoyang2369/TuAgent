@@ -269,6 +269,9 @@ data: <json_payload>
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | `GET` | `/api/v1/manuals` | 登录用户 | 列出当前用户可见手册（所有 `scope=global` + 自己的 `scope=private`） |
+| `GET` | `/api/v1/manuals/resolve` | 登录用户 | 按 `document_number` 与可选 `edition` 三级解析可在线预览原件（精确元数据 → 基线 `sha256` 桥接当前用户可见手册 → 内置基线受控原件） |
+| `GET` | `/api/v1/manuals/baseline/{sha256}/file` | 登录用户 | 流式返回经基线索引核验的内置基线 PDF 原件（`application/pdf`，支持 HTTP Range 请求） |
+| `POST` | `/api/v1/manuals/inspect` | 登录用户（需 `manual:manage_private`） | 上传前轻量解析 PDF 元数据与基线指纹，返回建议预填字段与基线同源标记（不落盘、不建库） |
 | `POST` | `/api/v1/manuals/upload` | 登录用户（`scope=global` 需 `admin`） | `multipart/form-data` 上传 PDF 并创建异步建库任务，立即返回 `202 Accepted`（含 `manual_id` 与 `job_id`） |
 | `GET` | `/api/v1/manuals/{manual_id}` | 可见权限 | 查看手册元数据与最近一次建库任务详情 |
 | `GET` | `/api/v1/manuals/{manual_id}/jobs` | 可见权限 | 查看该手册的历史异步建库任务与进度 |
