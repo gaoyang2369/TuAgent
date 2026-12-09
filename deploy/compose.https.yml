@@ -1,0 +1,13 @@
+services:
+  frontend:
+    ports: !override
+      - "${TUAGENT_LAN_IP:?Set the server LAN address}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx-https.conf:/etc/nginx/tuagent.d/https.conf:ro
+      - type: bind
+        source: ${TUAGENT_TLS_DIR:?Set the directory containing server.crt and server.key}
+        target: /etc/nginx/tuagent-tls
+        read_only: true
+        bind:
+          create_host_path: false

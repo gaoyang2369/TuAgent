@@ -210,6 +210,40 @@ curl -fsS http://127.0.0.1:8080/api/v1/health
 
 ## 6. 常用运维命令与排障
 
+### 内网 HTTPS 与 Windows 麦克风
+
+Linux 上可用 Compose 的 `!override` 端口覆盖为前端 Nginx 启用 TLS。以下为本机部署参数。服务器证书的 SAN 包含内网 IP，证书目录位于仓库外，容器只读挂载站点证书和站点私钥。若已有单位内部 CA，可使用它签发的证书链。
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:deploy/compose.https.yml
+TUAGENT_LAN_IP=10.108.13.250
+HTTPS_PORT=8443
+TUAGENT_TLS_DIR=/home/lenovo/.config/tuagent/pki/server
+PUBLIC_API_BASE_URL=https://10.108.13.250:8443
+```
+
+在项目根目录运行 `docker compose --env-file .env.docker up -d --wait`。该配置只将前端 HTTPS 发布到指定内网地址，容器内的 HTTP 用于健康检查。启用本地唤醒和转写还需设置 `INSTALL_LOCAL_VOICE=true` 并构建后端镜像。
+
+首次访问时，在 Windows PowerShell 用已有 SSH 连接下载公开的根证书，核对管理员提供的 SHA-256 指纹后，将证书安装到当前用户的受信任根证书存储。
+
+```powershell
+scp lenovo@10.108.13.250:/home/lenovo/.config/tuagent/pki/TuAgent-LAN-Root.cer .
+Get-FileHash .\TuAgent-LAN-Root.cer -Algorithm SHA256
+Import-Certificate -FilePath .\TuAgent-LAN-Root.cer -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+在 Edge 或 Chrome 中访问 `https://10.108.13.250:8443` 并允许本站使用麦克风。新地址需要重新登录。换用其他设备时也需安装根证书，可由单位 IT 统一分发。
+
+本机站点证书于 2027-12-09 到期。续期时可用同一 CA 签发含相同 IP SAN 的站点证书，核验新证书后替换 `server/server.crt`；轮换站点密钥时同时替换对应的 `server/server.key`。执行以下命令加载新证书，并从服务器验证浏览器使用的入口：
+
+```bash
+docker compose --env-file .env.docker exec frontend nginx -t &&
+  docker compose --env-file .env.docker exec frontend nginx -s reload
+curl --cacert ~/.config/tuagent/pki/authority/ca.crt https://10.108.13.250:8443/api/v1/health
+```
+
+根签名密钥在 `~/.config/tuagent/pki/authority/`，由运维人员单独保管和备份。客户端只领取公开的 `.cer` 文件。
+
 ### 日常运维
 
 ```bash
@@ -239,7 +273,7 @@ docker compose --env-file .env.docker down
    - **检查 Linux 防火墙**：如开启了 `ufw` / `firewalld`，需放行 Docker 网段访问 `3306` 端口（例如 `sudo ufw allow from 172.16.0.0/12 to any port 3306`）。
 2. **内网用 `http://服务器IP:8080` 打开页面，浏览器无法开启麦克风语音**：
    - 这是浏览器安全限制：非本机地址调用麦克风必须走 **HTTPS**。
-   - **生产用法**：在前方挂 HTTPS 反向代理（需同时转发 `/api/v1/voice/wake/ws` 的 WebSocket `Upgrade` 头，且关闭 `/api/` 缓冲）。
+   - **生产用法**：按上面的「内网 HTTPS 与 Windows 麦克风」配置受信任的入口。若由已有网关终止 TLS，请转发 `/api/v1/voice/wake/ws` 的 WebSocket `Upgrade` 头，且关闭 `/api/` 缓冲。
    - **临时测试用法**：在自己电脑执行 SSH 端口转发：
      ```powershell
      ssh -L 18080:127.0.0.1:8080 user@你的服务器IP
