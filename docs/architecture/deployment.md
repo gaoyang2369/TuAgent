@@ -114,6 +114,8 @@ docker compose --env-file .env.docker build
 
 > 首次构建会拉取 Python/Node/Nginx 基础镜像并安装依赖（开启 `INSTALL_LOCAL_VOICE=true` 时会额外安装 `sherpa-onnx`），通常需要几分钟。
 
+如果前端在 `RUN npm ci` 下载依赖时出现 `registry.npmjs.org` 连接超时，可在 `.env.docker` 中设置构建机可访问的 npm 源，例如 `NPM_REGISTRY=https://registry.npmmirror.com/`，再运行 `docker compose --env-file .env.docker build`。已下载的包可从 BuildKit 缓存复用。
+
 ### 第 4 步：把运行期数据导入 Docker 存储卷
 
 在服务器上建一个临时中转目录 `~/tuagent-data/`，把第 2 节里需要的目录传到对应位置：

@@ -1,7 +1,8 @@
 FROM node:22-alpine AS build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+RUN --mount=type=cache,target=/root/.npm npm ci --registry="$NPM_REGISTRY" --prefer-offline --no-audit
 COPY frontend ./
 RUN npm run build
 

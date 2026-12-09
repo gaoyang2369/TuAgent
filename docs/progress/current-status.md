@@ -1,6 +1,6 @@
 # 项目进度与交接看板（Progress & Handoff）
 
-> **最后更新**：2026-12-08
+> **最后更新**：2026-12-09
 >
 > **当前阶段**：v5.4 Stage U1、U2 已验收。工作台可直接预览引用原页，知识库支持上传前自动预填，桌面与移动端均已验证 SZTU/MSPIC 标识与自定义悬停提示。[实施计划](../plans/ux-citation-branding-plan.md) · [技术规范](../architecture/ux-citation-branding-spec.md) · [ADR-016](../product/product-decisions.md#adr-016v54-诊断引用在线溯源闭环自研冷白悬停提示与-sztumspic-实验室品牌定制)
 >
@@ -8,7 +8,7 @@
 >
 > **此前平台验收**：Phase 0～5、UI v2、v3、v3.1 和 **v3.2 Stage H～I 已完成**，监控 P0/P1 功能精修已落地。七天遥测查询与工作台四项修复已验收，核心 149、后端 115、前端 204 项测试及 25 项模拟 E2E 全部通过。上轮监控基准中，真实 dcma 热缓存 overview 10 次最大 96.00ms；四设备 1h all_events 中位数 83.31～91.66ms，但仍有长尾请求超过 100ms，严格逐次延迟目标尚未全部满足。详见 [精修与真实库验收](../evidence/v3.2-realtime-monitor/realtime-monitor-verification.md#6-p0p1-精修与真实-dcma-基准2026-12-01) 与 [v3.2 实施计划](../plans/realtime-monitor-plan.md)。
 >
-> 注：Phase 5 交付包含容器配置静态核验和本机真实全栈验收；本机无 Docker，容器构建与运行态验证仍须在 Docker 主机执行，不能视为已完成生产部署。
+> Phase 5 交付时完成了容器配置静态核验和本机真实全栈验收。2026-12-09 已在 Linux Docker 主机验证前后端镜像构建，容器运行态验收仍待执行。
 
 ## 1. 阶段总览
 
@@ -34,6 +34,8 @@
 | v5.4 溯源预览、提示美化与实验室定制 | 手册引用三级解析/基线 Range 预览与上传元数据自动探测、自研冷白 `<Tooltip>`、SZTU 校徽与 MSPIC 标识 | ✅ U1、U2 已验收 | [ADR-016](../product/product-decisions.md)、[v5.4 技术规范](../architecture/ux-citation-branding-spec.md)、[v5.4 实施计划](../plans/ux-citation-branding-plan.md)、[SZTU 校徽](../assets/sztu-logo.png) | [U1、U2 验收与截图](../evidence/v5.4-ux-citation-branding/ux-citation-branding-verification.md) |
 
 ## 2. 最近完成项
+
+- **2026-12-09 · Docker 前端构建下载超时**。前端构建支持通过 `NPM_REGISTRY` 选择 npm 源并缓存依赖包。使用 npmmirror 成功安装 395 个包，完整 Compose 构建生成前后端镜像。前端 typecheck、lint、build 与部署配置检查均通过。[部署手册](../architecture/deployment.md)
 
 - **2026-12-08 · 新增简历与 Agent 实习面试学习文档**。在 [`docs/interview-guide/`](../interview-guide/README.md) 新建 6 篇面向 Agent 开发实习求职的系统化实现说明与面试准备指南，覆盖项目亮点分级与简历模板、自研 Agent 运行时与反幻觉核验、混合检索与条款级证据门控、Harness 工程闭环、四层纵深权限治理及实时流式语音与工作台前端工程，所有源码引用链接已核验通过。
 
@@ -181,7 +183,7 @@
 - **v3.1 Stage F～G 与终期收尾已验收**：后续可在真实模型环境复验六章节报告、图表与工程措辞。真实验收脚本已适配现有界面，本轮按要求仅执行模拟 E2E，没有调用真实模型。
 - **v3 本轮回归验收完成，下一步为真实环境复验**：三种真实模型场景（未选设备澄清、近一周六章节图表报告、默认最近一小时排查）本轮未执行。图表只校验声明结构，数据来源真实性仍依赖核心工具证据与报告规程；本次浏览器验收使用离线契约数据，不能据此宣称真实模型始终遵守输出纪律。
 - UI v2 已收官；v3 工作台采用单一规划面板，旧快照/波形/工具时间线/Trace 瀑布图及专属测试已移除。未知统计值仍不得补零，不能把工具快照误作正式归档。历史会话默认收起，手动开关优先且新运行复位；归档事件不再强制展开。<=1000px 面板纵向排列。命令面板仍仅加载最近会话第一页，其他原生模态框打开时不抢占 Ctrl+K 焦点。
-- **Docker 环境验证待外部执行**：本机无 Docker。需在相应主机运行 `docker compose --env-file .env.docker up --build`，检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。本次没有容器运行日志。
+- **Docker 运行态待验证**。镜像构建已通过，后续启动服务后检查 `nginx -t`、SSE 实时到达、Range、SPA、卷权限和重启持久性。
 - 生产入口目前仅给出 HTTP 配置，正式部署需 TLS、备份恢复演练及容量/长期稳定性验证。跨域时仅允许明确 origin。
 - 后台任务和锁为进程内状态；异常中断任务通过 rebuild 恢复，不具备分布式队列语义，不能直接多 worker 扩容。
 - 真实验收覆盖规则索引与合成小 PDF；真实厂家大 PDF、在线向量构建及多用户负载尚未执行本轮验收。
