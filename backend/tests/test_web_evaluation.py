@@ -1,22 +1,29 @@
 """Offline Web scenarios. Only the model and data sources are fixtures."""
 
+import asyncio
 import io
 import json
+import sqlite3
+from contextlib import closing
 from dataclasses import asdict
+from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
+import httpx
 import pytest
 from pydantic import SecretStr
 from pypdf import PdfWriter
 from sqlalchemy import select
 from test_auth_and_isolation import account, assert_error, bearer
-from test_conversations import RECORD, events, session
+from test_checkpoint_and_idempotency import PauseAfterArchive
+from test_conversations import RECORD, ScriptedProvider, events, factory, session
 from test_manuals import pdf, ready, upload
 from test_rbac_device_scope import FIRST as A
 from test_rbac_device_scope import THIRD as B
 from test_realtime_monitor import NOW, MonitorTelemetry, row
 from test_tool_sanitizer import ReceiptTelemetry
-from tests.fakes import ScriptedModel
 from tuagent import (
     AssistantMessage,
     ModelReply,
@@ -27,6 +34,8 @@ from tuagent import (
 )
 from tuagent.telemetry import tools as telemetry_tools
 
+from app.core.config import ModelPrice
+from app.main import create_app
 from app.models.tables import DiagnosisRecord, Message, RunTrace, Session
 from app.services import agent_factory
 
@@ -43,7 +52,16 @@ def invoke(call_id, name, **args):
 
 
 @pytest.fixture
-def offline(app, monkeypatch):
+def scripted_model(monkeypatch):
+    # Backend-only pytest invocations do not normally import the SDK test helpers.
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tests"))
+    from fakes import ScriptedModel
+
+    return ScriptedModel
+
+
+@pytest.fixture
+def offline(app, monkeypatch, scripted_model):
     app.state.settings.llm_api_key = SecretStr("fixture")
     app.state.agent_factory.source = MonitorTelemetry()
 
@@ -60,7 +78,7 @@ def offline(app, monkeypatch):
     )
 
     def script(*steps):
-        model = ScriptedModel(*steps)
+        model = scripted_model(*steps)
         monkeypatch.setattr(
             agent_factory, "ChatCompletionsProvider", lambda *a, **k: model
         )
@@ -501,3 +519,206 @@ async def test_private_history_and_revocation(client, app, offline):
     changed = await client.patch(user_path, headers=admin, json={"role": "guest"})
     assert changed.json()["role"] == "guest"
     await denied(owner, 403, "FORBIDDEN")
+
+
+async def test_disconnect_restart_and_replay(client, app, scripted_model):
+    """Fork one committed checkpoint into ASGI disconnect and startup recovery."""
+    auth = bearer(await account(client, devices=[B]))
+    app.state.settings.model_pricing_json = {"priced": ModelPrice(input=10, output=20)}
+    path = await session(client, auth, model_name="priced")
+    key = auth | {"Idempotency-Key": "archive"}
+    data = {"prompt": "诊断并归档"}
+    waiting = PauseAfterArchive()
+    waiting.stream = Mock(wraps=waiting.stream)
+    app.state.agent_factory = factory(waiting)
+    request = client.build_request("POST", path + "/runs", headers=key, json=data)
+    incoming = asyncio.Queue()
+    incoming.put_nowait({"type": "http.request", "body": request.content})
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "method": "POST",
+        "scheme": "http",
+        "http_version": "1.1",
+        "path": request.url.path,
+        "query_string": b"",
+        "headers": [(k.lower(), v) for k, v in request.headers.raw],
+    }
+    received = []
+
+    async def send(message):
+        if message.get("body"):
+            kind, payload = message["body"].decode().strip().splitlines()
+            received.append((kind.removeprefix("event: "), json.loads(payload[6:])))
+
+    pending = asyncio.create_task(app(scope, incoming.get, send))
+    try:
+        await asyncio.wait_for(waiting.started.wait(), 5)
+        detail = (await client.get(path, headers=auth)).json()
+        (archive,) = detail["diagnosis_records"]
+        rid = archive["run_id"]
+        run = app.state.runs.by_id[rid]
+        assert detail["message_count"] == 5
+        assert detail["total_tokens"] == await used(client, auth) == 10
+        assert [
+            m["tool_call_id"] for m in detail["messages"] if m["role"] == "tool_result"
+        ] == ["scan", "submit"]
+        assert detail["messages"][-1]["details_json"]["status"] == "accepted"
+        trace_url = f"runs/{rid}/trace"
+        trace = (await client.get(trace_url, headers=auth)).json()
+        assert (
+            trace["status"],
+            trace["turns_count"],
+            trace["tool_calls_count"],
+            trace["total_tokens"],
+        ) == ("running", 2, 2, 10)
+        before = await snapshot(app)
+        busy = await client.post(path + "/runs", headers=key, json=data)
+        assert (
+            busy.status_code == 409 and busy.json()["error"]["code"] == "SESSION_BUSY"
+        )
+        assert busy.json()["error"]["details"]["run_id"] == rid
+        assert_error(
+            await client.post(
+                path + "/runs", headers=key, json={"prompt": "换一个问题"}
+            ),
+            409,
+            "IDEMPOTENCY_CONFLICT",
+        )
+        assert await snapshot(app) == before and waiting.stream.call_count == 3
+        database = Path(app.state.settings.business_url.database)
+        image = database.with_name("checkpoint.db")
+        with (
+            closing(sqlite3.connect(database)) as src,
+            closing(sqlite3.connect(image)) as dst,
+        ):
+            src.backup(dst)
+    finally:
+        incoming.put_nowait({"type": "http.disconnect"})
+        await asyncio.wait_for(pending, 5)
+    await asyncio.wait_for(asyncio.shield(run.task), 5)
+    assert not app.state.runs.by_id
+    assert received[0][1]["run_id"] == rid
+    assert [f["tool_call_id"] for k, f in received if k == "tool_end"] == [
+        "scan",
+        "submit",
+    ]
+    assert not any(k in ("run_end", "diagnosis_record") for k, _ in received)
+    trace = (await client.get(trace_url, headers=auth)).json()
+    assert trace["status"] == "cancelled" and trace["total_tokens"] == 10
+    assert (await client.get(path, headers=auth)).json()["messages"] == detail[
+        "messages"
+    ]
+
+    async def check_archive_replay(server, api, status):
+        before = await snapshot(server)
+        replay = events(await api.post(path + "/runs", headers=key, json=data))
+        assert replay[0][1]["replayed"] and all(f["run_id"] == rid for _, f in replay)
+        end = replay[-1][1]
+        assert end["can_continue"] and end["status"] == status
+        assert end["usage"]["total_tokens"] == 10
+        assert [f["record_id"] for k, f in replay if k == "diagnosis_record"] == [
+            archive["id"]
+        ]
+        errors = [f["code"] for k, f in replay if k == "error"]
+        assert errors == (["process_interrupted"] if status == "failed" else [])
+        assert await snapshot(server) == before
+        quota = (await api.get("users/me/quota", headers=auth)).json()
+        assert quota["used_tokens"] == 10
+        assert Decimal(str(quota["estimated_cost_usd"])) == Decimal("0.000140")
+
+    await check_archive_replay(app, client, "cancelled")
+    assert waiting.stream.call_count == 3
+
+    settings = app.state.settings.model_copy(
+        update={
+            "app_database_url": SecretStr("sqlite+aiosqlite:///" + image.as_posix())
+        }
+    )
+    restarted = create_app(settings)
+    finish = scripted_model(answer("恢复完成"))
+    restarted.state.agent_factory = factory(finish)
+    async with (
+        restarted.router.lifespan_context(restarted),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=restarted), base_url=client.base_url
+        ) as fresh,
+    ):
+        saved = (await fresh.get(trace_url, headers=auth)).json()
+        assert (saved["status"], saved["error_code"], saved["total_tokens"]) == (
+            "failed",
+            "process_interrupted",
+            10,
+        )
+        await check_archive_replay(restarted, fresh, "failed")
+        assert not finish.requests
+
+        resume = auth | {"Idempotency-Key": "finish"}
+        result = events(await fresh.post(path + "/continue", headers=resume))
+        end = result[-1][1]
+        assert end["run_id"] != rid and end["status"] == "completed"
+        assert end["usage"]["total_tokens"] == 5
+        (request,) = finish.requests
+        assert [m.content for m in request.messages] == [
+            m["content"] for m in detail["messages"]
+        ]
+        assert [
+            m.tool_call_id for m in request.messages if isinstance(m, ModelToolResult)
+        ] == ["scan", "submit"]
+        final = (await fresh.get(path, headers=auth)).json()
+        assert final["messages"][:-1] == detail["messages"]
+        assert final["messages"][-1]["content"] == "恢复完成"
+        assert final["diagnosis_records"] == [archive]
+        assert final["message_count"] == 6 and final["total_tokens"] == 15
+        trace = (await fresh.get(f"runs/{end['run_id']}/trace", headers=auth)).json()
+        assert (
+            trace["turns_count"],
+            trace["tool_calls_count"],
+            trace["total_tokens"],
+        ) == (1, 0, 5)
+        before = await snapshot(restarted)
+        again = events(await fresh.post(path + "/continue", headers=resume))
+        assert again[0][1]["replayed"] and again[-1][1]["run_id"] == end["run_id"]
+        for frames in (result, again):
+            assert [f["delta"] for k, f in frames if k == "text_delta"] == ["恢复完成"]
+            assert not any(k == "diagnosis_record" for k, _ in frames)
+        assert_error(
+            await fresh.post(path + "/continue", headers=key),
+            409,
+            "IDEMPOTENCY_CONFLICT",
+        )
+        assert len(finish.requests) == 1 and await snapshot(restarted) == before
+        assert await used(fresh, auth) == 15
+
+        provider = ScriptedProvider()
+        restarted.state.agent_factory = factory(provider)
+        new = await session(fresh, auth, model_name="priced")
+        independent = events(await fresh.post(new + "/runs", headers=key, json=data))
+        assert "replayed" not in independent[0][1]
+        assert independent[-1][1]["run_id"] not in {rid, end["run_id"]}
+        assert independent[-1][1]["status"] == "completed"
+        assert len(provider.inputs) == 3 and provider.inputs[0] == (
+            UserMessage(data["prompt"]),
+        )
+        new_detail = (await fresh.get(new, headers=auth)).json()
+        (created,) = new_detail["diagnosis_records"]
+        assert new_detail["message_count"] == 6 and new_detail["total_tokens"] == 15
+        assert new_detail["messages"][-1]["content"] == "完成"
+        assert (
+            created["id"] != archive["id"]
+            and created["run_id"] == independent[-1][1]["run_id"]
+        )
+        assert (await fresh.get(path, headers=auth)).json() == final
+        before = await snapshot(restarted)
+        completed = events(await fresh.post(new + "/runs", headers=key, json=data))
+        assert completed[0][1]["replayed"] and completed[-1][1]["status"] == "completed"
+        for frames in (independent, completed):
+            assert all(f["run_id"] == created["run_id"] for _, f in frames)
+            assert [f["delta"] for k, f in frames if k == "text_delta"] == ["完成"]
+            assert [f["record_id"] for k, f in frames if k == "diagnosis_record"] == [
+                created["id"]
+            ]
+        assert await snapshot(restarted) == before and len(provider.inputs) == 3
+        quota = (await fresh.get("users/me/quota", headers=auth)).json()
+        assert quota["used_tokens"] == 30
+        assert Decimal(str(quota["estimated_cost_usd"])) == Decimal("0.000420")
