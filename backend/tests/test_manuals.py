@@ -252,7 +252,9 @@ def agent_for(app, owner, scope, history=()):
         default_end_ms=None,
         default_last_seconds=None,
     )
-    options = RunOptions.resolve(session, None, settings, policy=engineer_policy(owner))
+    options = RunOptions.resolve(
+        session, None, settings, policy=engineer_policy(owner), sessions=app.state.sessions
+    )
     return app.state.agent_factory(options, history)
 
 
@@ -360,6 +362,7 @@ async def test_union_search_receipts_and_delete(client, app):
         ),
     )
     comparison = await executor.execute(compare)
+    assert {r["code"] for r in comparison.details["routes"]} == {"F30002", "A07910"}
     assert {h["code"] for h in comparison.details["hits"]} == {"F30002", "A07910"}
 
 

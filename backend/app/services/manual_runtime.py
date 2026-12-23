@@ -12,6 +12,7 @@ from tuagent.manual.retrieval import SearchPlan, search_codes
 from tuagent.manual.tools import _output as manual_output
 from tuagent.manual.vectors import OllamaEmbedder
 
+from .manual_service import references_visible
 from .manual_storage import INDEX_NAME, scope_dir
 
 
@@ -146,7 +147,7 @@ def combined(args, results, *, require_all=False):
     )
 
 
-def configure_manual_tools(agent, dirs, settings):
+def configure_manual_tools(agent, dirs, settings, *, sessions=None, user_id=None):
     embedder = (
         OllamaEmbedder(settings.ollama_base_url, settings.embedding_model)
         if settings.ollama_base_url and settings.embedding_model
@@ -179,6 +180,21 @@ def configure_manual_tools(agent, dirs, settings):
             async def timed(source, executor):
                 start = perf_counter()
                 result = await executor.execute(call)
+                if (
+                    sessions is not None
+                    and result.details
+                    and result.details["status"] in {"ok", "ambiguous_version"}
+                    and not await references_visible(
+                        sessions, user_id, source, result.details
+                    )
+                ):
+                    result = replace(
+                        result,
+                        content="",
+                        details={"status": "access_revoked"},
+                        is_error=True,
+                        error_code="access_revoked",
+                    )
                 route = _route(
                     result, source, round((perf_counter() - start) * 1000, 3), args.code
                 )

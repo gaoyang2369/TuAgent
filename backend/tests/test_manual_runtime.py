@@ -1,14 +1,21 @@
+import asyncio
 import json
+import shutil
+import threading
 from types import SimpleNamespace
 
 import pytest
-from app.services.manual_runtime import combined, index_dirs
+from sqlalchemy import update
 from test_auth_and_isolation import account, bearer
 from test_manuals import admin_headers, agent_for, pdf, ready, upload
-
 from tuagent import ToolCall, ToolOutput
 from tuagent.manual.contracts import SearchArgs
 from tuagent.manual.vectors import VECTOR_FILENAME, OllamaEmbedder, VectorError
+
+from app.models.tables import User
+from app.services import manual_storage
+from app.services.manual_jobs import ManualJobRunner
+from app.services.manual_runtime import combined, index_dirs
 
 ARGS = SearchArgs(query="原因", code="F30002", device_series="G120", limit=8)
 SEARCH = ToolCall("search", "search_manual", ARGS.model_dump_json())
@@ -32,19 +39,14 @@ def test_combined_mixed_modes_are_independent_of_order():
             retrieval_mode=mode,
             fallback_reason=reason,
         )
-        return ToolOutput(
-            "{}",
-            details={
-                **details,
-                "routes": [
-                    dict(
-                        source=source,
-                        is_error=False,
-                        **{k: v for k, v in details.items() if k != "hits"},
-                    )
-                ],
-            },
-        )
+        route = {
+            "source": source,
+            "is_error": False,
+            "actual_mode": mode,
+            "requested_mode": "rrf",
+            "fallback_reason": reason,
+        }
+        return ToolOutput("{}", details={**details, "routes": [route]})
 
     vector = receipt("global", "rrf", None)
     rules = receipt("private", "hybrid_concepts", "embedding_timeout")
@@ -69,6 +71,7 @@ def embedding(app, client, monkeypatch):
     state = SimpleNamespace(digest="a" * 64, error=None)
 
     def request(self, endpoint, payload=None):
+        state.timeout = self.timeout
         if state.error:
             raise VectorError(state.error, "offline")
         if endpoint == "tags":
@@ -76,9 +79,8 @@ def embedding(app, client, monkeypatch):
         return {"model": self.model, "embeddings": [[1.0, 0.0]] * len(payload["input"])}
 
     monkeypatch.setattr(OllamaEmbedder, "_request", request)
-    app.state.manual_jobs.embedder = OllamaEmbedder(
-        settings.ollama_base_url, settings.embedding_model
-    )
+    app.state.manual_jobs = ManualJobRunner(settings, app.state.sessions)
+    assert app.state.manual_jobs.embedder.timeout == 90
     return state
 
 
@@ -101,6 +103,7 @@ async def test_web_route_fallbacks(client, app, embedding):
         assert "ranking_diagnostics" not in result.content
 
     await check("rrf", None)
+    assert embedding.timeout == 10
     for error in ("embedding_timeout", "embedding_unavailable"):
         embedding.error = error
         await check("hybrid_concepts", error)
@@ -184,3 +187,218 @@ async def test_routes_include_empty_partial_and_failed_indexes(client, app, embe
     empty = await tools.execute(SEARCH)
     assert not empty.is_error and empty.details["status"] == "empty_index"
     assert empty.details["actual_mode"] is None
+
+
+async def test_rebuild_failure_recovery_and_live_reads(client, app, embedding):
+    auth = bearer(await account(client))
+    item = await ready(client, app, auth, await upload(client, auth, pdf()))
+    url = "manuals/" + item["id"]
+    owner = item["owner_id"]
+    tools = agent_for(app, owner, "private").tool_executor()
+    runner = app.state.manual_jobs
+    (index,) = index_dirs(app.state.settings, owner, "private")
+    files = [index / "manuals.sqlite3", index / VECTOR_FILENAME]
+    snapshot = [p.read_bytes() for p in files]
+    assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    entered, release = threading.Event(), threading.Event()
+    builder = runner.vector_builder
+
+    def interrupted(*args):
+        entered.set()
+        assert release.wait(10)
+        raise VectorError("embedding_timeout", "timeout")
+
+    runner.vector_builder = interrupted
+    assert (await client.post(url + "/rebuild", headers=auth)).status_code == 202
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        current = (await client.get(url, headers=auth)).json()
+        assert current["has_vectors"] and current["latest_job"]["status"] == "embedding"
+        assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    finally:
+        release.set()
+    await runner.shutdown()
+    failed = (await client.get(url, headers=auth)).json()
+    assert failed["latest_job"]["status"] == "failed"
+    assert "embedding_timeout" in failed["latest_job"]["error_message"]
+    assert failed["has_vectors"] and failed["indexed_entries_count"] == 1
+    assert [p.read_bytes() for p in files] == snapshot
+    assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    runner.vector_builder = builder
+    rules = await ready(
+        client,
+        app,
+        auth,
+        await client.post(url + "/rebuild?build_vectors=false", headers=auth),
+    )
+    assert not rules["has_vectors"] and not files[1].exists()
+    assert (await tools.execute(SEARCH)).details[
+        "fallback_reason"
+    ] == "vector_cache_missing"
+    restored = await ready(
+        client, app, auth, await client.post(url + "/rebuild", headers=auth)
+    )
+    assert restored["has_vectors"] and not restored["error_message"]
+    assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    assert (await client.delete(url, headers=auth)).status_code == 204
+    assert (await tools.execute(SEARCH)).details["status"] == "empty_index"
+    assert not any(p.exists() for p in files)
+
+
+async def test_private_revocation_and_baseline(client, app, embedding):
+    admin = await admin_headers(client, app)
+    users = [bearer(await account(client, n)) for n in ("first", "second")]
+    shared = await ready(
+        client,
+        app,
+        admin,
+        await upload(
+            client, admin, pdf("Shared"), scope="global", document_number="Shared"
+        ),
+    )
+    items = [
+        await ready(
+            client,
+            app,
+            user,
+            await upload(client, user, pdf(name), document_number=name),
+        )
+        for user, name in zip(users, ("First", "Second"), strict=True)
+    ]
+    owner = items[0]["owner_id"]
+    settings = app.state.settings
+    (shared_path,) = index_dirs(settings, owner, "global")
+    shutil.copytree(shared_path, settings.default_manual_index_dir)
+    for item in items:
+        tools = agent_for(app, item["owner_id"], "all").tool_executor()
+        result = await tools.execute(SEARCH)
+        assert {h["reference"]["document_number"] for h in result.details["hits"]} == {
+            "Shared",
+            item["document_number"],
+        }
+        assert [r["source"] for r in result.details["routes"]] == ["global", "private"]
+        assert all(r["actual_mode"] == "rrf" for r in result.details["routes"])
+    private = agent_for(app, owner, "private").tool_executor()
+    assert (await private.execute(SEARCH)).details["status"] == "ok"
+    async with app.state.sessions.begin() as db:
+        await db.execute(update(User).where(User.id == owner).values(role="guest"))
+    for call in (
+        SEARCH,
+        ToolCall(
+            "lookup",
+            "lookup_drive_code",
+            json.dumps(dict(code="F30002", device_series="G120")),
+        ),
+    ):
+        denied = await private.execute(call)
+        assert denied.is_error and denied.details["status"] == "access_revoked"
+        assert "First" not in denied.content
+    assert (
+        await client.get("manuals/" + items[0]["id"], headers=users[0])
+    ).status_code == 404
+    assert (
+        await client.delete("manuals/" + shared["id"], headers=admin)
+    ).status_code == 204
+    result = (
+        await agent_for(app, items[1]["owner_id"], "global")
+        .tool_executor()
+        .execute(SEARCH)
+    )
+    assert result.details["routes"][0]["source"] == "baseline"
+    assert result.details["actual_mode"] == "rrf"
+
+
+async def test_switch_reads_and_rollback(client, app, embedding, monkeypatch):
+    auth = bearer(await account(client))
+    item = await ready(client, app, auth, await upload(client, auth, pdf()))
+    owner = item["owner_id"]
+    tools = agent_for(app, owner, "private").tool_executor()
+    assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    entered, release = threading.Event(), threading.Event()
+    replace_file = manual_storage.replace_file
+
+    def pause_matrix(source, target):
+        if target.name == VECTOR_FILENAME:
+            entered.set()
+            assert release.wait(10)
+            raise OSError("publication interrupted")
+        replace_file(source, target)
+
+    monkeypatch.setattr(manual_storage, "replace_file", pause_matrix)
+    upload_result = await upload(
+        client, auth, pdf("New", "A07910"), document_number="New"
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        during = await tools.execute(SEARCH)
+        assert during.details["actual_mode"] == "hybrid_concepts"
+        assert during.details["fallback_reason"] == "vector_corpus_mismatch"
+        assert {hit["code"] for hit in during.details["hits"]} == {"F30002"}
+        staged = ToolCall(
+            "new",
+            "lookup_drive_code",
+            json.dumps(dict(code="A07910", device_series="G120")),
+        )
+        assert (await tools.execute(staged)).is_error
+    finally:
+        release.set()
+    await app.state.manual_jobs.shutdown()
+    url = "manuals/" + upload_result.json()["manual_id"]
+    failed = (await client.get(url, headers=auth)).json()
+    assert failed["status"] == "failed" and not failed["has_vectors"]
+    assert (await tools.execute(SEARCH)).details["actual_mode"] == "rrf"
+    assert (await tools.execute(staged)).details["status"] == "not_found"
+
+
+async def test_failed_build_without_matrix_or_valid_source(client, app, embedding):
+    auth = bearer(await account(client))
+    runner = app.state.manual_jobs
+    builder = runner.vector_builder
+    runner.vector_builder = lambda *args: None
+    uploaded = await upload(client, auth, pdf())
+    await runner.shutdown()
+    url = "manuals/" + uploaded.json()["manual_id"]
+    failed = (await client.get(url, headers=auth)).json()
+    assert "vector_cache_missing" in failed["error_message"]
+    assert not failed["has_vectors"] and not failed["indexed_entries_count"]
+    runner.vector_builder = builder
+    item = await ready(
+        client, app, auth, await client.post(url + "/rebuild", headers=auth)
+    )
+    owner = item["owner_id"]
+    tools = agent_for(app, owner, "private").tool_executor()
+    (index,) = index_dirs(app.state.settings, owner, "private")
+    manual_storage.pdf_path(index.parent, item["id"]).unlink()
+    await client.post(url + "/rebuild", headers=auth)
+    await runner.shutdown()
+    invalid = (await client.get(url, headers=auth)).json()
+    assert invalid["status"] == "failed" and not invalid["indexed_entries_count"]
+    assert not invalid["has_vectors"]
+    assert (await tools.execute(SEARCH)).details["status"] == "access_revoked"
+
+
+async def test_delete_while_embedding_discards_inflight_hit(
+    client, app, embedding, monkeypatch
+):
+    auth = bearer(await account(client))
+    item = await ready(client, app, auth, await upload(client, auth, pdf()))
+    tools = agent_for(app, item["owner_id"], "private").tool_executor()
+    entered, release = threading.Event(), threading.Event()
+    embed = OllamaEmbedder.embed
+
+    def blocked(self, texts):
+        entered.set()
+        assert release.wait(10)
+        return embed(self, texts)
+
+    monkeypatch.setattr(OllamaEmbedder, "embed", blocked)
+    pending = asyncio.create_task(tools.execute(SEARCH))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        response = await client.delete("manuals/" + item["id"], headers=auth)
+        assert response.status_code == 204
+    finally:
+        release.set()
+    result = await pending
+    assert result.is_error and result.details["status"] == "access_revoked"
+    assert "hits" not in result.details and "Private" not in result.content

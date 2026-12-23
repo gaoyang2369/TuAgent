@@ -5,12 +5,24 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import select, update
 from tuagent.manual.importer import import_manual
-from tuagent.manual.vectors import OllamaEmbedder, build_vectors
+from tuagent.manual.vectors import (
+    VECTOR_FILENAME,
+    OllamaEmbedder,
+    VectorError,
+    build_vectors,
+)
 
 from app.core.security import utc_now
 from app.models.tables import Manual, ManualJob
 
-from .manual_storage import copy_index, edition_for, pdf_path, publish, scope_dir
+from .manual_storage import (
+    copy_index,
+    edition_for,
+    pdf_path,
+    publish,
+    published_entries_valid,
+    scope_dir,
+)
 
 
 def same_scope(scope, owner_id):
@@ -43,7 +55,10 @@ class ManualJobRunner:
         self.importer = importer
         self.vector_builder = vector_builder
         self.embedder = (
-            OllamaEmbedder(settings.ollama_base_url, settings.embedding_model)
+            # Match the SDK builder timeout for batches of 16. Queries keep 10 s.
+            OllamaEmbedder(
+                settings.ollama_base_url, settings.embedding_model, timeout=90
+            )
             if settings.ollama_base_url and settings.embedding_model
             else None
         )
@@ -98,6 +113,8 @@ class ManualJobRunner:
                         await asyncio.to_thread(
                             self.vector_builder, stage, self.embedder
                         )
+                        if not (stage / VECTOR_FILENAME).is_file():
+                            raise VectorError("vector_cache_missing", "向量文件未生成")
                     await vector_status(db, manual, embedded)
                     manual.indexed_entries_count = report["entries"]
                     manual.status, manual.has_vectors, manual.error_message = (
@@ -113,6 +130,10 @@ class ManualJobRunner:
                     job.log_summary = (
                         f"条目数 {report['entries']}，has_vectors={embedded}"
                     )
+                    if not embedded:
+                        job.log_summary += (
+                            "，未配置向量服务" if vectors else "，仅重建规则索引"
+                        )
                     async with publish(index, stage):
                         await db.commit()
             except Exception as exc:  # noqa: BLE001 -- persist failures from injected SDK workers
@@ -121,7 +142,9 @@ class ManualJobRunner:
                 if job is None:
                     return
                 message = f"{type(exc).__name__}: {exc}"[:1000]
-                if isinstance(exc, OSError):
+                if isinstance(exc, VectorError):
+                    message = f"向量构建失败（{exc.reason}）"
+                elif isinstance(exc, OSError):
                     message = "文件读写失败，请检查存储空间及文件访问权限"
                 job.status, job.error_message, job.finished_at = (
                     "failed",
@@ -129,6 +152,13 @@ class ManualJobRunner:
                     utc_now(),
                 )
                 manual = await db.get(Manual, job.manual_id)
+                if manual.indexed_entries_count and not await asyncio.to_thread(
+                    published_entries_valid, directory, manual
+                ):
+                    manual.indexed_entries_count = 0
+                    manual.has_vectors = False
+                if not (index / VECTOR_FILENAME).is_file():
+                    await vector_status(db, manual, False)
                 manual.status, manual.error_message = "failed", message
                 await db.commit()
 
