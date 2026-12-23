@@ -414,6 +414,7 @@ function ActiveConversation({
       if (!mounted.current) return;
       if (!sessionId) { onRunning(false); return; }
     }
+    const key = crypto.getRandomValues(new Uint32Array(4)).join("-");
     const control = createRunControl((error) => { if (mounted.current && activeControl.current === control) setRunError(error); });
     activeControl.current = control;
     const abort = control.controller;
@@ -532,6 +533,7 @@ function ActiveConversation({
           }
         },
         abort.signal,
+        key,
       );
       if (abort.signal.aborted) throw new DOMException("Aborted", "AbortError");
       if (!ended)

@@ -97,7 +97,7 @@ describe("draft conversation", () => {
     await screen.findByText("/workspace?session=s");
     expect(create).toHaveBeenCalledTimes(2);
     expect(create).toHaveBeenLastCalledWith({ default_source: "sim_normal" });
-    expect(streamRun).toHaveBeenCalledExactlyOnceWith("s", "检查状态", expect.any(Function), expect.any(AbortSignal));
+    expect(streamRun).toHaveBeenCalledExactlyOnceWith("s", "检查状态", expect.any(Function), expect.any(AbortSignal), expect.any(String));
     await waitFor(() => expect(input).toBeEnabled());
     expect(sessionsApi.history).toHaveBeenCalledTimes(1);
   });
@@ -219,7 +219,7 @@ it("recommends active events automatically and scopes explicit recommendations t
   const create = vi.spyOn(sessionsApi, "create").mockResolvedValue(session);
   vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => emit(endEvent));
   fireEvent.click(screen.getByRole("button", { name: "运行状态 " + prompt }));
-  await waitFor(() => expect(streamRun).toHaveBeenCalledExactlyOnceWith(session.id, prompt, expect.any(Function), expect.any(AbortSignal)));
+  await waitFor(() => expect(streamRun).toHaveBeenCalledExactlyOnceWith(session.id, prompt, expect.any(Function), expect.any(AbortSignal), expect.any(String)));
   expect(create).toHaveBeenCalledExactlyOnceWith({ default_source: "sim_normal" });
 });
 it("makes room for the plan below 1360px on open and resize", async () => {
@@ -434,6 +434,7 @@ describe("run controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: "继续生成" }));
     await waitFor(() => expect(streamRun).toHaveBeenCalledTimes(2));
     expect(vi.mocked(streamRun).mock.calls[1][1]).toBeNull();
+    expect(vi.mocked(streamRun).mock.calls[1][4]).not.toBe(vi.mocked(streamRun).mock.calls[0][4]);
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "继续生成" }),
@@ -664,4 +665,20 @@ describe("paged workspace history", () => {
     await screen.findByText(/设备已撤权/);
     expect(screen.queryByText("最近回答")).not.toBeInTheDocument();
   });
+});
+
+it("assigns a fresh key to identical new questions and ignores concurrent submissions", async () => {
+  const run = await pendingRun();
+  const input = screen.getByRole("textbox", { name: "诊断问题" });
+  fireEvent.submit(input.closest("form")!);
+  expect(streamRun).toHaveBeenCalledOnce();
+  run.emit(endEvent);
+  await run.settle();
+  vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => emit(endEvent));
+  fireEvent.change(input, { target: { value: "分析故障" } });
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  const calls = vi.mocked(streamRun).mock.calls;
+  expect(calls.map(c => c[1])).toEqual(["分析故障", "分析故障"]);
+  expect(new Set(calls.map(c => c[4])).size).toBe(2);
+  for (const call of calls) expect(call[4]).toMatch(/^[!-~]{1,128}$/);
 });
