@@ -1,3 +1,5 @@
+import { ApiError } from "../../api/client";
+import { mergeHistory } from "../../lib/sessionHistory";
 import {
   act,
   within,
@@ -14,14 +16,14 @@ import WorkspacePage from "../../pages/WorkspacePage";
 import { sessionsApi } from "../../api/sessions";
 import { telemetryApi } from "../../api/telemetry";
 import { streamRun } from "../../api/sse";
-import type { SessionDetail } from "../../api/types";
+import type { HistoryPage } from "../../api/types";
 import type { RunEvent } from "../../api/sse";
 import { TelemetryOverviewProvider } from "../../lib/telemetryOverview";
 import { monitorOverview } from "../../test/monitorFixtures";
 import { diagnosis, message } from "../../test/fixtures";
 vi.mock("../../api/sse", () => ({ streamRun: vi.fn() }));
 vi.mock("../CitationPreview", () => ({ default: () => null }));
-const session: SessionDetail = {
+const session: HistoryPage = {
   id: "s",
   title: "测试会话",
   default_source: null,
@@ -37,7 +39,7 @@ const session: SessionDetail = {
   created_at: "",
   updated_at: "",
   messages: [],
-  diagnosis_records: [],
+  older_cursor: null, latest_cursor: null, replaced: false,
 };
 beforeEach(() => {
   useAuth.getState().setTokens(tokens);
@@ -48,7 +50,7 @@ beforeEach(() => {
     page_size: 20,
     total: 1,
   });
-  vi.spyOn(sessionsApi, "get").mockResolvedValue(session);
+  vi.spyOn(sessionsApi, "history").mockResolvedValue(session);
   vi.spyOn(telemetryApi, "sources").mockResolvedValue({ items: [] });
   Element.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -97,7 +99,7 @@ describe("draft conversation", () => {
     expect(create).toHaveBeenLastCalledWith({ default_source: "sim_normal" });
     expect(streamRun).toHaveBeenCalledExactlyOnceWith("s", "检查状态", expect.any(Function), expect.any(AbortSignal));
     await waitFor(() => expect(input).toBeEnabled());
-    expect(sessionsApi.get).toHaveBeenCalledTimes(1);
+    expect(sessionsApi.history).toHaveBeenCalledTimes(1);
   });
   it("opens a fresh draft from the sidebar and sends a suggestion directly", async () => {
     const create = vi.spyOn(sessionsApi, "create").mockResolvedValue(session);
@@ -153,7 +155,7 @@ it("groups sessions, manages another row in place and returns to draft on archiv
   await waitFor(() => expect(screen.queryByText("整改记录")).toBeNull());
   expect(archive).toHaveBeenCalledWith("other");
   expect(screen.getByText("/workspace?session=s")).toBeVisible();
-  expect(sessionsApi.get).toHaveBeenCalledTimes(1);
+  expect(sessionsApi.history).toHaveBeenCalledTimes(1);
   menu(session.title, "归档会话");
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
   await screen.findByText("/workspace");
@@ -271,9 +273,9 @@ describe("run controls", () => {
   });
   it("keeps stop effective while reading settled history without cancelling an already ended backend run", async () => {
     let signal: AbortSignal | undefined;
-    vi.mocked(sessionsApi.get).mockResolvedValueOnce(session).mockImplementationOnce(async (_id, abortSignal) => {
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(session).mockImplementationOnce(async (_id, _cursor, abortSignal) => {
       signal = abortSignal;
-      return new Promise<SessionDetail>((_resolve, reject) => abortSignal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+      return new Promise<HistoryPage>((_resolve, reject) => abortSignal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
     });
     vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => callback(endEvent));
     await send();
@@ -297,7 +299,7 @@ describe("run controls", () => {
     await act(async () => { emit(endEvent); finish(); });
   });
   it("renames from the latest automatic title and cancels drafts using Escape or Cancel", async () => {
-    vi.mocked(sessionsApi.get).mockResolvedValueOnce(session).mockResolvedValue({ ...session, title: "自动生成的设备报告" });
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(session).mockResolvedValue({ ...session, title: "自动生成的设备报告" });
     vi.mocked(streamRun).mockImplementationOnce(async (_id, _prompt, callback) => callback(endEvent));
     const update = vi.spyOn(sessionsApi, "update");
     await send();
@@ -312,14 +314,14 @@ describe("run controls", () => {
     expect(update).not.toHaveBeenCalled();
   });
   it("confirms reset and clears the open historical planning panel", async () => {
-    vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ content: "历史报告" })] });
+    vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [message({ content: "历史报告" })] });
     const reset = vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
     render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "展开分析规划" }));
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
     expect(reset).not.toHaveBeenCalled();
-    vi.mocked(sessionsApi.get).mockResolvedValue(session);
+    vi.mocked(sessionsApi.history).mockResolvedValue(session);
     fireEvent.click(within(screen.getByRole("dialog", { name: "重置会话" })).getByRole("button", { name: "确认" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(reset).toHaveBeenCalledWith("s");
@@ -327,7 +329,7 @@ describe("run controls", () => {
     expect(screen.queryByText("历史报告")).not.toBeInTheDocument();
   });
   it("offers copy/export only for final assistant answers, not user messages or tool narration", async () => {
-    vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [
+    vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [
       message({ id: 1, role: "user", content: "生成报告" }),
       message({ id: 2, content: "内部查询过程", tool_calls_json: [{ id: "h", name: "summarize_device_health", arguments: "{}" }] }),
       message({ id: 3, role: "tool_result", tool_call_id: "h", content: "{}" }),
@@ -370,7 +372,7 @@ describe("run controls", () => {
   it("keeps history closed and resets manual view preference when switching sessions", async () => {
     const history = { ...session, id: "history", title: "历史会话", messages: [message({ content: "已检查设备" })] };
     vi.mocked(sessionsApi.list).mockResolvedValue({ items: [session, history], page: 1, page_size: 20, total: 2 });
-    vi.mocked(sessionsApi.get).mockImplementation(async (id) => id === "history" ? history : session);
+    vi.mocked(sessionsApi.history).mockImplementation(async (id) => id === "history" ? history : session);
     render(<MemoryRouter initialEntries={["/workspace?session=history"]}><WorkspacePage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "展开分析规划" }));
     fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
@@ -520,7 +522,7 @@ it("opens the selected historical run without fetching traces, telemetry or arch
     message({ id: 4, seq_no: 4, run_id: "b", tool_calls_json: [{ id: "t", name: "search_manual", arguments: "{}" }] }),
     message({ id: 7, seq_no: 4, run_id: "b", role: "tool_result", tool_call_id: "t" }),
     message({ id: 8, seq_no: 4, run_id: "b", content: "第二答" })];
-  vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages });
+  vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages });
   render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
   const buttons = await screen.findAllByRole("button", { name: /步分析 · 查看过程/ });
   expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
@@ -536,7 +538,7 @@ it("restores authoritative plan receipts after settlement even if the live plan 
   run.emit(planEvent);
   fireEvent.click(screen.getByRole("button", { name: "折叠分析规划" }));
   fireEvent.click(screen.getByRole("button", { name: "展开分析规划" }));
-  vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [
+  vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [
     message({ id: 1, run_id: "r", tool_calls_json: [{ id: "p", name: "update_plan", arguments: "{}" }] }),
     message({ id: 2, run_id: "r", role: "tool_result", tool_call_id: "p", details_json: {
       status: "ok", goal: "来自完整历史回执", steps: [{ id: "s", title: "核验完成", status: "done" }],
@@ -548,7 +550,7 @@ it("restores authoritative plan receipts after settlement even if the live plan 
   expect(screen.getByRole("complementary", { name: "分析规划" })).toHaveTextContent("总耗时 1.2 秒");
 });
 it("keeps an interrupted user-only history recoverable", async () => {
-  vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ role: "user", content: "尚未处理的问题" })] });
+  vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [message({ role: "user", content: "尚未处理的问题" })] });
   render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
   expect(await screen.findByText("分析已中断，尚无最终回答。")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "继续生成" })).toBeEnabled();
@@ -563,7 +565,7 @@ it("retains streamed answers on stop and clears temporary state after refreshing
   await run.settle();
   expect(document.querySelector(".chat-messages")).toHaveTextContent("已输出的运行结论");
   expect(screen.getByRole("button", { name: "复制回答" })).toBeEnabled();
-  vi.mocked(sessionsApi.get).mockResolvedValue({ ...session, messages: [message({ content: "服务端已结算" })] });
+  vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [message({ content: "服务端已结算" })] });
   fireEvent.click(screen.getByRole("button", { name: "刷新会话结算状态" }));
   expect(await screen.findByText("服务端已结算")).toBeInTheDocument();
   expect(document.querySelector(".chat-messages")).not.toHaveTextContent("已输出的运行结论");
@@ -580,4 +582,86 @@ it("never opens analysis or offers a process link for a zero-tool answer", async
   expect(screen.queryByRole("complementary", { name: "分析规划" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /查看过程/ })).not.toBeInTheDocument();
   await run.settle();
+});
+
+describe("paged workspace history", () => {
+  const tail = { ...session, message_count: 4, older_cursor: "3:b", latest_cursor: "4:b", messages: [
+    message({ id: 3, seq_no: 3, role: "user", run_id: "b", content: "最近问题" }),
+    message({ id: 4, seq_no: 4, run_id: "b", content: "最近回答" }),
+  ] };
+  const older = { ...session, message_count: 4, messages: [
+    message({ id: 1, seq_no: 1, role: "user", run_id: null, content: "更早问题" }),
+    message({ id: 2, seq_no: 2, run_id: null, content: "更早回答" }),
+  ] };
+  const open = () => render(<MemoryRouter initialEntries={["/workspace?session=s"]}><WorkspacePage /></MemoryRouter>);
+
+  it("merges repeated pages in sequence and retains the other end and the server count", () => {
+    const previous = mergeHistory(tail, older, "older");
+    expect(mergeHistory(previous, older, "older")).toEqual(previous);
+    const delta = { ...session, message_count: 6, latest_cursor: "6:c", messages: [
+      message({ id: 5, seq_no: 5, role: "user", run_id: "c" }), message({ id: 6, seq_no: 6, run_id: "c" }),
+    ] };
+    const appended = mergeHistory(tail, delta, "newer");
+    expect(appended.older_cursor).toBe("3:b");
+    expect(appended.message_count).toBe(6);
+    expect(appended.messages).toHaveLength(4);
+    expect(mergeHistory(appended, delta, "newer")).toEqual(appended);
+    expect(mergeHistory(previous, delta, "newer").messages.map(m => m.seq_no)).toEqual([1,2,3,4,5,6]);
+    expect(mergeHistory(tail, { ...older, replaced: true }, "older").messages).toEqual(older.messages);
+  });
+
+  it("refreshes after a broken stream from the loaded tail even after prepending old history", async () => {
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(tail).mockResolvedValueOnce(older)
+      .mockResolvedValueOnce({ ...session, latest_cursor: "5:c", message_count: 5, messages: [
+        message({ id: 5, seq_no: 5, run_id: "c", role: "user", content: "已提交的问题" }),
+      ] });
+    vi.mocked(streamRun).mockResolvedValueOnce(undefined);
+    open();
+    const input = await screen.findByRole("textbox", { name: "诊断问题" });
+    fireEvent.change(input, { target: { value: "保留草稿" } });
+    fireEvent.click(screen.getByText("加载更早的消息"));
+    await screen.findByText("更早回答");
+    expect(input).toHaveValue("保留草稿");
+    fireEvent.click(screen.getByText("开始诊断"));
+    fireEvent.click(await screen.findByText("刷新会话结算状态"));
+    await screen.findByText("继续生成");
+    expect(sessionsApi.history).toHaveBeenLastCalledWith("s", { after: "4:b" }, undefined);
+    for (const text of ["更早回答","最近回答","已提交的问题"]) expect(screen.getAllByText(text)).toHaveLength(1);
+  });
+
+  it.each(["reset", "switch"])("discards a delayed older page on %s", async (operation) => {
+    const next = { ...session, id: operation === "reset" ? "s" : "other", title: "另一会话",
+      messages: [message({ content: "重新读取" })] };
+    vi.mocked(sessionsApi.list).mockResolvedValue({ items: [session, ...(operation === "switch" ? [next] : [])],
+      page: 1, page_size: 20, total: 2 });
+    let deliver!: (value: HistoryPage) => void;
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(tail)
+      .mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }))
+      .mockResolvedValueOnce(next);
+    vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
+    open();
+    fireEvent.click(await screen.findByText("加载更早的消息"));
+    fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+    if (operation === "reset") {
+      fireEvent.click(screen.getByRole("button", { name: "测试会话的操作" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
+      fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "另一会话" }));
+    }
+    await screen.findByText("重新读取");
+    await act(async () => deliver(older));
+    expect(screen.queryByText("更早回答")).not.toBeInTheDocument();
+    expect(screen.queryByText("最近回答")).not.toBeInTheDocument();
+    expect(screen.getByText("重新读取")).toBeVisible();
+  });
+
+  it("hides retained history when the next read is denied", async () => {
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(tail)
+      .mockRejectedValueOnce(new ApiError(403, "FORBIDDEN", "设备已撤权"));
+    open();
+    fireEvent.click(await screen.findByText("加载更早的消息"));
+    await screen.findByText(/设备已撤权/);
+    expect(screen.queryByText("最近回答")).not.toBeInTheDocument();
+  });
 });

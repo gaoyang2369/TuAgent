@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from tuagent.telemetry.contracts import TableName
 
@@ -126,17 +126,20 @@ async def require_history_access(db, user, sid, policy):
         .where(Message.session_id == sid)
         .with_only_columns(Message.run_id)
         .distinct()
+        .subquery()
     )
-    query = user_scoped_query(RunTrace, user).where(
-        RunTrace.session_id == sid, RunTrace.run_id.in_(runs)
+    # Treat missing traces like pre-isolation rows, including null run IDs.
+    query = (
+        select(RunTrace.spans_json["access_scope"])
+        .select_from(runs)
+        .outerjoin(
+            RunTrace,
+            and_(
+                RunTrace.run_id == runs.c.run_id,
+                RunTrace.session_id == sid,
+                RunTrace.user_id == user.id,
+            ),
+        )
     )
-    stamps = await db.scalars(
-        query.with_only_columns(RunTrace.spans_json["access_scope"])
-    )
-    for stamp in stamps:
+    for stamp in await db.scalars(query):
         require_recorded_access(policy, stamp)
-    legacy = await db.scalar(
-        runs.where(Message.run_id.is_(None)).with_only_columns(Message.id).limit(1)
-    )
-    if legacy is not None:
-        require_recorded_access(policy, None)

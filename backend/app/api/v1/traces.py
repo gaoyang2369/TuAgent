@@ -3,17 +3,15 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 
 from app.core.deps import CurrentUser, Db
-from app.models.tables import RunTrace
 from app.schemas.conversations import TraceDetail, TracePage
-from app.services.diagnosis_service import traces
-from app.services.ownership import require_owner
+from app.services.diagnosis_service import trace_detail, traces
 
 router = APIRouter(tags=["traces"])
 
 
 @router.get("/runs/{run_id}/trace", response_model=TraceDetail)
 async def trace(run_id: str, db: Db, user: CurrentUser):
-    return await require_owner(db, RunTrace, run_id, user)
+    return await trace_detail(db, user, run_id)
 
 
 @router.get("/runs/{run_id}/replay")

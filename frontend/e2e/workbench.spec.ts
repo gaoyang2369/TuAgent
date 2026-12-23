@@ -1703,3 +1703,75 @@ for (const width of [1280, 390]) {
     expect(audit.errors).toEqual([]);
   });
 }
+
+test("paged history preserves reading position, draft and citation while settlement appends once", async ({ page }) => {
+  const audit = await fixtures(page);
+  const turns = Array.from({ length: 20 }, (_, index) => {
+    const n = index + 1;
+    return [
+      message({ id: 2*n-1, seq_no: 2*n-1, role: "user", run_id: "r"+n, content: "问题 " + n }),
+      message({ id: 2*n, seq_no: 2*n, run_id: "r"+n, content: n === 1 ? "[A5E03379753 · P2]" : "回答 " + n }),
+    ];
+  });
+  const reads: string[] = [];
+  await page.route(/\/api\/v1\/sessions\/session-1\?/, (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    reads.push(q.toString());
+    const older = q.has("before"), after = q.has("after");
+    const messages = after ? [
+      message({ id: 41, seq_no: 41, role: "user", content: "新的问题" }),
+      message({ id: 42, seq_no: 42, content: "持久化回答" }),
+    ] : (older ? turns.slice(0,10) : turns.slice(10)).flat();
+    return route.fulfill({ json: { ...session, messages, message_count: after ? 42 : 40, replaced: false,
+      older_cursor: older || after ? null : "21:r11", latest_cursor: older ? null : after ? "42:run-1" : "40:r20" } });
+  });
+  await page.goto("/workspace?session=session-1");
+  const chat = page.locator(".chat-messages");
+  const prompt = page.getByRole("textbox", { name: "诊断问题" });
+  await prompt.fill("新的问题");
+  await expect(chat.locator(".message.user")).toHaveCount(10);
+  await chat.evaluate(el => { el.scrollTop = 0; });
+  const y = () => chat.getByText("问题 11", { exact: true }).evaluate(el => el.getBoundingClientRect().top);
+  const before = await y();
+  await page.getByText("加载更早的消息").click();
+  await expect(chat.locator(".message.user")).toHaveCount(20);
+  expect(Math.abs((await y()) - before)).toBeLessThan(2);
+  await expect(prompt).toHaveValue("新的问题");
+  await chat.getByRole("button", { name: "[A5E03379753 · P2]" }).click();
+  await expect(page.getByRole("dialog", { name: "手册原文溯源" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "开始诊断" }).click();
+  await expect(chat.getByText("持久化回答")).toHaveCount(1);
+  await expect(chat.locator(".message.user")).toHaveCount(21);
+  expect(reads).toEqual(["turns=10", "turns=10&before=21%3Ar11", "turns=10&after=40%3Ar20"]);
+  expect(audit.errors).toEqual([]);
+});
+
+test("continue without opening earlier pages and manually confirm a disconnected stream", async ({ page }) => {
+  const audit = await fixtures(page);
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/sessions\/session-1\?/, route => {
+    const q = new URL(route.request().url()).searchParams;
+    queries.push(q.toString());
+    const newer = q.has("after");
+    return route.fulfill({ json: {
+      ...session, message_count: newer ? 52 : 51, replaced: false, older_cursor: newer ? null : "51:r",
+      latest_cursor: newer ? "52:resume" : "51:r",
+      messages: [newer ? message({ id: 52, seq_no: 52, run_id: "resume", content: "续跑已完成" }) :
+        message({ id: 51, seq_no: 51, role: "user", run_id: "r", content: "上次问题" })],
+    } });
+  });
+  await page.route("**/sessions/session-1/continue", route => route.fulfill({
+    contentType: "text/event-stream",
+    body: 'event: run_start\ndata: {"run_id":"resume","session_id":"session-1"}\n\n',
+  }));
+  await page.goto("/workspace?session=session-1");
+  await page.getByText("继续生成").click();
+  await page.getByText("刷新会话结算状态").click();
+  await expect(page.getByText("续跑已完成")).toHaveCount(1);
+  await expect(page.locator(".chat-messages").getByText("上次问题")).toHaveCount(1);
+  await expect(page.getByText("继续生成")).toHaveCount(0);
+  await expect(page.getByText("加载更早的消息")).toHaveCount(1);
+  expect(queries).toEqual(["turns=10", "turns=10&after=51%3Ar"]);
+  expect(audit.errors).toEqual([]);
+});

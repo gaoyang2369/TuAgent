@@ -125,6 +125,12 @@ export interface Message {
   details_json: unknown;
   created_at: string;
 }
+export interface HistoryPage extends Session {
+  messages: Message[];
+  older_cursor: string | null;
+  latest_cursor: string | null;
+  replaced: boolean;
+}
 export interface SessionDetail extends Session {
   messages: Message[];
   diagnosis_records: DiagnosisSummary[];

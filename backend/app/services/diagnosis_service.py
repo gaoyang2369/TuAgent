@@ -2,11 +2,13 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import defer
 
 from app.models.tables import DiagnosisRecord, RunTrace
+from app.schemas.conversations import TraceDetail
 from app.services.ownership import require_owner, user_scoped_query
 from app.services.permission_service import (
     get_access_policy,
     require_capability,
     require_source_access,
+    trace_access_stamp,
 )
 from app.services.session_service import paginate
 
@@ -89,6 +91,27 @@ async def delete_record(db, user, rid):
     record = await get_record(db, user, rid)
     await db.delete(record)
     await db.commit()
+
+
+async def trace_detail(db, user, run_id):
+    trace = await require_owner(db, RunTrace, run_id, user)
+    result = TraceDetail.model_validate(trace)
+    stamp = trace_access_stamp(trace)
+    if stamp is None:
+        return result
+    policy = await get_access_policy(db, user)
+    # Only change the response. Replay still needs the original access scope.
+    spans = dict(trace.spans_json)
+    if stamp["privileged"] and "agent:diagnose" not in policy.capabilities:
+        del spans["access_scope"]
+    else:
+        spans["access_scope"] = {
+            **stamp,
+            "allowed": sorted(policy.allowed_sources.intersection(stamp["allowed"])),
+            "used": sorted(policy.allowed_sources.intersection(stamp["used"])),
+        }
+    result.spans_json = spans
+    return result
 
 
 async def traces(db, user, page, size, session_id=None):

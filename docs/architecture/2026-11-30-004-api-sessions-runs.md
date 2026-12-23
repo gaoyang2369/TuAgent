@@ -17,6 +17,17 @@
 
 时间窗模式支持 `last_seconds`、`range`、`none`。v3 Stage B 起，新会话默认 `default_window_mode="none"`、`default_last_seconds=null`、工程角色采用 `manual_scope="all"`，游客采用 `"global"`。没有显式时间窗时由 Agent 按问题采用查询/排查最近 1 小时、运行报告最近 24 小时，目标设备缺失时简短询问。既有会话配置与 PATCH 字段保持兼容。固定窗口使用毫秒时间戳和左闭右开区间，最长 7 天。PATCH 切换模式会清除原模式的参数，对同一模式的局部更新按合并后的参数校验。
 
+### 3.1 工作台历史分页
+
+无查询参数的详情维持原响应。工作台用同一路径，指定 `turns=10`（1～50）。返回 SessionInfo、原始 `messages`、`older_cursor`、`latest_cursor` 和 `replaced`。总数 `message_count` 为全会话已提交条数。工作台无需传输全部归档目录，完整详情仍提供 `diagnosis_records`，归档正文及手册原文沿用各自鉴权接口。
+
+- 首屏取最后 N 个用户轮。轮从 user 至下一 user 之前，含所有续跑及完整工具批次。单轮再长也不切割。末轮可仅有用户输入或截至一批已提交回执。旧数据无 run_id 也按用户轮划分。
+- 游标由服务返回，客户端原样传递。格式为 `seq_no:run_id`，旧消息用 `seq_no:legacy-id`（id 为消息主键）。边界排他，结果按 seq_no 升序。例：两轮序号 1～5、6～10，`?turns=1` 得 6～10，`older_cursor` 指向 6，`latest_cursor` 指向 10。
+- `?turns=1&before=6%3A...` 向前取一轮，得 1～5，返回更早游标，到头为 null。上翻页 latest_cursor 为 null，保留客户端原尾游标。期间新增消息随后按尾游标同步。
+- `?turns=10&after=10%3A...` 用于结算和手动刷新，一次返回锚点之后所有新提交消息，可从已完成的批次末尾接续同一轮。无变化返回空列表和原尾游标。保留原更早游标。增量不按 turns 截断，长时间离开后宜重新打开首屏。空会话两个游标均为 null。
+- before 与 after 互斥且需要 turns。格式错误、before 不在用户轮首、after 拆分调用和回执返回 400 VALIDATION_ERROR。reset 可复用序号，锚点消失或身份变化时返回新首屏及 `replaced=true`，整体替换。其余响应为 false。仅在同一会话同一次加载中按序号去重合并。切换、重置、账号变化使在途响应失效。
+- 每页先校验本人、活跃状态、默认设备和全部保留历史（包括页外设备和私有权限），他人或归档 404，本人撤权 403。游标不授予权限。Agent 从原库恢复全历史，模型输入及检查点协议不变。
+
 ---
 
 ## 4. Agent 流式对话与运行控制（Runs & SSE 协议）
