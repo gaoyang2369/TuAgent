@@ -2,9 +2,11 @@
 
 [实施计划](../plans/2026-12-23-006-embedding-runtime.md) · [会话指令](../architecture/2026-12-23-003-batch-b-worktrees.md) · [任务索引](README.md) · P1 · 批次 B
 
-**工作位置**　`feat/2026-12-23-006-embedding-runtime` · `../TuAgent-embedding-runtime`，基线 `78e6b3a`。
+**开发时工作位置**　`feat/2026-12-23-006-embedding-runtime` · `../TuAgent-embedding-runtime`，基线 `78e6b3a`。
 
 **起点**　[003 接口](2026-12-23-003-context-projection.md)和 [004 实验条件](../evidence/quality/2026-12-23-008-retrieval-assets.md)已就绪。用户已提供 `OLLAMA_BASE_URL` 和 `EMBEDDING_MODEL=qwen3-embedding:8b`，仅在获准测试进程注入。已验证在线摘要与短句维度。
+
+**集成**　[PR #7](https://github.com/gaoyang2369/TuAgent/pull/7) 已合入 main（`9c99a22`）。[联合回归与归档](../evidence/quality/2026-12-23-018-batch-b-integration.md)。下文的 `build/` 路径相对本机归档 `../TuAgent-assets/reports/batch-b/006-embedding-runtime/`。
 
 ## 子任务
 
@@ -33,5 +35,5 @@
 ## 交接
 
 - 010 参考[全量成本与引用](../evidence/quality/2026-12-23-016-embedding-reload.md)。Web 配置齐全请求 rrf，服务或矩阵异常可退回规则。单私有库冷查 1,548.37 ms，热查询中位 1,435.47 ms，跨 Run 中位 1,478.23 ms。批量建库每次最多 4 段，单次请求 90 秒，完整构建 43 分 25 秒。查询保持 10 秒。
-- T05b 已完成[冻结四组对照](../evidence/quality/2026-12-23-013-embedding-benchmark.md)。交给 007 的逐题记录在本 Worktree 的 `build/four.aWtI4i/{public-v2,dev,regression,section12}.json`，基线 `78e6b3a`，16 组可比且未降级。仅 fusion 满足 public-v2 历史门槛，其他划分有退步，保留当前策略。
-- 保留 Worktree 与本地报告。未做生产部署、并发压力测试或真实生成模型评测。集成时复核公共索引与证据号，005、007 当前分别占用 012、011。
+- T05b 已完成[冻结四组对照](../evidence/quality/2026-12-23-013-embedding-benchmark.md)。逐题记录已归档至 `build/four.aWtI4i/{public-v2,dev,regression,section12}.json`，基线 `78e6b3a`，16 组可比且未降级。仅 fusion 满足 public-v2 历史门槛，其他划分有退步，保留当前策略。
+- 完整实例保存在 `build/full.glffES/`，复验材料在 `build/review.zW9VRG/`。复跑使用新副本。未做生产部署、并发压力测试或真实生成模型评测。
