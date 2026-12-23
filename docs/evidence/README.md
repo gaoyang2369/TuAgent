@@ -4,6 +4,7 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [A · 002 诊断评分与回归判定](../progress/2026-12-23-002-eval-scoring.md) | [离线评分校准、逐题门禁与脚本回放](quality/2026-12-23-004-eval-scoring.md) · [第二轮评分与输出保护](quality/2026-12-23-007-eval-scoring-review.md) · [批次 A 联合回归与归档](quality/2026-12-23-009-batch-a-integration.md) |
 | [A · 003 模型上下文压缩与证据保留](../progress/2026-12-23-003-context-projection.md) | [离线投影、预算与归档核验](quality/2026-12-23-005-context-projection.md) · [T06 prepare() 兼容性复验](quality/2026-12-23-006-prepare-compatibility.md) |
 | [A · 004 手册检索评测](../progress/2026-12-23-004-retrieval-benchmark.md) | [历史逐题复核](quality/2026-12-23-002-retrieval-recount.md)（立项依据） · [004 离线验收](quality/2026-12-23-003-retrieval-benchmark.md) · [第二轮资产与规则复跑](quality/2026-12-23-008-retrieval-assets.md) |
 | [Linux Docker 与内网 HTTPS](../progress/2026-12-08-006-linux-deployment.md) | [D1](deployment/2026-12-08-016-linux-compose.md) · [D2](deployment/2026-12-09-001-docker-build.md) · [D3](deployment/2026-12-09-002-https-voice.md) |

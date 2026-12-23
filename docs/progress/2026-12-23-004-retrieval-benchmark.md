@@ -6,7 +6,7 @@
 
 **负责**　tests/manual_eval/、离线检索评测用例。
 
-**工作位置**　分支 `test/2026-12-23-004-retrieval-benchmark`，目录 `../TuAgent-retrieval-benchmark`。
+**开发时工作位置**　分支 `test/2026-12-23-004-retrieval-benchmark`，目录 `../TuAgent-retrieval-benchmark`。
 
 [历史逐题复核](../evidence/quality/2026-12-23-002-retrieval-recount.md)
 
@@ -21,7 +21,7 @@
   - [x] 109 条旧题逐组结构检查、重复排查及 12 题隔离草案。
   - [x] 旧题 77 个候选项的页码、原文及索引条目全部匹配。
   - [ ] 独立人工复核每组含义、替代证据和拒答依据，核对跨版本材料，冻结后再运行。
-  - 原始题面及空白复核表仍在本 Worktree 的 `.manual/holdout-v3-draft-1/`。独立副本和候选材料在仓库外，均未入 Git。
+  - 原始题面、空白复核表和候选材料已保存在仓库外的 `../TuAgent-assets/manual-eval/holdout/holdout-v3-draft-1/`，均未入 Git。
 - [x] **T05** 校准面试指南中的分母和默认策略表述，归档四组的可比状态。
 
 ## 第二轮审查与实测
@@ -35,8 +35,10 @@
 
 ## 交接
 
+[批次 A 联合回归与归档](../evidence/quality/2026-12-23-009-batch-a-integration.md)
+
 - [本轮真实资产与规则复跑](../evidence/quality/2026-12-23-008-retrieval-assets.md) · [首轮离线验收](../evidence/quality/2026-12-23-003-retrieval-benchmark.md)。专项 20 项，全量 206 项，Ruff 通过。
-- 副本位于 `../TuAgent-assets/manual-eval/`，含 pdf、index、holdout/holdout-v3-draft-1。逐题报告在本 Worktree 的 `build/round2/`。冻结题集与正式索引原件未改动。
+- 副本位于 `../TuAgent-assets/manual-eval/`，含 pdf、index、holdout/holdout-v3-draft-1。逐题报告已归档至 `../TuAgent-assets/reports/batch-a/retrieval-benchmark/round2/`。冻结题集与正式索引原件未改动。
 - 服务阻塞　授权端点 tags 和 embed 各请求一次，均拒绝连接。恢复后先核在线身份和短句向量，仅在全部匹配时同批跑四组。历史 section12 的两次 fusion 完成 0/7，不能替代本轮实测。
 - 题集阻塞　需独立复核人确认草案和替代项，补齐获准的旧固件及版次依据。d207、d209 继续标为 review，修订须另起版本。
-- 集成注意　保留并行分支索引条目，合入前复核当天证据编号和集成回归。不得将本轮结论用于开启向量或切换默认策略。
+- 集成注意　保留并行分支索引条目，已复核当天证据编号并通过集成回归。不得将本轮结论用于开启向量或切换默认策略。
