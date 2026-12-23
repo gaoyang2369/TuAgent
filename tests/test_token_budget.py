@@ -501,6 +501,36 @@ class ProjectionTests(unittest.TestCase):
 
 
 class RunBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_run_honors_overridden_prepare(self):
+        class CustomBudget(TokenBudgetCompactor):
+            def prepare(self, request):
+                return ModelRequest("custom", request.messages, request.tools), 100
+
+        budget = CustomBudget()
+        model = ScriptedModel(
+            ModelReply(AssistantMessage("ok"), usage=ModelUsage(150, 2, 152))
+        )
+        agent = Agent(model, system_prompt="original", transform_context=budget)
+        trace = TraceRecorder()
+        await agent.run("q", on_event=trace)
+        self.assertEqual(model.requests[0].system_prompt, "custom")
+        self.assertIsNone(trace.runs()[0]["turns"][0]["projection"])
+        self.assertEqual(budget.ratio, 1.25)
+        self.assertEqual(agent.history[0], UserMessage("q"))
+
+    async def test_overridden_prepare_cannot_send_an_unpaired_call(self):
+        class BrokenBudget(TokenBudgetCompactor):
+            def prepare(self, request):
+                return ModelRequest("", (batch("read"),), ()), 100
+
+        model = ScriptedModel()
+        agent = Agent(model, transform_context=BrokenBudget())
+        with self.assertLogs("tuagent.loop", level="ERROR"):
+            result = await agent.run("q")
+        self.assertEqual(result.error_code, "context_transform_error")
+        self.assertFalse(model.requests)
+        self.assertEqual(agent.history, (UserMessage("q"),))
+
     async def test_trace_calibration_error_and_unknown_usage_are_per_turn(self):
         history = (
             UserMessage("private"),

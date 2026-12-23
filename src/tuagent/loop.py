@@ -237,6 +237,11 @@ class _RunLoop:
         if transform is None:
             return request, 0
         if isinstance(transform, TokenBudgetCompactor):
+            # Legacy overrides own both the projection and its calibration estimate.
+            if type(transform).prepare is not TokenBudgetCompactor.prepare:
+                view, estimate = transform.prepare(request)
+                _validate_projection(view.messages)
+                return view, estimate
             view, self._projection = transform.prepare_with_stats(request)
             return view, self._projection.raw_after
         transformed = transform(messages)
