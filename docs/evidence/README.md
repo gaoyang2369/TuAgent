@@ -4,8 +4,10 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [B · 005 Web 多轮诊断与权限评测](../progress/2026-12-23-005-web-evaluation.md) | [离线多轮、撤权、归档与断流重放](quality/2026-12-23-012-web-evaluation.md) |
 | [批次 B 会话指南](../architecture/2026-12-23-003-batch-b-worktrees.md) | [005～007 立项文档检查](docs/2026-12-23-010-batch-b-planning.md) |
 | [B · 006 Embedding 接入与索引运行状态](../progress/2026-12-23-006-embedding-runtime.md) | [模拟与前后端验收](quality/2026-12-23-014-embedding-runtime.md) · [冻结四组对照](quality/2026-12-23-013-embedding-benchmark.md) · [真实建库与长批次](quality/2026-12-23-015-embedding-build.md) · [全量重建、重启与引用](quality/2026-12-23-016-embedding-reload.md) · [权限与部分命中整改](quality/2026-12-23-017-embedding-review.md) |
+| [B · 007 检索排序与可见摘录](../progress/2026-12-23-007-evidence-selection.md) | [冻结规则四种对照与逐题回查](quality/2026-12-23-011-evidence-selection.md) |
 | [A · 002 诊断评分与回归判定](../progress/2026-12-23-002-eval-scoring.md) | [离线评分校准、逐题门禁与脚本回放](quality/2026-12-23-004-eval-scoring.md) · [第二轮评分与输出保护](quality/2026-12-23-007-eval-scoring-review.md) · [批次 A 联合回归与归档](quality/2026-12-23-009-batch-a-integration.md) |
 | [A · 003 模型上下文压缩与证据保留](../progress/2026-12-23-003-context-projection.md) | [离线投影、预算与归档核验](quality/2026-12-23-005-context-projection.md) · [T06 prepare() 兼容性复验](quality/2026-12-23-006-prepare-compatibility.md) |
 | [A · 004 手册检索评测](../progress/2026-12-23-004-retrieval-benchmark.md) | [历史逐题复核](quality/2026-12-23-002-retrieval-recount.md)（立项依据） · [004 离线验收](quality/2026-12-23-003-retrieval-benchmark.md) · [第二轮资产与规则复跑](quality/2026-12-23-008-retrieval-assets.md) |
