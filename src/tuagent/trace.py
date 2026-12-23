@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+from .context import ProjectionStats
 from .events import EventHandler, RunEvent
 from .messages import AssistantMessage
 from .model import ModelUsage
@@ -60,6 +61,7 @@ class _Turn(_Span):
     ttft_ms: float | None = None
     model_duration_ms: float | None = None
     stream_chunks: int = 0
+    projection: ProjectionStats | None = None
     tools: list[_Tool] = field(default_factory=list)
 
 
@@ -104,6 +106,7 @@ class TraceRecorder:
             turn.ttft_ms = event.ttft_ms
             turn.model_duration_ms = event.model_duration_ms
             turn.stream_chunks = event.stream_chunks
+            turn.projection = event.projection
         elif event.kind == "message" and isinstance(event.message, AssistantMessage):
             for call in event.message.tool_calls:
                 tool = _Tool(tool_call_id=call.id, name=call.name)

@@ -1,5 +1,11 @@
 from .agent import Agent
-from .context import TokenBudgetCompactor, compact_tool_results, estimate_tokens
+from .context import (
+    ContextWindowExceeded,
+    ProjectionStats,
+    TokenBudgetCompactor,
+    compact_tool_results,
+    estimate_tokens,
+)
 from .events import EventHandler, RunEvent, RunEventKind
 from .loop import TurnCheckpoint, TurnCheckpointHook
 from .messages import (
@@ -33,6 +39,7 @@ __all__ = [
     "Agent",
     "AssistantMessage",
     "ContextTransform",
+    "ContextWindowExceeded",
     "EventHandler",
     "JsonlSessionStore",
     "Message",
@@ -46,6 +53,7 @@ __all__ = [
     "ModelTextDelta",
     "ModelToolResult",
     "ModelUsage",
+    "ProjectionStats",
     "RunEvent",
     "RunEventKind",
     "RunResult",
