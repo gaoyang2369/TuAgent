@@ -6,7 +6,7 @@
 
 ## 直接复制给 Codex
 
-### Session 008 · 本指南合入 main 后启动
+### Session 008 · 已合入，以下保留原始指令
 
 ```text
 执行 TuAgent 批次 C 的 008 长会话加载与分页。先读 AGENTS.md、docs/progress/2026-12-23-008-session-history.md、同名 Plan 和 docs/architecture/2026-12-23-004-batch-c-worktrees.md。按指南从已同步且包含该文档的 main 创建或复用 perf/2026-12-23-008-session-history 和 ../TuAgent-session-history，只在该工作树工作。
@@ -14,7 +14,9 @@
 使用独立临时库、合成数据和离线测试，按指南验证。只更新有关契约、本专项 Progress、独立 Evidence 和索引，按阶段验证后本地提交。报告分支、提交、已测与未测、资产路径。保留 Worktree，不推送、不建 PR、不合并、不操作生产环境。
 ```
 
-### Session 009 · 008 合入 main 后启动
+### Session 009 · 前置已满足，待启动
+
+[008 集成验收](../evidence/quality/2026-12-23-022-session-history-integration.md)已通过。先核对下方的合入提交和本地 main。
 
 ```text
 执行 TuAgent 批次 C 的 009 工作台断流确认与幂等重试。先读 AGENTS.md、docs/progress/2026-12-23-009-run-retry.md、同名 Plan 和 docs/architecture/2026-12-23-004-batch-c-worktrees.md。查阅 008 的 Progress 和验收，确认其集成提交已进入同步后的 main。若未合入，只报告依赖，不创建工作树。就绪后按指南创建或复用 fix/2026-12-23-009-run-retry 和 ../TuAgent-run-retry，只在该工作树工作。
@@ -44,10 +46,10 @@ git worktree add -b perf/2026-12-23-008-session-history ../TuAgent-session-histo
 cd ../TuAgent-session-history
 ```
 
-**009**　从 008 的合并记录取得实际提交号，以下检查成功后才创建。
+**009**　使用 PR #10 的主线合入提交，以下检查成功后才创建。
 
 ```bash
-git merge-base --is-ancestor "${MERGED_008:?请设置 008 实际合入 main 的提交号}" main &&
+git merge-base --is-ancestor 687300283ca94c63e9ec40a77478cbf01e1849a3 main &&
 git worktree add -b fix/2026-12-23-009-run-retry ../TuAgent-run-retry main &&
 cd ../TuAgent-run-retry
 ```
