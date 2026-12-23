@@ -486,7 +486,7 @@ async def test_private_history_and_revocation(client, app, offline):
     )
     before = await snapshot(app)
 
-    async def denied(auth, status, code):
+    async def denied(auth, status, code, expected_scope=None):
         for method, endpoint, headers, body in [
             ("GET", original, auth, None),
             ("GET", record, auth, None),
@@ -503,6 +503,14 @@ async def test_private_history_and_revocation(client, app, offline):
             assert CLAIM["quote"] not in response.text
         metadata = await client.get(trace, headers=auth)
         assert CLAIM["quote"] not in metadata.text and CITATION not in metadata.text
+        if status == 403:
+            assert metadata.status_code == 200
+            spans = metadata.json()["spans_json"]
+            assert metadata.json()["total_tokens"] == 20 and len(spans["turns"]) == 4
+            assert spans.get("access_scope") == expected_scope
+            assert B not in metadata.text
+            async with app.state.sessions() as db:
+                assert (await db.get(RunTrace, rid)).spans_json["access_scope"] == stamp
         assert len(model.requests) == 8
         assert await snapshot(app) == before
         assert await used(client, owner) == 30 and await used(client, other) == 10
@@ -513,7 +521,7 @@ async def test_private_history_and_revocation(client, app, offline):
         user_path + "/devices", headers=admin, json={"table_names": [A]}
     )
     assert changed.json()["assigned_devices"] == [A]
-    await denied(owner, 403, "FORBIDDEN")
+    await denied(owner, 403, "FORBIDDEN", {**stamp, "allowed": [A], "used": []})
     assert (await client.get("diagnoses", headers=owner)).json()["total"] == 0
     assert (await client.get(new, headers=owner)).status_code == 200
     changed = await client.patch(user_path, headers=admin, json={"role": "guest"})

@@ -133,3 +133,18 @@ async def test_trace_filter_scopes_rows_count_usage_and_service_access(client, a
     assert_error(
         await client.get("traces?session_id=", headers=auth), 400, "VALIDATION_ERROR"
     )
+
+
+async def test_legacy_trace_statistics_remain_owner_only(client, app):
+    owner = await account(client, devices=[])
+    auth = bearer(owner)
+    admin = bearer(await account(client, "manager", role="admin"))
+    path = await session(client, auth)
+    for spans in (None, [], {"turns": [{"turn": 1}]}):
+        rid = str(uuid4())
+        async with app.state.sessions.begin() as db:
+            db.add(RunTrace(run_id=rid, user_id=owner["user"]["id"],
+                            session_id=path.split("/")[1], model_name="legacy", spans_json=spans))
+        url = f"runs/{rid}/trace"
+        assert (await client.get(url, headers=auth)).json()["spans_json"] == spans
+        assert_error(await client.get(url, headers=admin), 404, "NOT_FOUND")
