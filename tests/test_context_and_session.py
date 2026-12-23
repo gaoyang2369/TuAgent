@@ -148,6 +148,8 @@ class ContextTests(unittest.IsolatedAsyncioTestCase):
             lambda _: "invalid",
             lambda _: [history()[-1]],
             lambda _: [UserMessage(42)],
+            lambda messages: messages[:-1],
+            lambda messages: messages[2:],
         ):
             with self.subTest(hook=hook):
                 model = ScriptedModel()
