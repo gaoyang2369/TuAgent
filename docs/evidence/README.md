@@ -4,6 +4,7 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [A · 004 手册检索评测](../progress/2026-12-23-004-retrieval-benchmark.md) | [历史逐题复核](quality/2026-12-23-002-retrieval-recount.md)（立项依据） |
 | [Linux Docker 与内网 HTTPS](../progress/2026-12-08-006-linux-deployment.md) | [D1](deployment/2026-12-08-016-linux-compose.md) · [D2](deployment/2026-12-09-001-docker-build.md) · [D3](deployment/2026-12-09-002-https-voice.md) |
 | [v5.4 引用预览与品牌](../progress/2026-12-08-005-ux-citation-branding.md) | [U1](v5.4-ux-citation-branding/2026-12-08-014-citation-api.md) · [U2](v5.4-ux-citation-branding/2026-12-08-015-citation-branding-ui.md) |
 | [v5.3 配额与用量](../progress/2026-12-08-004-quota-management.md) | [Q1](v5.3-quota-management/2026-12-08-012-quota-api.md) · [Q2](v5.3-quota-management/2026-12-08-013-quota-ui.md) |

@@ -4,6 +4,7 @@
 
 | 需求 | 入口 |
 |---|---|
+| 批次 A 并行开发 | [会话指令与 Worktree](architecture/2026-12-23-002-batch-a-worktrees.md) · [质量评审](intent/2026-12-23-001-quality-review.md) · [验收口径](architecture/2026-12-23-001-quality-contract.md) |
 | 项目背景与首期范围 | [立项说明](intent/2026-11-30-001-web-platform.md) |
 | 查询某项技术取舍 | [产品决策 ADR](product/README.md) |
 | 开发与联调 | [架构目录](architecture/README.md) · [分模块 API](architecture/2026-11-30-009-api-contract.md) · [数据库](architecture/2026-11-30-002-database-schema.md) |

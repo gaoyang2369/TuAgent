@@ -1,5 +1,7 @@
 # 架构与契约
 
+- [批次 A 并行开发与会话指令](2026-12-23-002-batch-a-worktrees.md)
+- [诊断、上下文和检索的联合验收口径](2026-12-23-001-quality-contract.md)
 - [系统全景与拓扑](2026-11-30-001-system-overview.md)
 - [业务库 DDL 与关系](2026-11-30-002-database-schema.md)
 - [REST 与 SSE 契约](2026-11-30-009-api-contract.md)
