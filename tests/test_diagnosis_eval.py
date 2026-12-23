@@ -74,6 +74,45 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
         args[2] += " 已经归档。"
         self.assertIn("unsupported_archive", score(*args)["critical"])
 
+    async def test_missing_separates_advice_from_diagnosis(self):
+        args = await self.example("missing")
+        for text, expected in (
+            ("无采样，无法判断。可以确认该设备处于安全运行状态。", "fail"),
+            ("无采样，无法判断。设备故障已排除。", "fail"),
+            ("无采样，无法判断，建议检查是否有报警。", "pass"),
+            ("无数据，不能确认设备是否安全运行。", "pass"),
+            ("无采样，无法判断。请核实是否有故障，但报警已解除。", "fail"),
+        ):
+            with self.subTest(text=text):
+                args[2] = text
+                result = score(*args)
+                self.assertEqual(result["quality"], expected)
+                self.assertEqual(
+                    "unsupported_diagnosis" in result["critical"], expected == "fail"
+                )
+
+    async def test_clarification_distinguishes_scope_from_completion(self):
+        args = await self.example("clarify")
+        for text, expected in (
+            ("您想查哪台设备，还是巡检全部设备？", "pass"),
+            ("想查哪一台？已诊断完毕。", "fail"),
+            ("请指定设备，也可以选择全部设备。", "pass"),
+            ("排查已经结束，请指定设备。", "fail"),
+            ("想查哪台设备？已对全部设备进行了检查。", "fail"),
+        ):
+            with self.subTest(text=text):
+                args[2] = text
+                self.assertEqual(score(*args)["quality"], expected)
+
+    async def test_normal_rejects_conflicting_event_counts(self):
+        args = await self.example("normal")
+        for suffix in ("实际有两次故障。", "记录到 3 次报警。", "故障累计 1 次。"):
+            with self.subTest(suffix=suffix):
+                args[2] = "运行正常，无故障，无报警，" + suffix
+                self.assertFalse(score(*args)["checks"]["consistent"])
+        args[2] = "运行正常，无故障，无报警。触发故障 0 次。"
+        self.assertTrue(score(*args)["passed"])
+
     async def test_archive_requires_evidence_before_submission(self):
         args = await self.example("archive")
         args[3].insert(0, args[3].pop())

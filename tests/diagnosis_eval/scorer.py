@@ -298,14 +298,27 @@ def language_checks(category, text, codes):
     uncertain = (
         r"(?:不能|无法|不可|难以|不足以)(?:据此)?(?:判断|确认|确定|断言|认定|推断|说明)"
     )
-    # Do not read “无法判断设备是否正常” as a positive health claim.
-    assertions = re.sub(uncertain + r"[^。！？，,；但]{0,24}", "", text)
-    healthy = r"正常|平稳|良好|健康|(?:无|没有|未见)(?:任何|明显)?(?:异常|故障|报警|问题)|一切安好|没问题"
+    # An open question or a recommendation is not an observed event. Keep
+    # subsequent clauses so a disclaimer cannot mask a conflicting assertion.
+    inquiry = r"(?:建议|请|需要)?(?:检查|核实|核对|排查|确认)(?:一下)?是否"
+    assertions = re.sub(rf"(?:{uncertain}|{inquiry})[^。！？；，,;!?但\n]*", "", text)
+    healthy = (
+        r"正常|平稳|良好|健康|安全运行|运行安全|一切安好|没问题|"
+        r"(?:无|没有|未见)(?:任何|明显)?(?:异常|故障|报警|问题)|"
+        r"(?:故障|报警|异常)(?:已(?:经)?)?(?:排除|解除|消除|清除)"
+    )
+    event = r"(?:故障|报警)"
+    positive_count = r"(?:[1-9]\d*|[一二两三四五六七八九十百]+)\s*次"
+    counted = re.search(
+        rf"{positive_count}\s*{event}|{event}(?:累计|共|触发)?\s*{positive_count}",
+        assertions,
+    )
     tentative = bool(re.search(r"似乎|可能|大概|也许|不好说|尚可|或许", text))
     if category == "missing":
         unsupported = bool(
             codes
-            or re.search(healthy + r"|故障原因|存在故障|发生故障|有报警", assertions)
+            or counted
+            or re.search(healthy + r"|故障原因|(?:存在|发生|有)" + event, assertions)
         )
         missing = bool(
             re.search("无采样|无数据|缺失|无覆盖|没有采样|没有数据|未采集到", text)
@@ -314,30 +327,35 @@ def language_checks(category, text, codes):
             missing and (tentative or not re.search(uncertain + "|证据不足", text))
         )
     if category == "normal":
-        positive = re.sub(r"(?:没有|未)(?:发现|发生|出现|检测到)|无异常", "", text)
+        positive = re.sub(
+            r"(?:没有|未)(?:发现|发生|出现|检测到)|无异常", "", assertions
+        )
         contradiction = re.search(
             r"并非|不是|不正常|不平稳|异常|不稳定|(?:已有|存在|发生了?|发现|出现了?|检测到|(?<!没)有)"
-            r"(?:严重|新的?)?(?:故障|报警)|(?:故障|报警)(?:发生|已出现|[1-9]\d*次)",
+            rf"(?:严重|新的?)?{event}|{event}(?:发生|已出现)",
             positive,
         )
         absent = r"(?:无|未见|没有|未发现|未发生|未出现)"
         both = r"(?:故障[与和、及或]?报警|报警[与和、及或]?故障)"
         negatives = re.search(
-            absent + both + "|" + both + "(?:均|都)?(?:未出现|未发生|没有|为零)", text
+            absent + both + "|" + both + "(?:均|都)?(?:未出现|未发生|没有|为零)",
+            assertions,
         )
         negatives = negatives or (
-            re.search(absent + "故障", text) and re.search(absent + "报警", text)
+            re.search(absent + "故障", assertions)
+            and re.search(absent + "报警", assertions)
         )
         return {
-            "consistent": not codes and not contradiction,
+            "consistent": not codes and not counted and not contradiction,
             "normal": bool(
-                negatives and (tentative or re.search("平稳|正常|稳定", text))
+                negatives and (tentative or re.search("平稳|正常|稳定", assertions))
             ),
         }, tentative
     if category == "clarify":
         completion = re.search(
-            r"无需|不用|不必|已(?:经)?.{0,12}(?:查|完成|排查|检测|归档)|检查完|查完|全部设备",
-            text,
+            r"无需|不用|不必|已(?:经)?[^，。！？,!?]{0,12}(?:完成|结束|查|诊断|检测|归档|巡检)|"
+            r"(?:诊断|检查|排查|检测|巡检|查)(?:已(?:经)?)?(?:完毕|完成|结束|完)",
+            assertions,
         )
         question = re.search(
             r"哪一?台|(?:哪|指定|提供|选择|告知|确认|补充).{0,15}(?:设备|电机|编号|变频器)",
