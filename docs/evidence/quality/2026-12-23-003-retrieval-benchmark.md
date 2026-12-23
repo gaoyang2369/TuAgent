@@ -64,3 +64,18 @@ python tests/manual_eval/evaluate_v2.py --split public-v2 --arms default rules_i
 **标注检查**　76 组共 77 个可接受项通过结构检查。b03 两个动作均需支持，x04 与 H06 要求两码分别覆盖，R02 同组两种证据任选其一。拒答分为现场或商业信息无依据、未知代码、版次或系列不匹配、章节不符、代码冲突和查码无条目，按原状态且不得误收。d207、d209 已有问号替换，保留尝试并标 review，不计入可评分数。以上是自动检查及题意排查。本次没有原 PDF、独立标注人或新版本依据，页码、替代证据是否充分及拒答理由尚未完成人工签核。
 
 **新留出草案**　`holdout-v3-draft-1` 本地 12 道，中文口语 3、多证据 2、相似码 2、跨页 1、无答案 2、跨版本 2。按主要考点计数，具体条款和题型仍待核实。题面规范化 SHA-256 为 `5c4e96b50b6fc96196f88457d446c801cab20893cbb3b72ce869f4894f48c583`，仅用于辨识草案。题号、同组和规范化问法初筛无冲突。私有题面与空白复核表分开存放，未入库，未执行检索，未冻结。独立复核时先核授权和适用范围，再按同义意图、相邻条款、版本族排重。按组保存可接受的代码、类型、物理页与原文，无答案记录原因。全组命中和可见支持分开计分，跨页需覆盖指定各页，拒答需匹配范围与状态。未核实的题不得转正。经独立复核后另定门槛，冻结题面、答案、语料与模型摘要并重跑对照。
+
+## T05 口径与最终验收
+
+校准[检索与引用](../../interview-guide/2026-12-08-002-hybrid-retrieval-and-citation.md)和[简历与面试](../../interview-guide/2026-12-08-006-resume-and-interview.md)。逐行核对五组 hit@1、hit@5、support@5、困难负例误收和 P95，修正 default 首位命中为 0/24。SDK 默认 hybrid_concepts，Web 同时配置服务和模型时选 rrf 并允许降级，正式实验的 fusion 不代表线上默认。四组真实可比性见上表，本次不支持更改默认值。
+
+| 验证 | 结果 |
+|---|---|
+| `python -m unittest test_manual_recount test_manual_benchmark test_manual_splits -v` | 17 项通过 |
+| `python -m unittest discover -s tests -v` | 203 项通过，无跳过 |
+| `ruff check .` | 按[历史根目录环境](../web-platform/phase-5/2026-12-01-005-phase-5-final-acceptance.md)使用 Ruff 0.15.21，全仓通过 |
+| Ruff 0.17.8 | 首次全仓检查在既有代码报告 146 项，另对本次 8 个 Python 文件检查全部通过，未改无关文件 |
+| 重复执行 recount、审计草案、检查命名、计划配对、本地链接和 `git diff --cached --check` | 重算输出逐字节相同，草案与复核表摘要一致，文档检查通过 |
+| `git diff --exit-code d28624b -- src backend frontend 'tests/manual_eval/*.json'` | 无差异 |
+
+复跑需 [v2 题集](../../../tests/manual_eval/questions_v2.json)对应的 A5E33839529 英文 02/2023 版、独立索引目录中的 manuals.sqlite3（1,380 条可检索段落），向量组另需 manual-vectors.npz、获准的 Ollama 地址和 qwen3-embedding:8b。PDF、语料、矩阵和模型应与本报告顶部链接的协议摘要一致。跨版验证另需获准的版次依据。未读取部署环境、访问默认内网地址或调用真实模型。
