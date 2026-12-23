@@ -4,6 +4,7 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [C · 008 长会话](../progress/2026-12-23-008-session-history.md) | [原版基线](quality/2026-12-23-020-session-baseline.md) |
 | [批次 C 会话指南](../architecture/2026-12-23-004-batch-c-worktrees.md) | [008、009 立项文档检查](docs/2026-12-23-019-batch-c-planning.md) |
 | [批次 B 会话指南](../architecture/2026-12-23-003-batch-b-worktrees.md) | [005～007 立项文档检查](docs/2026-12-23-010-batch-b-planning.md) · [联合回归与归档](quality/2026-12-23-018-batch-b-integration.md) |
 | [B · 005 Web 多轮诊断与权限评测](../progress/2026-12-23-005-web-evaluation.md) | [离线多轮、撤权、归档与断流重放](quality/2026-12-23-012-web-evaluation.md) |
