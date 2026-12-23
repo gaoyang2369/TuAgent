@@ -8,7 +8,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import uuid4
 
-from .context import ContextWindowExceeded, TokenBudgetCompactor, _validate_projection
+from .context import (
+    ContextWindowExceeded,
+    ProjectionStats,
+    TokenBudgetCompactor,
+    _validate_projection,
+)
 from .events import EventHandler, RunEvent, RunEventKind
 from .messages import (
     AssistantMessage,
@@ -193,6 +198,7 @@ class _RunLoop:
         for turn in range(1, self._max_turns + 1):
             self._check_abort()
             self._turn_usage = None
+            self._projection: ProjectionStats | None = None
             self._turn_model = None
             self._ttft_ms = None
             self._model_duration_ms = None
@@ -231,7 +237,8 @@ class _RunLoop:
         if transform is None:
             return request, 0
         if isinstance(transform, TokenBudgetCompactor):
-            return transform.prepare(request)
+            view, self._projection = transform.prepare_with_stats(request)
+            return view, self._projection.raw_after
         transformed = transform(messages)
         if inspect.isawaitable(transformed):
             transformed = await transformed
@@ -248,7 +255,8 @@ class _RunLoop:
     async def _run_turn(self, turn: int) -> _Outcome | None:
         try:
             request, estimate = await self._prepare_request()
-        except ContextWindowExceeded:
+        except ContextWindowExceeded as exc:
+            self._projection = exc.stats
             self._check_abort()
             return _Outcome("failed", error_code="context_window_exceeded")
         except Exception:
@@ -274,7 +282,14 @@ class _RunLoop:
             isinstance(self._transform_context, TokenBudgetCompactor)
             and reply.usage is not None
         ):
-            self._transform_context.calibrate(estimate, reply.usage.prompt_tokens)
+            actual = reply.usage.prompt_tokens
+            if self._projection is not None and actual > 0:
+                self._projection = replace(
+                    self._projection,
+                    actual_input_tokens=actual,
+                    estimate_error_tokens=self._projection.estimated_input_tokens - actual,
+                )
+            self._transform_context.calibrate(estimate, actual)
         error = _reply_error(reply)
         if error is not None:
             return _Outcome("failed", error_code=error)
@@ -642,6 +657,7 @@ class _RunLoop:
             ttft_ms=self._ttft_ms if kind == "turn_end" else None,
             model_duration_ms=self._model_duration_ms if kind == "turn_end" else None,
             stream_chunks=self._stream_chunks if kind == "turn_end" else 0,
+            projection=self._projection if kind == "turn_end" else None,
         )
         try:
             self._on_event(event)

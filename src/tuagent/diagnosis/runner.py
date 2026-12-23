@@ -117,6 +117,8 @@ def build_diagnosis_agent(
     tool_timeout: float | None = 30.0,
     max_run_seconds: float | None = None,
     max_tool_calls: int | None = 36,
+    max_context_tokens: int = 64_000,
+    reserve_output_tokens: int = 4096,
     max_total_tokens: int | None = None,
     token_counter: Callable[[str], int] | None = None,
     max_consecutive_tool_errors: int | None = 3,
@@ -179,7 +181,11 @@ def build_diagnosis_agent(
         max_tool_calls=max_tool_calls,
         max_total_tokens=max_total_tokens,
         max_consecutive_tool_errors=max_consecutive_tool_errors,
-        transform_context=TokenBudgetCompactor(token_counter=token_counter),
+        transform_context=TokenBudgetCompactor(
+            max_context_tokens=max_context_tokens,
+            reserve_output_tokens=reserve_output_tokens,
+            token_counter=token_counter,
+        ),
     )
     return agent
 
@@ -193,6 +199,10 @@ def diagnosis_agent(
     manual_pilot: bool = False,
     event_target_code: str | None = None,
     use_skills: bool = False,
+    max_context_tokens: int = 64_000,
+    reserve_output_tokens: int = 4096,
+    max_total_tokens: int | None = None,
+    token_counter: Callable[[str], int] | None = None,
 ) -> Agent:
     window.require_window()
     registry = ToolRegistry()
@@ -220,7 +230,12 @@ def diagnosis_agent(
     return Agent(
         provider,
         tools=registry,
-        transform_context=TokenBudgetCompactor(),
+        max_total_tokens=max_total_tokens,
+        transform_context=TokenBudgetCompactor(
+            max_context_tokens=max_context_tokens,
+            reserve_output_tokens=reserve_output_tokens,
+            token_counter=token_counter,
+        ),
         max_turns=18,
         system_prompt=instructions + "\n\n" + OUTPUT_DISCIPLINE + "\n内部选源映射："
         + json.dumps(DEFAULT_DEVICE_ALIASES, ensure_ascii=False) + "\n\n" + scope,

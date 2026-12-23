@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
+from .context import ProjectionStats
 from .messages import RunStatus
 from .model import ModelMessage, ModelUsage
 
@@ -37,6 +38,7 @@ class RunEvent:
     ttft_ms: float | None = None
     model_duration_ms: float | None = None
     stream_chunks: int = 0
+    projection: ProjectionStats | None = None
 
 
 EventHandler: TypeAlias = Callable[[RunEvent], None]

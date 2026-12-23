@@ -3,7 +3,8 @@
 import json
 import math
 from collections.abc import Callable, Collection, Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from time import perf_counter
 
 from .messages import (
     AssistantMessage,
@@ -233,8 +234,33 @@ def _select_pairs(
     return tuple(selected)
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectionStats:
+    """Content-free estimates for one request, including rejected projections."""
+
+    input_limit: int
+    reserve_output_tokens: int
+    system_tokens: int
+    tool_schema_tokens: int
+    raw_before: int
+    raw_after: int
+    calibration_ratio: float
+    estimated_input_tokens: int
+    duplicate_skills: int
+    summarized_receipts: int
+    folded_user_turns: int
+    hard_limit_reductions: int
+    duration_ms: float
+    actual_input_tokens: int | None = None
+    estimate_error_tokens: int | None = None
+
+
 class ContextWindowExceeded(ValueError):
     """The fixed prompt, conversation or protected receipts cannot fit."""
+
+    def __init__(self, message: str, stats: ProjectionStats | None = None) -> None:
+        super().__init__(message)
+        self.stats = stats
 
 
 class TokenBudgetCompactor:
@@ -263,6 +289,7 @@ class TokenBudgetCompactor:
             raise ValueError("keep_recent_turns must be a nonnegative integer")
         if type(keep_recent_user_turns) is not int or keep_recent_user_turns < 1:
             raise ValueError("keep_recent_user_turns must be a positive integer")
+        self.reserve_output_tokens = reserve_output_tokens
         self.input_limit = max_context_tokens - reserve_output_tokens
         self.trigger = self.input_limit * trigger_ratio
         self.target = self.input_limit * target_ratio
@@ -324,9 +351,18 @@ class TokenBudgetCompactor:
 
     def prepare(self, request: ModelRequest) -> tuple[ModelRequest, int]:
         """Return the model projection and its uncalibrated estimate for usage feedback."""
-        fixed = 4 + self.count(request.system_prompt) if request.system_prompt else 0
+        view, stats = self.prepare_with_stats(request)
+        return view, stats.raw_after
+
+    def prepare_with_stats(
+        self, request: ModelRequest
+    ) -> tuple[ModelRequest, ProjectionStats]:
+        """Measure compaction separately from model latency and actual usage."""
+        started = perf_counter()
+        system = 4 + self.count(request.system_prompt) if request.system_prompt else 0
+        schema = 0
         if request.tools:
-            fixed += self.count(
+            schema = self.count(
                 _json(
                     [
                         {
@@ -341,19 +377,40 @@ class TokenBudgetCompactor:
                     ]
                 )
             )
+        fixed = system + schema
         messages = request.messages
         _validate_projection(messages)
-        size = fixed + sum(map(self._message_size, messages))
+        initial = size = fixed + sum(map(self._message_size, messages))
+        removed = summarized = folded_turns = reduced = 0
+
+        def stats() -> ProjectionStats:
+            return ProjectionStats(
+                input_limit=self.input_limit,
+                reserve_output_tokens=self.reserve_output_tokens,
+                system_tokens=system,
+                tool_schema_tokens=schema,
+                raw_before=initial,
+                raw_after=size,
+                calibration_ratio=self.ratio,
+                estimated_input_tokens=math.ceil(size * self.ratio),
+                duplicate_skills=removed,
+                summarized_receipts=summarized,
+                folded_user_turns=folded_turns,
+                hard_limit_reductions=reduced,
+                duration_ms=(perf_counter() - started) * 1000,
+            )
+
         if size * self.ratio <= self.trigger:
-            return request, size
+            return request, stats()
 
         protected, duplicates = _control_results(messages)
         if duplicates:
+            removed = len(duplicates)
             messages = _select_pairs(messages, lambda i: i not in duplicates)
             size = fixed + sum(map(self._message_size, messages))
             if size * self.ratio <= self.target:
                 _validate_projection(messages)
-                return replace(request, messages=messages), size
+                return replace(request, messages=messages), stats()
             protected, _ = _control_results(messages)
 
         batches = [
@@ -373,6 +430,7 @@ class TokenBudgetCompactor:
                 if after < before:
                     projected[i] = replace(message, content=summary)
                     size -= before - after
+                    summarized += 1
                 if size * self.ratio <= self.target:
                     break
 
@@ -386,6 +444,7 @@ class TokenBudgetCompactor:
             )
             folded_size = fixed + sum(map(self._message_size, folded))
             if folded_size < size:
+                folded_turns = len(users) - self.keep_recent_user_turns
                 messages, size = folded, folded_size
                 protected, _ = _control_results(messages)
 
@@ -398,17 +457,20 @@ class TokenBudgetCompactor:
                 before = self.count(message.content)
                 allowed = before - (size - hard_limit)
                 clipped = self._clip_receipt(message.content, allowed)
+                if clipped == message.content:
+                    continue
+                reduced += 1
                 projected[i] = replace(message, content=clipped)
                 size += self.count(clipped) - before
                 if size <= hard_limit:
                     break
             if size > hard_limit:
                 raise ContextWindowExceeded(
-                    "Protected request content exceeds the input window"
+                    "Protected request content exceeds the input window", stats()
                 )
             messages = tuple(projected)
         _validate_projection(messages)
-        return replace(request, messages=messages), size
+        return replace(request, messages=messages), stats()
 
 
 def compact_tool_results(

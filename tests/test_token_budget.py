@@ -1,12 +1,14 @@
 import json
 import unittest
 from copy import deepcopy
+from pathlib import Path
 
 from fakes import ScriptedModel
 from pydantic import BaseModel
 from tuagent import (
     Agent,
     AssistantMessage,
+    ContextWindowExceeded,
     ModelReply,
     ModelRequest,
     ModelToolResult,
@@ -22,7 +24,9 @@ from tuagent import (
     compact_tool_results,
     estimate_tokens,
 )
-from tuagent.context import ContextWindowExceeded
+from tuagent.diagnosis import build_diagnosis_agent
+from tuagent.diagnosis.runner import diagnosis_agent
+from tuagent.telemetry.contracts import WindowArgs
 from tuagent.diagnosis.record import register_diagnosis_record_tool
 from tuagent.diagnosis.report import tool_receipts
 
@@ -424,6 +428,31 @@ class ProjectionTests(unittest.TestCase):
         )
         self.assertEqual(budget.prepare(view)[1], 520)
 
+    def test_projection_statistics_cover_each_stage_and_failed_attempt(self):
+        for request, limit, options, key, count in (
+            (repeated_skill(4), 1000, {}, "duplicate_skills", 3),
+            (corrected_history(), 650, {}, "folded_user_turns", 5),
+            (window_sample(), 230, {}, "hard_limit_reductions", 1),
+            (window_sample(), 230, {"keep_recent_turns": 0}, "summarized_receipts", 1),
+        ):
+            with self.subTest(stage=key):
+                budget = compactor(limit, **options)
+                view, stats = budget.prepare_with_stats(request)
+                self.assertEqual(getattr(stats, key), count)
+                self.assertGreaterEqual(stats.duration_ms, 0)
+                self.assertEqual(stats.input_limit, limit)
+                self.assertEqual(stats.reserve_output_tokens, 100)
+                self.assertEqual(stats.raw_before, compactor(10000).prepare(request)[1])
+                self.assertEqual(stats.raw_after, compactor(10000).prepare(view)[1])
+                self.assertLessEqual(stats.estimated_input_tokens, limit)
+                self.assertIsNone(stats.actual_input_tokens)
+                self.assertIsNone(stats.estimate_error_tokens)
+        with self.assertRaises(ContextWindowExceeded) as caught:
+            compactor(60).prepare(window_sample())
+        stats = caught.exception.stats
+        self.assertGreater(stats.estimated_input_tokens, stats.input_limit)
+        self.assertEqual(stats.raw_before, 588)
+
     def test_calibration_converges_and_ignores_missing_counts(self):
         budget = compactor(500)
         for _ in range(5):
@@ -439,6 +468,72 @@ class ProjectionTests(unittest.TestCase):
 
 
 class RunBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_trace_calibration_error_and_unknown_usage_are_per_turn(self):
+        history = (
+            UserMessage("private"),
+            batch("read"),
+            ToolResultMessage("0", "x" * 5000),
+        )
+        model = ScriptedModel(
+            ModelReply(batch("unknown"), "tool_calls", ModelUsage(750, 2, 752)),
+            ModelReply(AssistantMessage("ok")),
+        )
+        trace = TraceRecorder()
+        agent = Agent(model, transform_context=compactor(500), history=history)
+        await agent.continue_run(on_event=trace)
+        first, second = trace.runs()[0]["turns"]
+        one, two = first["projection"], second["projection"]
+        self.assertEqual(one["raw_after"], 500)
+        self.assertEqual(one["estimated_input_tokens"], 500)
+        self.assertEqual(one["actual_input_tokens"], 750)
+        self.assertEqual(one["estimate_error_tokens"], -250)
+        self.assertEqual(two["calibration_ratio"], 1.25)
+        self.assertEqual(two["estimated_input_tokens"], 500)
+        self.assertIsNone(two["actual_input_tokens"])
+        self.assertIsNone(two["estimate_error_tokens"])
+        self.assertNotIn("private", json.dumps(trace.runs()))
+
+    async def test_diagnosis_factories_separate_window_reserve_and_run_cap(self):
+        window = WindowArgs(table_name="sim_normal", last_seconds=60)
+        for factory, args in (
+            (build_diagnosis_agent, (Path("."),)),
+            (diagnosis_agent, (window, Path("."))),
+        ):
+            with self.subTest(factory=factory.__name__):
+                model = ScriptedModel(
+                    ModelReply(AssistantMessage("ok"), usage=ModelUsage(6, 2, 8))
+                )
+                trace = TraceRecorder()
+                agent = factory(
+                    model,
+                    *args,
+                    max_context_tokens=500,
+                    reserve_output_tokens=450,
+                    token_counter=len,
+                )
+                result = await agent.run("q", on_event=trace)
+                self.assertEqual(result.error_code, "context_window_exceeded")
+                self.assertFalse(model.requests)
+                stats = trace.runs()[0]["turns"][0]["projection"]
+                self.assertEqual(stats["input_limit"], 50)
+                self.assertEqual(stats["reserve_output_tokens"], 450)
+                self.assertEqual(
+                    stats["raw_before"],
+                    stats["system_tokens"] + stats["tool_schema_tokens"] + 5,
+                )
+                self.assertGreater(stats["tool_schema_tokens"], 0)
+                self.assertIsNone(stats["actual_input_tokens"])
+                agent = factory(model, *args, max_total_tokens=8)
+                result = await agent.run("q", on_event=trace)
+                self.assertEqual(result.error_code, "token_budget_exceeded")
+                stats = trace.runs()[1]["turns"][0]["projection"]
+                self.assertEqual(stats["input_limit"], 64000 - 4096)
+                self.assertEqual(stats["actual_input_tokens"], 6)
+                with self.assertRaises(ValueError):
+                    factory(
+                        model, *args, max_context_tokens=500, reserve_output_tokens=500
+                    )
+
     async def test_usage_calibrates_the_sent_projection_for_the_next_request(self):
         history = (UserMessage("q"), batch("read"), ToolResultMessage("0", "x" * 5000))
         budget = compactor(500)
