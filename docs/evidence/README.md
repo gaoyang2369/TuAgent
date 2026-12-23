@@ -4,6 +4,7 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [B · 005 Web 多轮诊断与权限评测](../progress/2026-12-23-005-web-evaluation.md) | [离线多轮、撤权、归档与断流重放](quality/2026-12-23-012-web-evaluation.md) |
 | [批次 B 会话指南](../architecture/2026-12-23-003-batch-b-worktrees.md) | [005～007 立项文档检查](docs/2026-12-23-010-batch-b-planning.md) |
 | [A · 002 诊断评分与回归判定](../progress/2026-12-23-002-eval-scoring.md) | [离线评分校准、逐题门禁与脚本回放](quality/2026-12-23-004-eval-scoring.md) · [第二轮评分与输出保护](quality/2026-12-23-007-eval-scoring-review.md) · [批次 A 联合回归与归档](quality/2026-12-23-009-batch-a-integration.md) |
 | [A · 003 模型上下文压缩与证据保留](../progress/2026-12-23-003-context-projection.md) | [离线投影、预算与归档核验](quality/2026-12-23-005-context-projection.md) · [T06 prepare() 兼容性复验](quality/2026-12-23-006-prepare-compatibility.md) |
