@@ -166,6 +166,36 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaises(ContextWindowExceeded):
             compactor(100).prepare(request)
 
+    def test_parallel_receipts_keep_both_scopes_before_minimal_fallback(self):
+        def page(table):
+            return json.dumps(
+                {
+                    "status": "ok",
+                    "source": {"table_name": table, "profile_version": "1"},
+                    "coverage": {"status": "none"},
+                    "requested_range": [1, 2],
+                    "data": "x" * 500,
+                }
+            )
+
+        request = ModelRequest(
+            "", (batch("read", "read"), receipt(page("A")), receipt(page("B"), 1)), ()
+        )
+        for keep in (0, 4):
+            view, stats = compactor(450, keep_recent_turns=keep).prepare_with_stats(
+                request
+            )
+            self.assertLessEqual(stats.raw_after, 450)
+            for table, message in zip(("A", "B"), view.messages[1:], strict=True):
+                summary = json.loads(message.content)
+                self.assertEqual(summary["table_name"], table)
+                self.assertEqual(summary["coverage_status"], "none")
+                self.assertEqual(summary["requested_range"], [1, 2])
+        view, stats = compactor(235).prepare_with_stats(request)
+        self.assertEqual(stats.hard_limit_reductions, 2)
+        for message in view.messages[1:]:
+            self.assertEqual(json.loads(message.content)["coverage_status"], "none")
+
     def test_legacy_character_budget_preserves_json(self):
         messages = window_sample().messages
         view = compact_tool_results(keep_recent_turns=0, max_chars=100)(messages)

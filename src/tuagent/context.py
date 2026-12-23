@@ -52,6 +52,9 @@ def _metadata_fields(data: object) -> Iterator[tuple[str, object]]:
                 yield key, value
                 if isinstance(value, (list, dict)):
                     stack.append(value)
+                if key == "references" and isinstance(value, list):
+                    for reference in value:
+                        yield "reference", reference
                 if key == "passage_pages" and isinstance(value, dict):
                     for numbers in value.values():
                         yield "pages", numbers
@@ -90,6 +93,11 @@ def _receipt_options(content: str) -> Iterator[str]:
     fields = data if isinstance(data, dict) else {}
     if "status" in fields:
         minimum["status"] = fields["status"]
+    coverage = fields.get("coverage")
+    if isinstance(coverage, dict) and "status" in coverage:
+        minimum["coverage_status"] = coverage["status"]
+    elif "coverage_status" in fields:
+        minimum["coverage_status"] = fields["coverage_status"]
     scope = minimum.copy()
     source = fields.get("source")
     if isinstance(source, str):
@@ -102,14 +110,8 @@ def _receipt_options(content: str) -> Iterator[str]:
     for key in ("requested_range", "code_field", "target_code", "content_truncated"):
         if key in fields:
             scope[key] = fields[key]
-    coverage = fields.get("coverage")
-    if isinstance(coverage, dict) and "status" in coverage:
-        scope["coverage_status"] = coverage["status"]
 
     summary = scope.copy()
-    for key in ("counts", "event_count", "new_trigger_count", "notice"):
-        if key in fields:
-            summary[key] = fields[key]
 
     # Actual telemetry events and manual hits carry codes/pages inside arrays
     # and citation objects. Never copy excerpts, samples or detail arrays.
@@ -139,11 +141,19 @@ def _receipt_options(content: str) -> Iterator[str]:
         summary["pages"] = list(pages)
     if references:
         summary["references"] = references
-    yield _json(summary)
-    if summary != scope:
-        yield _json(scope)
-    if scope != minimum:
-        yield _json(minimum)
+    details = summary.copy()
+    for key in ("counts", "event_count", "new_trigger_count", "notice"):
+        if key in fields:
+            details[key] = fields[key]
+    # Keep the same priority order across receipts, even when a group is empty.
+    previous = details
+    encoded = _json(details)
+    yield encoded
+    for candidate in (summary, scope, minimum):
+        if candidate != previous:
+            encoded = _json(candidate)
+            previous = candidate
+        yield encoded
 
 
 def _receipt_summary(content: str, tokens: int) -> str:
@@ -319,24 +329,9 @@ class TokenBudgetCompactor:
                 size += self.count("Tool error: ")
         return size
 
-    def _clip_receipt(self, content: str, allowance: int) -> str:
-        # If one receipt cannot cover the whole deficit, keep its smallest
-        # safe representation and continue with the next receipt.
-        best = content
-        best_size = self.count(content)
-        structured = False
-        for candidate in _receipt_options(content):
-            structured = True
-            size = self.count(candidate)
-            if size < best_size:
-                best, best_size = candidate, size
-                if size <= allowance:
-                    break
-        if structured:
-            return best
-
+    def _clip_text(self, content: str, allowance: int) -> str:
         marker = "[compacted: re-query for details]"
-        if self.count(marker) >= best_size:
+        if self.count(marker) >= self.count(content):
             return content
         if self.count(marker) > allowance:
             return marker
@@ -348,6 +343,50 @@ class TokenBudgetCompactor:
             else:
                 high = mid - 1
         return content[:low] + marker
+
+    def _reduce_receipts(
+        self,
+        messages: tuple[ModelMessage, ...],
+        protected: set[int],
+        deficit: int,
+    ) -> tuple[tuple[ModelMessage, ...], int, int]:
+        """Try summaries across batches before dropping source, time or locators."""
+        projected = list(messages)
+        saved = 0
+        reduced: set[int] = set()
+        pending: dict[int, tuple[str, ...]] = {
+            i: ()
+            for i, message in enumerate(messages)
+            if isinstance(message, ModelToolResult) and i not in protected
+        }
+        # Each pass removes one group of fields, oldest first. Cache only
+        # serialized alternatives between passes, never decoded telemetry arrays.
+        while pending and saved < deficit:
+            following = {}
+            for i, options in pending.items():
+                current = projected[i]
+                assert isinstance(current, ModelToolResult)
+                if not options:
+                    options = tuple(_receipt_options(current.content))
+                if len(options) > 1:
+                    following[i] = options[1:]
+                if options and options[0] == current.content:
+                    continue
+                before = self.count(current.content)
+                candidate = (
+                    options[0]
+                    if options
+                    else self._clip_text(current.content, before - (deficit - saved))
+                )
+                delta = before - self.count(candidate)
+                if delta > 0:
+                    projected[i] = replace(current, content=candidate)
+                    saved += delta
+                    reduced.add(i)
+                    if saved >= deficit:
+                        break
+            pending = following
+        return tuple(projected), saved, len(reduced)
 
     def prepare(self, request: ModelRequest) -> tuple[ModelRequest, int]:
         """Return the model projection and its uncalibrated estimate for usage feedback."""
@@ -450,25 +489,14 @@ class TokenBudgetCompactor:
 
         hard_limit = math.floor(self.input_limit / self.ratio)
         if size > hard_limit:
-            projected = list(messages)
-            for i, message in enumerate(messages):
-                if i in protected or not isinstance(message, ModelToolResult):
-                    continue
-                before = self.count(message.content)
-                allowed = before - (size - hard_limit)
-                clipped = self._clip_receipt(message.content, allowed)
-                if clipped == message.content:
-                    continue
-                reduced += 1
-                projected[i] = replace(message, content=clipped)
-                size += self.count(clipped) - before
-                if size <= hard_limit:
-                    break
+            messages, saved, reduced = self._reduce_receipts(
+                messages, protected, size - hard_limit
+            )
+            size -= saved
             if size > hard_limit:
                 raise ContextWindowExceeded(
                     "Protected request content exceeds the input window", stats()
                 )
-            messages = tuple(projected)
         _validate_projection(messages)
         return replace(request, messages=messages), stats()
 
