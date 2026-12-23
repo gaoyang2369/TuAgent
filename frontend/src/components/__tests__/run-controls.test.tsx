@@ -793,3 +793,82 @@ describe("confirming an interrupted submission", () => {
     expect(input()).toHaveValue("保留内容");
   });
 });
+
+it("drops the old request on cursor replacement, without losing the draft", async () => {
+  vi.mocked(sessionsApi.history).mockResolvedValueOnce({ ...session, latest_cursor: "1:old",
+    messages: [message({ content: "旧结论" })] }).mockResolvedValueOnce({ ...session, replaced: true });
+  vi.mocked(streamRun).mockRejectedValueOnce(new Error("offline"));
+  await send();
+  await waitFor(() => expect(screen.queryByText("旧结论")).toBeNull());
+  expect(screen.queryByText("重试原请求")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "诊断问题" })).toHaveValue("分析故障");
+  expect(streamRun).toHaveBeenCalledOnce();
+});
+
+it.each(["reset", "switch"])("ignores late confirmation after %s and discards the old key", async change => {
+  const next = { ...session, id: change === "switch" ? "s2" : "s", title: "新会话",
+    messages: [message({ content: "当前内容" })] };
+  vi.mocked(sessionsApi.list).mockResolvedValue({ items: [session, ...(change === "switch" ? [next] : [])],
+    page: 1, page_size: 20, total: 2 });
+  let deliver!: (value: HistoryPage) => void;
+  vi.mocked(sessionsApi.history).mockResolvedValueOnce(session).mockResolvedValueOnce(session)
+    .mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; })).mockResolvedValue(next);
+  vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
+  vi.mocked(streamRun).mockResolvedValueOnce(undefined);
+  await send();
+  await screen.findByText("重试原请求");
+  fireEvent.click(screen.getByText("刷新会话结算状态"));
+  fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+  if (change === "reset") {
+    fireEvent.click(screen.getByRole("button", { name: "测试会话的操作" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+  } else fireEvent.click(screen.getByRole("button", { name: "新会话" }));
+  await screen.findByText("当前内容");
+  await act(async () => deliver({ ...session, messages: [message({ content: "迟到回答" })] }));
+  expect(screen.queryByText("迟到回答")).toBeNull();
+  expect(screen.queryByText("重试原请求")).toBeNull();
+  expect(streamRun).toHaveBeenCalledOnce();
+});
+
+it("uses the busy run id for manual confirmation and stops after access is revoked", async () => {
+  vi.mocked(streamRun).mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new ApiError(409, "SESSION_BUSY", "忙碌", undefined, "busy"));
+  vi.mocked(sessionsApi.history).mockResolvedValue({ ...session, messages: [message({ content: "原有回答" })] });
+  vi.mocked(sessionsApi.trace).mockRejectedValueOnce(new ApiError(404, "NOT_FOUND", "不可见"));
+  await send();
+  fireEvent.click(await screen.findByText("重试原请求"));
+  await screen.findByText(/会话正在运行/);
+  expect(screen.queryByText("重试原请求")).toBeNull();
+  fireEvent.click(screen.getByText("刷新会话结算状态"));
+  await screen.findByText(/不可见/);
+  expect(sessionsApi.trace).toHaveBeenCalledWith("busy", undefined);
+  expect(screen.queryByText("原有回答")).toBeNull();
+  expect(streamRun).toHaveBeenCalledTimes(2);
+});
+
+it("replaces a partial reply on replay and ignores late frames from the original connection", async () => {
+  let late!: (event: RunEvent) => void;
+  const start = { run_id: "r", session_id: "s", started_at: "" };
+  const partial: RunEvent = { event: "text_delta", data: { run_id: "r", turn: 1, delta: "原片段" } };
+  vi.mocked(streamRun).mockImplementationOnce(async (_id, _text, emit) => {
+    late = emit;
+    emit({ event: "run_start", data: start });
+    emit(partial);
+  }).mockImplementationOnce(async (_id, _text, emit) => {
+    emit({ event: "run_start", data: { ...start, replayed: true } });
+    late(partial);
+    emit({ event: "text_delta", data: { run_id: "r", turn: 1, delta: "完整回答" } });
+    emit(endEvent);
+  });
+  vi.mocked(sessionsApi.history).mockResolvedValueOnce(session).mockResolvedValueOnce(session)
+    .mockRejectedValueOnce(new Error("offline"));
+  await send();
+  await screen.findByText("原片段");
+  fireEvent.click(await screen.findByText("重试原请求"));
+  await screen.findByText(/历史刷新失败/);
+  expect(screen.getAllByText("完整回答")).toHaveLength(1);
+  expect(screen.queryByText("重试原请求")).toBeNull();
+  expect(document.querySelector(".chat-messages")).not.toHaveTextContent("原片段");
+  expect(sessionsApi.abort).not.toHaveBeenCalled();
+});
