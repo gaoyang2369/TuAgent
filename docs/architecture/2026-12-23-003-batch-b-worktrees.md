@@ -2,7 +2,7 @@
 
 [任务索引](../progress/README.md) · [批次 A 联合回归](../evidence/quality/2026-12-23-009-batch-a-integration.md) · [验收口径](2026-12-23-001-quality-contract.md)
 
-本指南核对的代码为 `15be3c6`。**待本指南和三个 Plan、Progress 合入本地 main 后再启动开发。** 在原仓库开三个独立本地 Session，分别复制一段。由各 Session 按下文建自己的 Worktree，客户端无需预建。三个专项可以并行，006 负责真实建库和四组基线复验，007 先做离线规则实验。
+**批次 B 已合入 main。** [联合回归与归档](../evidence/quality/2026-12-23-018-batch-b-integration.md)记录了提交与资产位置。以下为当时的开发指令，规划依据为 `15be3c6`，三个 Session 的实际公共基线为 `78e6b3a`。
 
 ## 可直接复制的指令
 

@@ -2,9 +2,11 @@
 
 [实施计划](../plans/2026-12-23-007-evidence-selection.md) · [会话指令](../architecture/2026-12-23-003-batch-b-worktrees.md) · [任务索引](README.md) · P1 · 批次 B
 
-**工作位置**　`perf/2026-12-23-007-evidence-selection` · `../TuAgent-evidence-selection`，基线 `78e6b3a`。
+**开发时工作位置**　`perf/2026-12-23-007-evidence-selection` · `../TuAgent-evidence-selection`，基线 `78e6b3a`。
 
 **起点**　[004 规则基线](../evidence/quality/2026-12-23-008-retrieval-assets.md)可复跑。本次核对 `../TuAgent-assets/reports/batch-a/retrieval-benchmark/round2/public-v2-rules.json`。下列公开样本仅用于排查和回归。
+
+**集成**　[PR #6](https://github.com/gaoyang2369/TuAgent/pull/6) 已合入 main（`35a7989`）。[联合回归与归档](../evidence/quality/2026-12-23-018-batch-b-integration.md)。下文的 `build/` 路径相对本机归档 `../TuAgent-assets/reports/batch-b/007-evidence-selection/`。
 
 ## 子任务
 
@@ -16,7 +18,7 @@
 
 ## 交接
 
-- [规则验收、逐题表和复跑命令](../evidence/quality/2026-12-23-011-evidence-selection.md)。只读资产，正式报告与摘要保留在 `build/selection/`。向量结论另需同版模型和可比报告，未满足时保留待验，不把规则回退计入向量组。
+- [规则验收、逐题表和复跑命令](../evidence/quality/2026-12-23-011-evidence-selection.md)。只读资产，正式报告与摘要保留在 `build/selection/`。006 已完成[冻结四组对照](../evidence/quality/2026-12-23-013-embedding-benchmark.md)。该报告核验既有向量策略，007 的排序与摘录改法仅在规则组试验。
 - 给 010 保留现行 SDK 默认与可选策略。排序出现三道通过转失败，摘录收益限于英文，public-v2 中文支持净增不足。无运行时改动，不需要回退操作。
 
 ### T01～T02 阶段核验
@@ -35,4 +37,4 @@
 
 - 冻结提交 `7e5a39d`，四个划分、两种规则、四种实验完成 872/872 条。原版 218 条与归档除耗时外完全一致。回放核对 1,420 条可见摘录，均能定位到索引原文和对应 PDF 页。每种策略与改法查码 6/6，误收、误拒不变。
 - default 排序在 public-v2 改善 b19，但两组 b08 均丢失前五。default 在 regression 改善 H08-en，退化 H05、H12、H09-en。仅摘录的新增支持为 rules_items 的 d203、D16 和 default 的 D16、H11。组合未避免排序退化。两组 section12 均无支持增益。
-- 专项 33 + 6 项、SDK 全量 248 项和 Ruff 通过。未评真实向量、模型回答和留出集。合入前复核并行分支证据编号及两个索引，按 `build/selection/SHA256SUMS` 归档本地结果。
+- 专项 33 + 6 项、SDK 全量 248 项和 Ruff 通过。未评真实向量、模型回答和留出集。本地报告已按 `build/selection/SHA256SUMS` 核验。
