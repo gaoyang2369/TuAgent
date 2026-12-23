@@ -5,7 +5,12 @@ import math
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import replace
 
-from .messages import AssistantMessage, UserMessage
+from .messages import (
+    AssistantMessage,
+    ToolResultMessage,
+    UserMessage,
+    _validate_history,
+)
 from .model import ContextTransform, ModelMessage, ModelRequest, ModelToolResult
 
 
@@ -50,35 +55,74 @@ def _metadata_fields(data: object) -> Iterator[tuple[str, object]]:
                         yield "pages", numbers
 
 
-def _receipt_summary(content: str, tokens: int) -> str:
-    notice = f"[compacted: original {len(content)} chars (~{tokens} tokens)]"
+def _validate_projection(messages: tuple[ModelMessage, ...]) -> None:
+    """Apply the same ordered batch contract to projected and restored messages."""
+    history = []
+    for message in messages:
+        if isinstance(message, ModelToolResult):
+            history.append(
+                ToolResultMessage(
+                    message.tool_call_id, message.content, message.is_error
+                )
+            )
+        elif isinstance(message, (AssistantMessage, UserMessage)):
+            history.append(message)
+        else:
+            raise ValueError("Invalid model message in transformed context")
+    _validate_history(history)
+
+
+def _receipt_options(content: str) -> Iterator[str]:
+    """Yield complete JSON candidates from detailed to minimal. Plain text yields none."""
     try:
         data = json.loads(content)
     except (ValueError, RecursionError):
-        return content[:256] + "\n" + notice
-    summary: dict[str, object] = {"compacted": True}
-    if isinstance(data, dict):
-        for key in (
-            "status",
-            "table_name",
-            "requested_range",
-            "counts",
-            "event_count",
-            "new_trigger_count",
-            "target_code",
-            "notice",
-        ):
-            if key in data:
-                summary[key] = data[key]
-        source = data.get("source")
-        if isinstance(source, dict) and "table_name" in source:
-            summary["table_name"] = source["table_name"]
+        if not content.lstrip().startswith(("{", "[")):
+            return
+        # Even a malformed or excessively nested payload must never become a prefix.
+        data = None
+    minimum: dict[str, object] = {
+        "compacted": True,
+        "recheck": "引用数值或原文前须重新调用只读工具核实",
+    }
+    fields = data if isinstance(data, dict) else {}
+    if "status" in fields:
+        minimum["status"] = fields["status"]
+    scope = minimum.copy()
+    source = fields.get("source")
+    if isinstance(source, str):
+        scope["source"] = source
+    for obj in (fields, source):
+        if isinstance(obj, dict):
+            for key in ("table_name", "device_id", "device_name", "profile_version"):
+                if key in obj:
+                    scope[key] = obj[key]
+    for key in ("requested_range", "code_field", "target_code", "content_truncated"):
+        if key in fields:
+            scope[key] = fields[key]
+    coverage = fields.get("coverage")
+    if isinstance(coverage, dict) and "status" in coverage:
+        scope["coverage_status"] = coverage["status"]
+
+    summary = scope.copy()
+    for key in ("counts", "event_count", "new_trigger_count", "notice"):
+        if key in fields:
+            summary[key] = fields[key]
 
     # Actual telemetry events and manual hits carry codes/pages inside arrays
     # and citation objects. Never copy excerpts, samples or detail arrays.
     codes: dict[str, None] = {}
     pages: dict[int, None] = {}
+    references = []
     for key, value in _metadata_fields(data):
+        if key == "reference" and isinstance(value, dict) and len(references) < 8:
+            locator = {
+                k: value[k]
+                for k in ("document_number", "edition", "language", "pdf_page")
+                if k in value
+            }
+            if locator and locator not in references:
+                references.append(locator)
         if key in ("code", "codes"):
             for hit in value if isinstance(value, list) else (value,):
                 if isinstance(hit, str) and len(codes) < 32:
@@ -91,7 +135,18 @@ def _receipt_summary(content: str, tokens: int) -> str:
         summary["codes"] = list(codes)
     if pages:
         summary["pages"] = list(pages)
-    return _json(summary)
+    if references:
+        summary["references"] = references
+    yield _json(summary)
+    if summary != scope:
+        yield _json(scope)
+    if scope != minimum:
+        yield _json(minimum)
+
+
+def _receipt_summary(content: str, tokens: int) -> str:
+    notice = f"[compacted: original {len(content)} chars (~{tokens} tokens)]"
+    return next(_receipt_options(content), content[:256] + "\n" + notice)
 
 
 def _protected_results(messages: tuple[ModelMessage, ...]) -> set[int]:
@@ -195,9 +250,26 @@ class TokenBudgetCompactor:
         return size
 
     def _clip_receipt(self, content: str, allowance: int) -> str:
+        # If one receipt cannot cover the whole deficit, keep its smallest
+        # safe representation and continue with the next receipt.
+        best = content
+        best_size = self.count(content)
+        structured = False
+        for candidate in _receipt_options(content):
+            structured = True
+            size = self.count(candidate)
+            if size < best_size:
+                best, best_size = candidate, size
+                if size <= allowance:
+                    break
+        if structured:
+            return best
+
         marker = "[compacted: re-query for details]"
+        if self.count(marker) >= best_size:
+            return content
         if self.count(marker) > allowance:
-            return ""
+            return marker
         low, high = 0, len(content)
         while low < high:
             mid = (low + high + 1) // 2
@@ -227,6 +299,7 @@ class TokenBudgetCompactor:
                 )
             )
         messages = request.messages
+        _validate_projection(messages)
         size = fixed + sum(map(self._message_size, messages))
         if size * self.ratio <= self.trigger:
             return request, size
@@ -281,6 +354,7 @@ class TokenBudgetCompactor:
                     "Protected request content exceeds the input window"
                 )
             messages = tuple(projected)
+        _validate_projection(messages)
         return replace(request, messages=messages), size
 
 
@@ -296,7 +370,9 @@ def compact_tool_results(
         raise ValueError("keep_recent_turns must be a nonnegative integer")
     if type(max_chars) is not int or max_chars < 1:
         raise ValueError("max_chars must be a positive integer")
-    if trigger_chars is not None and (type(trigger_chars) is not int or trigger_chars < 1):
+    if trigger_chars is not None and (
+        type(trigger_chars) is not int or trigger_chars < 1
+    ):
         raise ValueError("trigger_chars must be a positive integer")
 
     preserved = frozenset(preserve_tools)
@@ -306,7 +382,8 @@ def compact_tool_results(
             size = sum(len(message.content) for message in messages)
             size += sum(
                 len(call.arguments)
-                for message in messages if isinstance(message, AssistantMessage)
+                for message in messages
+                if isinstance(message, AssistantMessage)
                 for call in message.tool_calls
             )
             if size <= trigger_chars:
@@ -329,6 +406,13 @@ def compact_tool_results(
             if isinstance(msg, ModelToolResult) and msg.tool_call_id in preserve_ids:
                 continue
             if isinstance(msg, ModelToolResult) and len(msg.content) > max_chars:
+                options = tuple(_receipt_options(msg.content))
+                if options:
+                    candidate = next((s for s in options if len(s) <= max_chars), None)
+                    if candidate is None:
+                        raise ContextWindowExceeded("JSON summary exceeds max_chars")
+                    result[i] = replace(msg, content=candidate)
+                    continue
                 notice = f"\n[compacted from {len(msg.content)} characters]"
                 # A tiny prefix budget must still leave the original length legible.
                 prefix = msg.content[: max(1, max_chars - len(notice))]

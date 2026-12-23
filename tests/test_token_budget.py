@@ -19,6 +19,7 @@ from tuagent import (
     ToolResultMessage,
     TraceRecorder,
     UserMessage,
+    compact_tool_results,
     estimate_tokens,
 )
 from tuagent.context import ContextWindowExceeded
@@ -52,7 +53,9 @@ def compactor(limit, **kwargs):
 def window_sample():
     data = {"status": "ok", "table_name": "motor", "data": "x" * 500}
     return ModelRequest(
-        "", (UserMessage("排查"), batch("query_telemetry"), receipt(json.dumps(data))), ()
+        "",
+        (UserMessage("排查"), batch("query_telemetry"), receipt(json.dumps(data))),
+        (),
     )
 
 
@@ -98,6 +101,87 @@ class ProjectionTests(unittest.TestCase):
                     pass
                 self.assertEqual(sample, snapshot)
 
+    def test_json_hard_limit_and_minimum_summary(self):
+        request = window_sample()
+        view, size = compactor(230).prepare(request)
+        summary = json.loads(view.messages[-1].content)
+        self.assertLessEqual(size, 230)
+        self.assertEqual((summary["status"], summary["table_name"]), ("ok", "motor"))
+        self.assertIn("核实", summary["recheck"])
+        self.assertNotIn("data", summary)
+        with self.assertRaises(ContextWindowExceeded):
+            compactor(60).prepare(request)
+        for limit in range(38, 231):
+            with self.subTest(limit=limit):
+                try:
+                    view, size = compactor(limit).prepare(request)
+                except ContextWindowExceeded:
+                    continue
+                self.assertLessEqual(size, limit)
+                self.assertEqual(json.loads(view.messages[-1].content)["status"], "ok")
+
+    def test_summary_preserves_source_time_coverage_and_citation(self):
+        reference = {"document_number": "G120", "edition": "V3", "pdf_page": 18}
+        scope = {"table_name": "B", "profile_version": "p1"}
+        bounds = {"start_ms": 20, "end_ms": 40}
+        data = {
+            "status": "partial",
+            "source": scope,
+            "coverage": {"status": "no_coverage"},
+            "requested_range": bounds,
+            "hits": [{"reference": reference, "excerpt": "x" * 5000}],
+        }
+        request = ModelRequest("", (batch("read"), receipt(json.dumps(data))), ())
+        for limit in (500, 250):
+            view, size = compactor(limit).prepare(request)
+            result = json.loads(view.messages[-1].content)
+            self.assertLessEqual(size, limit)
+            self.assertEqual(result["requested_range"], bounds)
+            self.assertEqual(result["coverage_status"], "no_coverage")
+            for key in scope:
+                self.assertEqual(result[key], scope[key])
+            if limit == 500:
+                self.assertEqual(result["references"], [reference])
+            self.assertNotIn("excerpt", view.messages[-1].content)
+
+    def test_parallel_results_never_use_an_empty_placeholder(self):
+        data = json.dumps([{"detail": "x" * 500}])
+        request = ModelRequest(
+            "", (batch("read", "read"), receipt(data), receipt(data, 1, error=True)), ()
+        )
+        view, size = compactor(175).prepare(request)
+        self.assertLessEqual(size, 175)
+        self.assertEqual(view.messages[0], request.messages[0])
+        for i, message in enumerate(view.messages[1:]):
+            self.assertEqual(
+                (message.tool_call_id, message.is_error), (str(i), bool(i))
+            )
+            self.assertTrue(json.loads(message.content)["recheck"])
+        with self.assertRaises(ContextWindowExceeded):
+            compactor(100).prepare(request)
+
+    def test_legacy_character_budget_preserves_json(self):
+        messages = window_sample().messages
+        view = compact_tool_results(keep_recent_turns=0, max_chars=100)(messages)
+        self.assertEqual(json.loads(view[-1].content)["status"], "ok")
+        with self.assertRaises(ContextWindowExceeded):
+            compact_tool_results(keep_recent_turns=0, max_chars=10)(messages)
+
+    def test_reject_incomplete_reordered_or_duplicate_pairs(self):
+        for messages in (
+            (batch("read"),),
+            (receipt("orphan"),),
+            (batch("read", "scan"), receipt("second", 1), receipt("first")),
+            (batch("read"), UserMessage("break"), receipt("first")),
+            (
+                AssistantMessage(tool_calls=batch("read").tool_calls * 2),
+                receipt("a"),
+                receipt("b"),
+            ),
+        ):
+            with self.subTest(messages=messages), self.assertRaises(ValueError):
+                compactor(1000).prepare(ModelRequest("", messages, ()))
+
     def test_estimator_counts_cjk_ascii_and_json(self):
         self.assertEqual(
             [estimate_tokens(s) for s in ("", "电机A", "ASCII01234", '{}[]" ')],
@@ -108,7 +192,9 @@ class ProjectionTests(unittest.TestCase):
     def test_prompt_schema_arguments_and_frames_count_even_at_level_zero(self):
         schema = ToolDeclaration("read", "read events", {"type": "object"})
         message = AssistantMessage(tool_calls=(ToolCall("a", "read", '{"x":42}'),))
-        request = ModelRequest("system", (message, receipt("done")), (schema,))
+        request = ModelRequest(
+            "system", (message, ModelToolResult("a", "done", False)), (schema,)
+        )
         budget = compactor(1000)
         projected, raw = budget.prepare(request)
         self.assertIs(projected, request)
@@ -126,7 +212,7 @@ class ProjectionTests(unittest.TestCase):
             separators=(",", ":"),
         )
         self.assertEqual(
-            raw, 4 * 4 + len("systemaread" + '{"x":42}' + "0done" + schema_text)
+            raw, 4 * 4 + len("systemaread" + '{"x":42}' + "adone" + schema_text)
         )
 
     def test_level_one_selects_metadata_and_protects_skill_plan_and_recent_batches(
@@ -170,6 +256,8 @@ class ProjectionTests(unittest.TestCase):
             json.loads(view.messages[6].content),
             {
                 "compacted": True,
+                "recheck": "引用数值或原文前须重新调用只读工具核实",
+                "references": [{"pdf_page": 34}],
                 "status": "ok",
                 "table_name": "motor",
                 "requested_range": [20, 30],
@@ -261,6 +349,20 @@ class RunBudgetTests(unittest.IsolatedAsyncioTestCase):
             len(first.messages[-1].content) - len(second.messages[-1].content), 100
         )
         self.assertEqual(agent.history[:-1], history)
+
+    async def test_tiny_receipt_window_stops_before_provider_and_can_resume(self):
+        user, calls, result = window_sample().messages
+        history = (user, calls, ToolResultMessage("0", result.content))
+        model = ScriptedModel(ModelReply(AssistantMessage("ok")))
+        agent = Agent(model, history=history, transform_context=compactor(60))
+        self.assertEqual(
+            (await agent.continue_run()).error_code, "context_window_exceeded"
+        )
+        self.assertFalse(model.requests)
+        self.assertEqual(agent.history, history)
+        resumed = Agent(model, history=agent.history, transform_context=compactor(230))
+        self.assertEqual((await resumed.continue_run()).status, "completed")
+        self.assertEqual(resumed.history[:-1], history)
 
     async def test_impossible_fixed_prompt_stops_before_provider(self):
         model = ScriptedModel()

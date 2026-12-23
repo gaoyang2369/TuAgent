@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import uuid4
 
-from .context import ContextWindowExceeded, TokenBudgetCompactor
+from .context import ContextWindowExceeded, TokenBudgetCompactor, _validate_projection
 from .events import EventHandler, RunEvent, RunEventKind
 from .messages import (
     AssistantMessage,
@@ -30,7 +30,6 @@ from .model import (
     ModelReply,
     ModelRequest,
     ModelTextDelta,
-    ModelToolResult,
     ModelUsage,
     _project_message,
 )
@@ -243,8 +242,7 @@ class _RunLoop:
                 "Context transform must return a sequence of model messages"
             )
         messages = tuple(transformed)
-        if not all(_valid_model_message(message) for message in messages):
-            raise ValueError("Invalid model message in transformed context")
+        _validate_projection(messages)
         return replace(request, messages=messages), 0
 
     async def _run_turn(self, turn: int) -> _Outcome | None:
@@ -660,24 +658,6 @@ def _reply_error(reply: ModelReply) -> str | None:
     if reply.stop_reason == "tool_calls" and not message.tool_calls:
         return "invalid_stop_reason"
     return _tool_call_error(message.tool_calls)
-
-
-def _valid_model_message(message: ModelMessage) -> bool:
-    if isinstance(message, ModelToolResult):
-        return (
-            isinstance(message.tool_call_id, str)
-            and bool(message.tool_call_id.strip())
-            and isinstance(message.content, str)
-            and type(message.is_error) is bool
-        )
-    return (
-        isinstance(message, (UserMessage, AssistantMessage))
-        and isinstance(message.content, str)
-        and (
-            not isinstance(message, AssistantMessage)
-            or _tool_call_error(message.tool_calls) is None
-        )
-    )
 
 
 def _can_continue(history: Sequence[Message]) -> bool:
