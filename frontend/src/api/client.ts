@@ -8,6 +8,7 @@ export class ApiError extends Error {
     public code: string,
     message: string,
     public request_id?: string,
+    public runId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -22,6 +23,7 @@ export async function responseError(response: Response): Promise<ApiError> {
     data?.error?.request_id ||
       response.headers.get("X-Request-Id") ||
       undefined,
+    data?.error?.details?.run_id,
   );
 }
 let refreshFlight: Promise<void> | null = null;

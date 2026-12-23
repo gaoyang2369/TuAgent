@@ -218,6 +218,34 @@ function Conversation({ id, ...props }: ConversationProps & { id: string }) {
   return <ActiveConversation initial={detail.data} {...props} />;
 }
 
+type RunRequest = {
+  userId: string;
+  sessionId: string;
+  key: string;
+  text: string | null;
+  source: string | null;
+  draftVersion: number;
+};
+type PendingRun = { runId?: string; request?: RunRequest; running?: boolean };
+
+function isAccessError(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+
+// An empty delta or a committed tool batch alone cannot establish the outcome.
+async function readRunStatus(history: ChatSession, runId?: string, signal?: AbortSignal) {
+  if (!runId) return;
+  if (history.messages.some(m => m.run_id === runId && m.role === "assistant" &&
+    !m.tool_calls_json?.length && m.content.trim())) return "answered";
+  try {
+    const trace = await sessionsApi.trace(runId, signal);
+    if (trace.run_id === runId && trace.session_id === history.id) return trace.status;
+  } catch (error) {
+    if (isAccessError(error)) throw error;
+    // A failed optional status read leaves the result unknown.
+  }
+}
+
 const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [], older_cursor: null, latest_cursor: null };
 function ActiveConversation({
   initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, collapseSidebar, onToggleSidebar, onRunning, onChanged, onManage, renamed,
@@ -253,6 +281,7 @@ function ActiveConversation({
   useEffect(() => {
     if (typeof prefill !== "string" || !prefill.trim() || prefilled.current === location.key) return;
     prefilled.current = location.key;
+    draftVersion.current++;
     setPrompt(displayDeviceText(prefill));
     composer.current?.focus();
     void navigate(location.pathname + location.search, { replace: true, state: null });
@@ -265,6 +294,8 @@ function ActiveConversation({
     [runError, setRunError] = useState<unknown>();
   const activeControl = useRef<ReturnType<typeof createRunControl> | null>(null);
   const followBottom = useRef(true);
+  const [pending, setPending] = useState<PendingRun>();
+  const [confirmed, setConfirmed] = useState(false);
   const [accessError, setAccessError] = useState<ApiError>();
   const anchor = useRef<{ element: Element; top: number } | null>(null);
   const openAtTail = useRef(!!initial.older_cursor);
@@ -346,9 +377,9 @@ function ActiveConversation({
     return () => window.removeEventListener("beforeunload", warn);
   }, [running]);
   const creating = useRef(false);
-  const voiceInputVersion = useRef(0);
+  const draftVersion = useRef(0);
   function submitVoice(text: string, source?: string) {
-    voiceInputVersion.current++;
+    draftVersion.current++;
     setPrompt(text);
     void run(text, source);
   }
@@ -364,7 +395,19 @@ function ActiveConversation({
     }, 0);
     return () => clearTimeout(timer);
   }, [voiceNonce, user, voice.assistant]);
-  async function syncHistory(reason: "older" | "settled" | "manual", id = session.id, signal?: AbortSignal) {
+  function denyAccess(error: unknown) {
+    if (!isAccessError(error)) return false;
+    setPending(undefined);
+    setAccessError(error);
+    return true;
+  }
+  function clearSubmitted(request: RunRequest) {
+    if (request.text !== null && request.draftVersion === draftVersion.current) setPrompt("");
+  }
+  async function syncHistory(
+    reason: "older" | "settled" | "manual" | "confirm",
+    id = session.id, signal?: AbortSignal, check = reason === "manual" ? pending : undefined,
+  ) {
     const older = reason === "older";
     try {
       const updated = await refreshHistory({ ...session, id }, older ? "older" : "newer", signal);
@@ -373,31 +416,56 @@ function ActiveConversation({
         const element = reading.current?.querySelector(".message");
         if (element) anchor.current = { element, top: element.getBoundingClientRect().top };
       }
+      const status = check && !updated.replaced ? await readRunStatus(updated, check.runId, signal) : undefined;
+      signal?.throwIfAborted();
+      if (!mounted.current) return;
       setSession(updated);
       if (older && !updated.replaced) return;
+      if (updated.replaced) {
+        setPending(undefined);
+        setConfirmed(false);
+        setRunError(undefined);
+      } else if (check) {
+        const { runId, request } = check;
+        const answered = status === "answered";
+        if (answered || status === "completed" || status === "cancelled" || status === "failed") {
+          setPending(undefined);
+          if (request) clearSubmitted(request);
+          setConfirmed(answered);
+          if (answered) setRunError(undefined);
+          else if (status === "completed") setRunError(new Error("运行已完成，请刷新会话读取回答。"));
+          else setRunError(new Error(status === "cancelled" ? "运行已取消。" : "运行失败。"));
+        } else {
+          const stillRunning = status === "running";
+          const retry = !stillRunning && request?.source === updated.default_source;
+          setPending({ runId, request: retry ? request : undefined, running: stillRunning });
+          setRunError(new Error(stillRunning ? "会话仍在运行，请稍后刷新。" : "连接已断开，运行结果尚未确认。"));
+          // Keep partial text when the automatic read added nothing.
+          if (reason === "confirm" && updated.messages.length === session.messages.length) return;
+        }
+      } else if (reason === "manual") setRunError(undefined);
       setLivePrompt("");
       setLive(false);
-      if (reason === "manual" || updated.replaced) {
+      if (reason === "manual" || reason === "confirm" || updated.replaced) {
         openAtTail.current = updated.replaced;
         setTurns({}); setTools([]); setActiveRun(undefined);
         clearCloseTimer(); setPlan(undefined); setToolTurns([]); setDurationMs(undefined);
         setRunStatus("running"); setLiveGoal(""); setSelectedProcess(null);
         setInspectorVisible(false); manualPanel.current = false; setCitation(null);
         activeControl.current = null;
-        setCanContinue(!!conversationView(updated.messages).timeline.at(-1)?.interrupted);
-        setRunError(undefined);
+        setCanContinue(status !== "running" && !!conversationView(updated.messages).timeline.at(-1)?.interrupted);
       }
       onChanged();
     } catch (error) {
-      if (mounted.current && error instanceof ApiError && [403, 404].includes(error.status)) {
-        setAccessError(error);
-      }
+      if (mounted.current) denyAccess(error);
       throw error;
     }
   }
-  async function run(text: string | null, source = session.default_source) {
-    if (controller.current || creating.current || action.busy) return;
-    const submittedVersion = voiceInputVersion.current;
+  async function run(text: string | null, source = session.default_source, retry?: RunRequest) {
+    if (controller.current || creating.current || action.busy || accessError || !user) return;
+    if (retry && (retry !== pending?.request || retry.sessionId !== session.id ||
+      retry.userId !== user.id || retry.text !== text || retry.source !== source)) return;
+    const submittedVersion = draftVersion.current;
     let sessionId = session.id;
     if (!sessionId) {
       if (!text) return;
@@ -414,7 +482,13 @@ function ActiveConversation({
       if (!mounted.current) return;
       if (!sessionId) { onRunning(false); return; }
     }
-    const key = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    if (useAuth.getState().user?.id !== user.id) return;
+    const request = retry ?? {
+      userId: user.id, sessionId, text, source, draftVersion: submittedVersion,
+      key: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    };
+    setPending(undefined);
+    setConfirmed(false);
     const control = createRunControl((error) => { if (mounted.current && activeControl.current === control) setRunError(error); });
     activeControl.current = control;
     const abort = control.controller;
@@ -435,25 +509,34 @@ function ActiveConversation({
     onRunning(true);
     setRunError(undefined);
     setCanContinue(false);
-    setLivePrompt(text || "");
+    setLivePrompt(retry ? "" : text || "");
     setTurns({});
     setTools([]);
     setActiveRun(undefined);
-    let ended = false;
-    let completedRun: string | undefined;
+    let terminal: string | undefined;
+    let runId = retry ? pending?.runId : undefined;
+    let failure: unknown;
     try {
       await streamRun(
         sessionId,
         text,
         (event) => {
-          if (event.event === "run_start") control.start(event.data.run_id);
+          if (event.event === "run_start" && !event.data.replayed) control.start(event.data.run_id);
           if (event.event === "run_end") control.end();
-          if (!mounted.current || activeControl.current !== control) return;
+          if (!mounted.current || activeControl.current !== control || terminal) return;
           if (abort.signal.aborted && event.event !== "run_end") return;
           const data = event.data;
+          runId ??= data.run_id;
           switch (event.event) {
             case "run_start":
-              setActiveRun(data.run_id);
+              runId = data.run_id;
+              setActiveRun(runId);
+              if (event.data.replayed) {
+                control.end();
+                // Replays omit tool frames. Do not overlay a second copy on persisted content.
+                setLive(!session.messages.some(m => m.run_id === runId));
+                setLivePrompt("");
+              } else setLivePrompt(text || "");
               break;
             case "turn_start":
               break;
@@ -515,8 +598,7 @@ function ActiveConversation({
               break;
             }
             case "run_end":
-              ended = true;
-              if (event.data.status === "completed") completedRun = event.data.run_id;
+              terminal = event.data.status;
               setRunStatus(event.data.status === "completed" ? "completed" : "interrupted");
               setDurationMs(event.data.duration_ms);
               setCanContinue(event.data.can_continue);
@@ -533,22 +615,51 @@ function ActiveConversation({
           }
         },
         abort.signal,
-        key,
+        request.key,
       );
-      if (abort.signal.aborted) throw new DOMException("Aborted", "AbortError");
-      if (!ended)
-        throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
-      // A new spoken draft can arrive while this run is still streaming.
-      if (text !== null && submittedVersion === voiceInputVersion.current) setPrompt("");
-      await syncHistory("settled", sessionId, abort.signal);
-    } catch (e) {
-      if (mounted.current) {
-        setRunError(abort.signal.aborted ? new Error("已停止生成。请刷新会话结算状态后继续分析。") : e);
-        if (!completedRun || abort.signal.aborted) setRunStatus("interrupted");
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      if (!mounted.current || useAuth.getState().user?.id !== user.id) return;
+      if (terminal) {
+        clearSubmitted(request);
+        await syncHistory("settled", sessionId, abort.signal);
+        return;
+      }
+      setRunStatus("interrupted");
+      if (abort.signal.aborted) {
+        setRunError(new Error("已停止生成。请刷新会话结算状态后继续分析。"));
+        return;
+      }
+      // EOF must not send abort, even if the confirmation read is cancelled.
+      control.end();
+      if (denyAccess(failure)) return;
+      if (failure instanceof ApiError && failure.status < 500) {
+        setLive(false);
+        setLivePrompt("");
+        if (failure.code === "SESSION_BUSY") {
+          setRunError(new Error("会话正在运行，请稍后刷新会话结算状态。"));
+          if (failure.runId) setPending({ runId: failure.runId, running: true });
+        } else if (failure.code === "IDEMPOTENCY_CONFLICT") {
+          setRunError(new Error("原请求与运行记录冲突，已停止重试。请刷新会话核对。"));
+        } else setRunError(failure);
+        return;
+      }
+      const check = { runId, request };
+      setPending(check);
+      await syncHistory("confirm", sessionId, abort.signal, check);
+    } catch {
+      if (!mounted.current) return;
+      if (terminal) {
+        const label = terminal === "completed" ? "已完成" : terminal === "cancelled" ? "已取消" : "失败";
+        setRunError(new Error(`运行${label}，历史刷新失败，请刷新会话结算状态。`));
+      } else {
+        if (abort.signal.aborted) setPending(undefined);
+        setRunError(new Error("连接已断开，运行结果尚未确认。读取失败，请稍后刷新。"));
       }
     } finally {
-      // EOF does not authorize cancelling a server run that may still be settling.
-      if (!abort.signal.aborted) activeControl.current = null;
+      activeControl.current = null;
       controller.current = null;
       if (mounted.current) {
         setRunning(false);
@@ -657,7 +768,7 @@ function ActiveConversation({
           )}
           {view.timeline.map(({ message, processId, interrupted }) => {
             if (interrupted) return <div className="interrupted-run" key={`interrupted:${interrupted.runId}`}>
-              分析已中断，尚无最终回答。
+              {pending?.running && pending.runId === interrupted.runId ? "分析仍在进行。" : "分析已中断，尚无最终回答。"}
               {!!interrupted.steps.length && <button className="process-link" onClick={() => openProcess(interrupted.runId)}>{processLabel(interrupted)}</button>}
             </div>;
             if (!message) return null;
@@ -675,6 +786,7 @@ function ActiveConversation({
             {!running && <AnswerActions content={liveAnswer} sources={sources} />}
           </article>}
           {running && !liveAnswer && <Loading text={display(plan?.steps.find((step) => step.status === "in_progress")?.title || "正在分析设备问题…")} />}
+          {confirmed && <p role="status">已从会话历史确认本次回答。</p>}
           <ErrorNotice error={runError} />
           {!running && !!runError && (
             <button
@@ -683,6 +795,15 @@ function ActiveConversation({
             >
               刷新会话结算状态
             </button>
+          )}
+          {!running && pending?.request && pending.request.source === session.default_source && (
+            <div>
+              <p>重试将重新提交{pending.request.text === null ? "上次续跑请求" : "原问题"}，保留新草稿。若原请求未被记录，可能首次执行并产生用量。</p>
+              <button disabled={action.busy} onClick={() => {
+                const original = pending.request;
+                if (original) void run(original.text, session.default_source, original);
+              }}>重试原请求</button>
+            </div>
           )}
           {canContinue && !running && (
             <div>
@@ -698,6 +819,7 @@ function ActiveConversation({
             onChange={(changes) => {
               if (!session.id) { setSession((value) => ({ ...value, ...changes })); return; }
               void action.run(async () => {
+                setPending(undefined);
                 const changed = await sessionsApi.update(session.id, changes);
                 setSession((value) => ({ ...value, ...changed })); onChanged();
               });
@@ -712,7 +834,7 @@ function ActiveConversation({
             placeholder="描述设备现象，或输入故障代码…"
             value={prompt}
             disabled={running || action.busy}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => { draftVersion.current++; setPrompt(e.target.value); }}
             onKeyDown={(e) => {
               if (
                 e.key === "Enter" &&
