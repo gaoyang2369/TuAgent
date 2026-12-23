@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 from pypdf import PdfWriter
-from test_auth_and_isolation import account, bearer
+from sqlalchemy import select
+from test_auth_and_isolation import account, assert_error, bearer
 from test_conversations import RECORD, events, session
 from test_manuals import pdf, ready, upload
 from test_rbac_device_scope import FIRST as A
@@ -26,6 +27,7 @@ from tuagent import (
 )
 from tuagent.telemetry import tools as telemetry_tools
 
+from app.models.tables import DiagnosisRecord, Message, RunTrace, Session
 from app.services import agent_factory
 
 USAGE = ModelUsage(3, 2, 5)
@@ -356,3 +358,146 @@ async def test_citation_and_archive(client, app, offline):
         CITATION in archived["markdown_report"]
         and "2025" not in archived["markdown_report"]
     )
+
+
+async def snapshot(app):
+    # Compare the isolated database directly, even after the API stops serving history.
+    async with app.state.sessions() as db:
+        return [
+            (await db.execute(query)).all()
+            for query in (
+                select(
+                    Session.id, Session.message_count, Session.total_tokens
+                ).order_by(Session.id),
+                select(
+                    Message.id, Message.run_id, Message.seq_no, Message.content
+                ).order_by(Message.id),
+                select(
+                    DiagnosisRecord.id,
+                    DiagnosisRecord.run_id,
+                    DiagnosisRecord.record_json,
+                ).order_by(DiagnosisRecord.id),
+                select(
+                    RunTrace.run_id,
+                    RunTrace.status,
+                    RunTrace.turns_count,
+                    RunTrace.tool_calls_count,
+                    RunTrace.total_tokens,
+                    RunTrace.estimated_cost_usd,
+                ).order_by(RunTrace.run_id),
+            )
+        ]
+
+
+async def test_private_history_and_revocation(client, app, offline):
+    app.state.settings.enable_run_flight_recorder = True
+    pair = await account(client, devices=[A, B])
+    owner = bearer(pair)
+    other = bearer(await account(client, "other", devices=[B]))
+    admin = bearer(await account(client, "manager", role="admin"))
+    user_path = "admin/users/" + pair["user"]["id"]
+    manual = await private_edition(client, app, owner)
+    original = await session(client, owner, manual_scope="private")
+    key = {"Idempotency-Key": "private"}
+    prompt = "给 3# 核对 F30002 原因并归档"
+    model = offline(
+        invoke("lookup", "lookup_drive_code", **EDITION),
+        invoke("cause", "search_manual", query="原因", **EDITION),
+        invoke("submit", "submit_diagnosis_record", **MANUAL_RECORD),
+        answer("已归档，见 Drive，2026，PDF 第 2 页。"),
+        answer("请指定设备。"),
+        invoke("lookup", "lookup_drive_code", **EDITION),
+        answer("未找到私有手册。"),
+        answer("上次引用 Drive，2026，PDF 第 2 页。"),
+    )
+    detail, _, frames = await turn(
+        client,
+        original,
+        owner | key,
+        model,
+        prompt,
+        f"已归档，见 {CITATION}。",
+        "lookup_drive_code",
+        "search_manual",
+        "submit_diagnosis_record",
+        label="scope/1 U1",
+    )
+    rid = frames[0][1]["run_id"]
+    record = "diagnoses/" + detail["diagnosis_records"][0]["id"]
+    replay = f"runs/{rid}/replay"
+    trace = f"runs/{rid}/trace"
+    stamp = (await client.get(trace, headers=owner)).json()["spans_json"][
+        "access_scope"
+    ]
+    assert stamp["used"] == [B] and set(stamp["allowed"]) == {A, B}
+    assert CLAIM["quote"] in (await client.get(replay, headers=owner)).text
+    assert CLAIM["quote"] in (await client.get(record, headers=owner)).text
+    new = await session(client, owner, manual_scope="global")
+    await turn(client, new, owner, model, "看电压", "请指定设备。", label="scope/1 S2")
+    assert model.requests[4].messages == (UserMessage("看电压"),)
+    foreign = await session(client, other, manual_scope="private")
+    other_detail, (empty,), _ = await turn(
+        client,
+        foreign,
+        other,
+        model,
+        "核对 F30002",
+        "未找到私有手册。",
+        "lookup_drive_code",
+        label="scope/1 S3",
+    )
+    assert model.requests[5].messages == (UserMessage("核对 F30002"),)
+    assert empty["details_json"]["status"] == "empty_index"
+    assert CLAIM["quote"] not in json.dumps(other_detail)
+    assert_error(
+        await client.get("manuals/" + manual["id"], headers=other), 404, "NOT_FOUND"
+    )
+    await turn(
+        client,
+        original,
+        owner,
+        model,
+        "刚才是哪页？",
+        f"上次引用 {CITATION}。",
+        label="scope/1 U2",
+    )
+    assert model.requests[7].messages == (
+        *model.requests[3].messages,
+        AssistantMessage(f"已归档，见 {CITATION}。"),
+        UserMessage("刚才是哪页？"),
+    )
+    before = await snapshot(app)
+
+    async def denied(auth, status, code):
+        for method, endpoint, headers, body in [
+            ("GET", original, auth, None),
+            ("GET", record, auth, None),
+            ("GET", record + "/export", auth, None),
+            ("GET", replay, auth, None),
+            ("POST", original + "/continue", auth, None),
+            ("POST", original + "/runs", auth, {"prompt": "继续"}),
+            ("POST", original + "/runs", auth | key, {"prompt": prompt}),
+        ]:
+            response = await client.request(
+                method, endpoint, headers=headers, json=body
+            )
+            assert_error(response, status, code)
+            assert CLAIM["quote"] not in response.text
+        metadata = await client.get(trace, headers=auth)
+        assert CLAIM["quote"] not in metadata.text and CITATION not in metadata.text
+        assert len(model.requests) == 8
+        assert await snapshot(app) == before
+        assert await used(client, owner) == 30 and await used(client, other) == 10
+
+    assert_error(await client.get(trace, headers=other), 404, "NOT_FOUND")
+    await denied(other, 404, "NOT_FOUND")
+    changed = await client.put(
+        user_path + "/devices", headers=admin, json={"table_names": [A]}
+    )
+    assert changed.json()["assigned_devices"] == [A]
+    await denied(owner, 403, "FORBIDDEN")
+    assert (await client.get("diagnoses", headers=owner)).json()["total"] == 0
+    assert (await client.get(new, headers=owner)).status_code == 200
+    changed = await client.patch(user_path, headers=admin, json={"role": "guest"})
+    assert changed.json()["role"] == "guest"
+    await denied(owner, 403, "FORBIDDEN")
