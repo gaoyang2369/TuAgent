@@ -1,22 +1,32 @@
-"""Evaluate the retained manual retrieval modes through search_manual."""
+"""Run retrieval-v3 on public frozen inputs through the SDK manual tools."""
 
 import argparse
 import asyncio
 import hashlib
 import json
-import math
 import os
+import platform
+import subprocess
 import time
-from collections import Counter, defaultdict
+import uuid
+from collections import Counter
+from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
-from evaluate import evidence_sources, grade, normalize
+import tuagent
 from tuagent import ToolCall, ToolRegistry
 from tuagent.manual import EvidenceOptions, RankingOptions, register_manual_tools
-from tuagent.manual.index import read_index, read_manuals
-from tuagent.manual.vectors import OllamaEmbedder, corpus
 from tuagent.tools import ToolExecutor
 
+if __package__:
+    from .benchmark_assets import shared_assets, vector_assets
+    from .benchmark_metrics import base_row, execution_error, paired, score, summarize
+    from .recount import lf_sha, read_json
+else:
+    from benchmark_assets import shared_assets, vector_assets
+    from benchmark_metrics import base_row, execution_error, paired, score, summarize
+    from recount import lf_sha, read_json
 
 HERE = Path(__file__).parent
 DATA = HERE / "questions_v2.json"
@@ -29,49 +39,16 @@ ARMS = {
 }
 
 
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf8"))
-
-
-def lf_sha(path):
-    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-
-
-def file_sha(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def label_ids(index_dir, dataset):
-    by_location = defaultdict(list)
-    with read_index(index_dir) as db:
-        documents = corpus(db, read_manuals(db))
-        for sid, (manual, row) in zip(documents.ids, documents.passages, strict=True):
-            if manual.sha256 == dataset["pdf_sha256"]:
-                by_location[(row["code"], row["kind"], row["page"])].append(
-                    (sid, normalize(row["text"]))
-                )
-    labels = {}
-    for case in dataset["questions"]:
-        groups = []
-        for group in case.get("evidence", []):
-            ids = {
-                sid
-                for code, kind, page, phrase in group
-                for sid, original in by_location[code, kind, page]
-                if normalize(phrase) in original
-            }
-            if not ids:
-                raise ValueError(
-                    f"Missing PDF evidence in the frozen corpus for {case['id']}"
-                )
-            groups.append(ids)
-        labels[case["id"]] = groups
-    return labels, documents.sha256
-
-
-def complete(hits, evidence_groups):
-    return bool(evidence_groups) and all(hits & group for group in evidence_groups)
+VECTOR_ARMS = {"frozen_rrf", "fusion"}
+EVIDENCE = EvidenceOptions(depth=20, min_anchors=2, fallback=False)
+RANKING = RankingOptions(
+    depth=12,
+    rrf_k=20,
+    vector_weight=1.5,
+    vector_min_similarity=0.70,
+    rrf_min_similarity=0.75,
+)
+WARM = {"id": "warm", "slice": "warmup", "query": "减速时直流母线过压有哪些原因？"}
 
 
 class CountedEmbedder:
@@ -94,7 +71,8 @@ class CountedEmbedder:
             self.ms[key] += (time.perf_counter() - start) * 1000
 
     def digest(self):
-        return self._call("tags", self.source.digest)
+        self.live_digest = self._call("tags", self.source.digest)
+        return self.live_digest
 
     def embed(self, texts):
         return self._call("embed", self.source.embed, texts)
@@ -155,87 +133,94 @@ def reg_cases():
     return [dict(case, split="regression") for case in cases]
 
 
-def nearest(times, fraction):
-    return (
-        round(sorted(times)[math.ceil(fraction * len(times)) - 1], 3) if times else None
-    )
+def checksum(obj):
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
 
 
-def summarize(rows):
-    search = [r for r in rows if r["slice"] != "lookup"]
-    completed = [r for r in search if not r["is_error"]]
-    positive = [r for r in search if r["expected_status"] == "ok"]
-    chinese = [r for r in positive if r["slice"] == "zh_no_code"]
-    hard = [r for r in search if r["slice"] == "hard_negative"]
-    lookups = [r for r in rows if r["slice"] == "lookup"]
-    counts = Counter()
-    for row in search:
-        counts.update(row["requests"])
-    return {
-        "attempted": len(search),
-        "completed": len(completed),
-        "lookup_passed": sum(
-            r["status_ok"] and (r["expected_status"] != "ok" or r["support_rank"] == 1)
-            for r in lookups
-        ),
-        "lookup_attempted": len(lookups),
-        "zh_attempted": len(chinese),
-        "zh_rule_hit20": sum(r["candidate_hit20"].get("rules", False) for r in chinese),
-        "zh_vector_hit20": sum(
-            r["candidate_hit20"].get("vector", False) for r in chinese
-        ),
-        "zh_union_hit20": sum(r["candidate_hit20"]["union"] for r in chinese),
-        "zh_hit1": sum(r["retrieval_rank"] == 1 for r in chinese),
-        "zh_hit5": sum(r["retrieval_rank"] is not None for r in chinese),
-        "zh_support5": sum(r["support_rank"] is not None for r in chinese),
-        "answerable": len(positive),
-        "hit1": sum(r["retrieval_rank"] == 1 for r in positive),
-        "hit5": sum(r["retrieval_rank"] is not None for r in positive),
-        "support5": sum(r["support_rank"] is not None for r in positive),
-        "false_refusal": sum(
-            r["status"] == "no_results" and not r["is_error"] for r in positive
-        ),
-        "excerpt_insufficient": sum(r["excerpt_insufficient"] for r in positive),
-        "hard_false_accept": sum(r["false_hit"] for r in hard),
-        "hard_attempted": len(hard),
-        "hard_completed": sum(not r["is_error"] for r in hard),
-        "wrong_code1": sum(r["wrong_code_at_1"] for r in positive),
-        "wrong_page1": sum(r["wrong_page_at_1"] for r in positive),
-        "wrong_code5": sum(r["wrong_code_in_5"] for r in positive),
-        "wrong_page5": sum(r["wrong_page_in_5"] for r in positive),
-        "scope_failures": sum(r["scope_failure"] for r in search),
-        "timeouts": sum(r["timeout"] for r in search),
-        "fallbacks": sum(bool(r["fallback"]) for r in search),
-        "requests": dict(counts),
-        "p50_ms": nearest([r["ms"] for r in search], 0.50),
-        "p95_ms": nearest([r["ms"] for r in search], 0.95),
-    }
+def selection(split, ids):
+    dataset = read_json(DATA)
+    if split == "regression":
+        questions = reg_cases()
+    elif split == "section12":
+        questions = read_json(HERE / "section12_questions.json")
+    else:
+        key = "blind" if split == "public-v2" else split
+        questions = [c for c in dataset["questions"] if c["split"] == key]
+    selected = [c for c in questions if not ids or c["id"] in ids]
+    if not selected or (ids and len(selected) != len(ids)):
+        raise ValueError("Unknown or duplicate case for split")
+    dataset["questions"] = selected
+    return dataset
 
 
-async def run_arm(arm, settings, index, dataset, cases, ids, sources):
-    mode = ARMS[arm]
-    evidence = EvidenceOptions()
-    counted = None
-    if mode in {"rrf", "evidence_rrf"}:
-        counted = CountedEmbedder(
-            OllamaEmbedder(
-                settings["ollama_url"],
-                settings["embedding_model"],
-                settings["embedding_timeout"],
-                threads=settings["embedding_threads"],
-            )
+def git_info():
+    def git(*args):
+        return subprocess.check_output(
+            ["git", *args], cwd=HERE, stderr=subprocess.DEVNULL
         )
-    registry = ToolRegistry()
-    register_manual_tools(
-        registry,
-        index_dir=index,
-        mode=mode,
-        evidence=evidence,
-        embedder=counted,
-        ranking=RankingOptions(),
-        trace_candidates=True,
-    )
-    executor = ToolExecutor(registry)
+
+    try:
+        status = git("status", "--porcelain")
+        return {
+            "commit": git("rev-parse", "HEAD").decode().strip(),
+            "dirty": bool(status),
+            "diff_sha256": hashlib.sha256(git("diff", "HEAD") + status).hexdigest(),
+        }
+    except (OSError, subprocess.CalledProcessError):
+        return {"unavailable": True}
+
+
+def parameters(arm, threads):
+    config = {
+        "mode": ARMS[arm],
+        "fallback_to_rules": False,
+        "limit": 5,
+        "candidate_budget": 20,
+        "warmup_requests": 1,
+    }
+    if arm == "frozen_rrf":
+        config["ranking"] = asdict(RANKING)
+    if arm in {"fusion", "rules_items"}:
+        config["evidence"] = asdict(EVIDENCE)
+    if arm == "fusion":
+        config["ranking"] = {"depth": EVIDENCE.depth, "rrf_k": 20, "vector_weight": 1}
+    if arm in VECTOR_ARMS:
+        config["embedding"] = {
+            "timeout_seconds": 10,
+            "threads": threads,
+            "digest_ttl_seconds": 0,
+            "circuit_threshold": 3,
+            "circuit_recovery_seconds": 60,
+        }
+    return config
+
+
+async def run_arm(arm, settings, index, dataset, checked, errors, client):
+    mode = ARMS[arm]
+    labels, sources = checked[1:] if checked else ({}, {})
+    warm = None
+    rows = []
+    counted = CountedEmbedder(client) if client else None
+    if not errors:
+        if (arm in VECTOR_ARMS) != bool(counted):
+            raise ValueError("Invalid embedder for benchmark arm")
+        registry = ToolRegistry()
+        register_manual_tools(
+            registry,
+            index_dir=index,
+            mode=mode,
+            evidence=EVIDENCE,
+            embedder=counted,
+            ranking=RANKING,
+            trace_candidates=True,
+            fallback_to_rules=False,
+            digest_ttl_seconds=0,
+            circuit_failure_threshold=3,
+            circuit_recovery_seconds=60,
+        )
+        executor = ToolExecutor(registry)
 
     async def invoke(case):
         if counted:
@@ -243,7 +228,9 @@ async def run_arm(arm, settings, index, dataset, cases, ids, sources):
         tool = case.get("tool", "search_manual")
         args = dict(dataset["scope"])
         if tool == "search_manual":
-            args.update(query=case["query"], section=dataset["section"], limit=5)
+            args.update(
+                query=case["query"], section=dataset["section"], limit=settings["limit"]
+            )
         args.update(case.get("args", {}))
         start = time.perf_counter()
         result = await executor.execute(
@@ -253,109 +240,197 @@ async def run_arm(arm, settings, index, dataset, cases, ids, sources):
         try:
             payload = json.loads(result.content)
         except json.JSONDecodeError:
-            payload = {"status": result.error_code, "message": result.content}
-        return result, payload, ms
-
-    warmup, warm_payload, warm_ms = await invoke(
-        {"id": "warm", "query": "减速时直流母线过压有哪些原因？"}
-    )
-    rows = []
-    for case in cases:
-        result, payload, ms = await invoke(case)
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
         trace = (result.details or {}).get("ranking_diagnostics", {})
-        routes = {
-            stage: {
-                h["passage_id"] for group in trace.get(stage, []) for h in group[:20]
-            }
-            for stage in ("rules", "vector")
-        }
-        routes["union"] = set().union(*routes.values())
-        required = ids[case["id"]]
-        scored = grade(case, payload, dataset, sources)
-        if case.get("tool") != "lookup_drive_code":
-            scored["retrieval_rank"] = next(
-                (
-                    n
-                    for n in range(1, min(5, len(scored["hits"])) + 1)
-                    if complete(
-                        {
-                            h.get("passage_id")
-                            for h in scored["hits"][:n]
-                            if h["assessment"]["scope_ok"]
-                        },
-                        required,
-                    )
-                ),
-                None,
-            )
-            scored["excerpt_insufficient"] = (
-                scored["retrieval_rank"] is not None and scored["support_rank"] is None
-            )
-        failures = [
-            *trace.get("failures", {}).values(),
-            payload.get("vector_error", ""),
-        ]
         requests = dict(counted.counts) if counted else {}
-        rows.append(
-            {
-                "id": case["id"],
-                "query": case.get("query"),
-                "group": case["group"],
-                "slice": case["slice"],
-                "ms": ms,
-                "is_error": result.is_error,
-                "timeout": any("timeout" in code for code in failures),
-                "fallback": payload.get("fallback_reason"),
-                "requests": requests,
-                "http_ms": {
-                    k: round(v, 3) for k, v in (counted.ms if counted else {}).items()
-                },
-                "candidate_hit20": {
-                    route: complete(found, required) for route, found in routes.items()
-                },
-                "trace": trace,
-                **scored,
-            }
+        error = execution_error(mode, case, payload, trace, result, requests)
+        row = base_row(case, labels.get(case["id"], []), error)
+        row.update(
+            status=payload.get("status"),
+            requested_mode=None if tool == "lookup_drive_code" else mode,
+            actual_mode=payload.get("actual_mode"),
+            fallback=payload.get("fallback_reason"),
+            ms=ms,
+            requests=requests,
+            http_ms={
+                k: round(v, 3) for k, v in (counted.ms if counted else {}).items()
+            },
         )
+        if error:
+            row["execution"] = (
+                "timeout" if "timeout" in error else "infrastructure_failure"
+            )
+        elif case is WARM:
+            row["execution"] = "completed"
+        else:
+            try:
+                score(row, case, payload, dataset, sources, trace)
+            except (KeyError, ValueError, TypeError, IndexError):
+                row.update(execution="infrastructure_failure", reason="invalid_output")
+        if row["execution"] == "completed" and "????" in case.get("query", ""):
+            row.update(quality="review", reason="damaged_query")
+        return row
+
+    if not errors:
+        warm = await invoke(WARM)
+        if warm["reason"]:
+            errors = [warm["reason"]]
+    for case in dataset["questions"]:
+        if errors:
+            rows.append(base_row(case, labels.get(case["id"]), errors[0]))
+        else:
+            rows.append(await invoke(case))
+    issues = sorted({r["reason"] for r in rows if r["execution"] != "completed"})
     return {
-        "warmup": {
-            "ms": warm_ms,
-            "error": warmup.is_error,
-            "status": warm_payload.get("status"),
-        },
+        "settings": settings,
+        "warmup": warm,
+        "errors": errors or issues,
+        "live_digest": getattr(counted, "live_digest", None),
+        "comparable": not errors and not issues,
         "summary": summarize(rows),
         "cases": rows,
     }
 
 
-def settings_from_args(args):
-    return {
-        "depth": 20,
-        "min_anchors": 2,
-        "ollama_url": os.environ.get("OLLAMA_BASE_URL", "http://10.108.13.254:11434"),
-        "embedding_model": os.environ.get("EMBEDDING_MODEL", "qwen3-embedding:8b"),
-        "embedding_timeout": 10.0,
-        "embedding_threads": args.embedding_threads,
-    }
-
-
-async def run(args, dataset, cases, ids, sources, arms, settings):
-    reports = {}
-    for arm in arms:
-        report = await run_arm(
-            arm, settings, args.index_dir, dataset, cases, ids, sources
+async def benchmark(args, dataset):
+    protocol = read_json(PROTOCOL)
+    expected = {
+        key: protocol[key]
+        for key in (
+            "pdf_sha256",
+            "corpus_sha256",
+            "matrix_sha256",
+            "embedding_model",
+            "embedding_digest",
         )
-        reports[arm] = report
-        print(json.dumps({"arm": arm, **report["summary"]}), flush=True)
-    return reports
+    }
+    report = {
+        "version": "retrieval-v3",
+        "scorer": "all-groups-v3.1",
+        "protocol": protocol["version"],
+        "run_id": uuid.uuid4().hex,
+        "utc": datetime.now(UTC).isoformat(),
+        "git": git_info(),
+        "python": platform.python_version(),
+        "hardware": {"arch": platform.machine(), "logical_cpus": os.cpu_count()},
+        "sdk_manual_sha256": checksum(
+            {
+                p.name: lf_sha(p)
+                for p in (Path(tuagent.__file__).parent / "manual").glob("*.py")
+            }
+        ),
+        "scorer_sha256": checksum(
+            [
+                lf_sha(HERE / name)
+                for name in (
+                    "evaluate.py",
+                    "benchmark_metrics.py",
+                    "evaluate_v2.py",
+                    "benchmark_assets.py",
+                    "recount.py",
+                )
+            ]
+        ),
+        "source_sha256_lf": {
+            f: lf_sha(HERE / f)
+            for f in (
+                ["questions_v2.json"]
+                + {
+                    "section12": ["section12_questions.json"],
+                    "regression": ["questions.json", "v1_translations.json"],
+                }.get(args.split, [])
+            )
+        },
+        "warmup_sha256": checksum(WARM),
+        "limits": {
+            "excerpt_words": 24,
+            "excerpt_characters": 280,
+            "tool_timeout": None,
+        },
+        "split": args.split,
+        "case_ids": [q["id"] for q in dataset["questions"]],
+        "repeats": 1,
+        "dataset_sha256": checksum(dataset),
+        "protocol_sha256": lf_sha(PROTOCOL),
+        "scope": dataset["scope"],
+        "expected": expected,
+        "assets": {},
+        "variable": "retrieval_arm",
+        "cache": "per-arm SDK index only, no query cache",
+        "tools": ["search_manual", "lookup_drive_code"],
+        "generation": "not_applicable",
+        "cost": None,
+        "arms": {},
+    }
+    freeze = read_json(HERE / "freeze_v2.json")
+    errors = []
+    if report["protocol_sha256"] != freeze["protocol_sha256"]:
+        errors.append("protocol_mismatch")
+    if args.split == "regression" and checksum(selection("regression", None)) != (
+        "ba934cd314c842279e509484c61e4362167e74be2528709244750e2748e45930"
+    ):
+        errors.append("regression_mismatch")
+    if lf_sha(DATA) != protocol["dataset_sha256_lf"]:
+        errors.append("dataset_mismatch")
+    if (
+        args.split == "section12"
+        and lf_sha(HERE / "section12_questions.json")
+        != read_json(HERE / "section12_results.json")["questions_sha256_lf"]
+    ):
+        errors.append("section12_mismatch")
+    checked = None
+    if not errors:
+        errors, checked = shared_assets(
+            args.pdf, args.index_dir, dataset, protocol, report["assets"]
+        )
+    for arm in args.arms:
+        settings = parameters(arm, args.embedding_threads)
+        client = None
+        problems = list(errors)
+        actual = {}
+        if arm in VECTOR_ARMS:
+            url = os.environ.get("OLLAMA_BASE_URL", "").strip()
+            if not url:
+                problems.append("embedding_not_configured")
+            if not problems:
+                error, client = vector_assets(
+                    args.index_dir,
+                    checked[0],
+                    protocol,
+                    url,
+                    os.environ.get("EMBEDDING_MODEL", protocol["embedding_model"]),
+                    settings["embedding"],
+                    actual,
+                )
+                if error:
+                    problems.append(error)
+        result = await run_arm(
+            arm, settings, args.index_dir, dataset, checked, problems, client
+        )
+        result["vector_assets"] = actual or None
+        report["arms"][arm] = result
+    arms = report["arms"]
+    if "default" in arms:
+        report["paired_vs_default"] = {
+            arm: paired(arms["default"], result)
+            for arm, result in arms.items()
+            if arm != "default"
+        }
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--split", choices=("dev", "regression", "public-v2", "new"), default="dev"
+        "--split",
+        choices=("dev", "regression", "public-v2", "section12", "new"),
+        default="dev",
     )
-    parser.add_argument("--arms", nargs="+", choices=tuple(ARMS))
+    parser.add_argument(
+        "--arms", nargs="+", choices=tuple(ARMS), default=["rules_items"]
+    )
     parser.add_argument("--case", nargs="+")
     parser.add_argument("--embedding-threads", type=int, default=24)
     parser.add_argument("--index-dir", type=Path, default=Path(".manual/index"))
@@ -364,47 +439,33 @@ def main():
     )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    protocol = read_json(PROTOCOL)
-    dataset = read_json(DATA)
-    if (
-        lf_sha(DATA) != protocol["dataset_sha256_lf"]
-        or file_sha(args.pdf) != protocol["pdf_sha256"]
-    ):
-        parser.error("Frozen dataset or PDF checksum mismatch")
-    if args.split == "regression":
-        dataset["questions"] = reg_cases()
     if args.split == "new":
-        dataset["questions"] = read_json(HERE / "section12_questions.json")
-    selected = "blind" if args.split == "public-v2" else args.split
-    cases = [
-        c
-        for c in dataset["questions"]
-        if c["split"] == selected and (not args.case or c["id"] in args.case)
-    ]
-    if not cases:
-        parser.error("No requested cases")
-    ids, corpus_sha = label_ids(args.index_dir, dataset)
-    if corpus_sha != protocol["corpus_sha256"]:
-        parser.error("The SQLite corpus is outside the frozen benchmark")
-    sources = evidence_sources(args.index_dir, dataset)
-    settings = settings_from_args(args)
-    arms = args.arms or ["rules_items"]
-    if args.out.exists():
-        parser.error("Choose a new output path")
-    report = {
-        "split": args.split,
-        "dataset_sha256": lf_sha(
-            HERE / "section12_questions.json" if args.split == "new" else DATA
-        ),
-        "settings": settings,
-        "scope": dataset["scope"],
-        "arms": asyncio.run(run(args, dataset, cases, ids, sources, arms, settings)),
-    }
+        args.split = "section12"  # Historical spelling. This set is public.
+    if not 1 <= args.embedding_threads <= 256 and VECTOR_ARMS.intersection(args.arms):
+        parser.error("Embedding threads must be between 1 and 256")
+    if len(set(args.arms)) != len(args.arms):
+        parser.error("Duplicate arm")
+    try:
+        dataset = selection(args.split, args.case)
+    except ValueError as exc:
+        parser.error(str(exc))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("x", encoding="utf8") as out:
+    try:
+        out = args.out.open("x", encoding="utf8")
+    except FileExistsError:
+        parser.error("Choose a new output path")
+    with out:
+        report = asyncio.run(benchmark(args, dataset))
         json.dump(report, out, ensure_ascii=False, indent=2)
         out.write("\n")
+    for arm, result in report["arms"].items():
+        print(
+            json.dumps(
+                {"arm": arm, "errors": result["errors"], **result["summary"]["all"]}
+            )
+        )
+    return 0 if all(r["comparable"] for r in report["arms"].values()) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
