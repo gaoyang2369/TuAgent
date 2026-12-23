@@ -22,6 +22,7 @@
 - 专项命令为 `python -m pytest backend/tests/test_manual_runtime.py backend/tests/test_manuals.py backend/tests/test_agent_factory.py -v` 和 `ruff check backend`。
 - T03 专项 32 项通过，包含双私有库、共享与基线选择、发布中读取、失败回滚、删除期间的慢请求和已建工具撤权。首轮真实上传在 10 秒超时，批量构建对齐 SDK 的 90 秒后使用全新目录复验。
 - T04 见[模拟与前后端验收](../evidence/quality/2026-12-23-014-embedding-runtime.md)。后端 187、SDK 242、前端 269、浏览器 44 项通过。知识库展示发布状态，当次查询由详情分路核验。
+- T05a [真实建库与长批次复核](../evidence/quality/2026-12-23-015-embedding-build.md)已通过短范围建库、重启查询、原句和 PDF 验证。长批次缩小至 4 段后局部复验成功，专项 33、后端全量 188 通过。正在全新实例复验 819–936 页。
 
 ## 交接
 

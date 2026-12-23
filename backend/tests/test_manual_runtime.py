@@ -68,7 +68,7 @@ def embedding(app, client, monkeypatch):
     settings = app.state.settings
     settings.ollama_base_url = "http://offline.invalid"
     settings.embedding_model = "fixture"
-    state = SimpleNamespace(digest="a" * 64, error=None)
+    state = SimpleNamespace(digest="a" * 64, error=None, batch_sizes=[])
 
     def request(self, endpoint, payload=None):
         state.timeout = self.timeout
@@ -76,6 +76,7 @@ def embedding(app, client, monkeypatch):
             raise VectorError(state.error, "offline")
         if endpoint == "tags":
             return {"models": [{"name": self.model, "digest": state.digest}]}
+        state.batch_sizes.append(len(payload["input"]))
         return {"model": self.model, "embeddings": [[1.0, 0.0]] * len(payload["input"])}
 
     monkeypatch.setattr(OllamaEmbedder, "_request", request)
@@ -402,3 +403,24 @@ async def test_delete_while_embedding_discards_inflight_hit(
     result = await pending
     assert result.is_error and result.details["status"] == "access_revoked"
     assert "hits" not in result.details and "Private" not in result.content
+
+
+async def test_batched_index_covers_both_manuals(client, app, embedding):
+    auth = bearer(await account(client))
+    first = await ready(client, app, auth, await upload(client, auth, pdf()))
+    embedding.batch_sizes.clear()
+    second = await ready(
+        client,
+        app,
+        auth,
+        await upload(client, auth, pdf("Second"), document_number="Second"),
+    )
+    assert second["has_vectors"]
+    assert len(embedding.batch_sizes) > 1 and max(embedding.batch_sizes) == 4
+    tools = agent_for(app, first["owner_id"], "private").tool_executor()
+    result = await tools.execute(SEARCH)
+    assert result.details["actual_mode"] == "rrf"
+    assert {hit["reference"]["document_number"] for hit in result.details["hits"]} == {
+        "Private",
+        "Second",
+    }

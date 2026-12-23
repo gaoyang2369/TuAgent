@@ -1,5 +1,6 @@
 import asyncio
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -48,14 +49,14 @@ class ManualJobRunner:
         sessions,
         *,
         importer=import_manual,
-        vector_builder=build_vectors,
+        vector_builder=partial(build_vectors, batch_size=4),
     ):
         self.settings = settings
         self.sessions = sessions
         self.importer = importer
         self.vector_builder = vector_builder
         self.embedder = (
-            # Match the SDK builder timeout for batches of 16. Queries keep 10 s.
+            # Long passages need the SDK build timeout. Queries keep 10 s.
             OllamaEmbedder(
                 settings.ollama_base_url, settings.embedding_model, timeout=90
             )
