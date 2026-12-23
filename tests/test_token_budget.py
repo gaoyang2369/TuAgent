@@ -182,6 +182,113 @@ class ProjectionTests(unittest.TestCase):
             with self.subTest(messages=messages), self.assertRaises(ValueError):
                 compactor(1000).prepare(ModelRequest("", messages, ()))
 
+    def test_repeated_skill_keeps_only_latest_complete_pair_under_pressure(self):
+        for count in (3, 4):
+            original = repeated_skill(count)
+            view, size = compactor(1000).prepare(original)
+            self.assertEqual(view, repeated_skill(1))
+            self.assertEqual(size, 332)
+            self.assertIs(compactor(2000).prepare(original)[0], original)
+
+    def test_skill_dedup_is_scoped_to_turn_arguments_version_body_and_success(self):
+        def skill(args, content, error=False):
+            return (
+                AssistantMessage(tool_calls=(ToolCall("0", "load_skill", args),)),
+                receipt(content, error=error),
+            )
+
+        body = json.dumps(
+            {"name": "read", "version": 1, "instructions": "instructions"}
+        )
+        other_version = body.replace("1", "2")
+        truncated = json.dumps({"truncated": True, "instructions": "prefix"})
+        scope = '{"scope":"A"}'
+        keep = (
+            *skill(scope, body),
+            UserMessage("换设备"),
+            *skill(scope, body),
+            *skill('{"scope":"B"}', body),
+            *skill(scope, other_version),
+            *skill(scope, body.replace("instructions", "other")),
+            *skill(scope, body, True),
+            *skill(scope, body, True),
+            *skill(scope, truncated),
+            *skill(scope, truncated),
+        )
+        request = ModelRequest("", (UserMessage("查设备"), *keep), ())
+        view, _ = compactor(2000, trigger_ratio=0.3, target_ratio=0.2).prepare(request)
+        self.assertEqual(view, request)
+        with self.assertRaises(ContextWindowExceeded):
+            compactor(350).prepare(request)
+
+    def test_mixed_parallel_batch_with_reused_id_keeps_matching_results(self):
+        old = batch("load_skill", "read")
+        new = batch("update_plan", "load_skill")
+        messages = (
+            UserMessage("q"),
+            old,
+            receipt("skill" * 50),
+            receipt("event", 1),
+            new,
+            receipt("plan"),
+            receipt("skill" * 50, 1),
+        )
+        view, size = compactor(500).prepare(ModelRequest("", messages, ()))
+        self.assertLessEqual(size, 500)
+        self.assertEqual(
+            view.messages,
+            (
+                messages[0],
+                AssistantMessage(tool_calls=old.tool_calls[1:]),
+                *messages[3:],
+            ),
+        )
+
+    def test_fold_keeps_old_constraints_and_late_correction_in_order(self):
+        request = corrected_history()
+        view, size = compactor(650).prepare(request)
+        self.assertLessEqual(size, 650)
+        self.assertIn(request.messages[0].content, view.messages[0].content)
+        self.assertIn("不得作为当前证据", view.messages[0].content)
+        self.assertEqual(
+            view.messages[1].tool_calls, request.messages[1].tool_calls[1:]
+        )
+        self.assertEqual(view.messages[2], request.messages[3])
+        self.assertEqual(view.messages[3:], request.messages[5:])
+        self.assertNotIn("F30002", str(view.messages))
+        with self.assertRaises(ContextWindowExceeded):
+            compactor(150).prepare(request)
+
+    def test_latest_successful_plan_stays_before_superseding_correction(self):
+        plan = receipt(
+            '{"status":"ok","goal":"查 A","steps":[{"id":"1","title":"查 A","status":"pending"}]}'
+        )
+        correction = UserMessage("改查 B，撤回上述假设")
+        request = ModelRequest(
+            "",
+            (
+                UserMessage("查 A"),
+                batch("update_plan"),
+                receipt("old"),
+                batch("update_plan"),
+                plan,
+                correction,
+                batch("update_plan"),
+                receipt('{"status":"failed"}'),
+                batch("update_plan"),
+                receipt("failed", error=True),
+                AssistantMessage("history" * 500),
+                UserMessage("继续"),
+                UserMessage("复查"),
+            ),
+            (),
+        )
+        view, _ = compactor(450).prepare(request)
+        self.assertEqual(
+            view.messages[1:],
+            (batch("update_plan"), plan, correction, *request.messages[-2:]),
+        )
+
     def test_estimator_counts_cjk_ascii_and_json(self):
         self.assertEqual(
             [estimate_tokens(s) for s in ("", "电机A", "ASCII01234", '{}[]" ')],

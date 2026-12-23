@@ -34,7 +34,8 @@ def _json(value: object) -> str:
 
 
 _RECHECK = (
-    "[历史轮次已压缩，如需引用已折叠回执中的具体数值或原文，请重新调用对应只读工具核实]"
+    "[历史轮次已压缩。以用户最新纠正为准，撤回的假设和其他设备、时段的结果不得作为当前证据。"
+    "引用已折叠的数值或原文前，请重新调用对应只读工具核实。]"
 )
 
 
@@ -149,45 +150,87 @@ def _receipt_summary(content: str, tokens: int) -> str:
     return next(_receipt_options(content), content[:256] + "\n" + notice)
 
 
-def _protected_results(messages: tuple[ModelMessage, ...]) -> set[int]:
-    # Call IDs are unique within a batch, but may recur in restored history.
-    names = {}
-    protected = set()
+def _successful_control(result: ModelToolResult, *, skill: bool) -> bool:
+    """Respect both tool errors and explicit payload failures in restored history."""
+    if result.is_error or not result.content.strip():
+        return False
+    try:
+        data = json.loads(result.content)
+    except (ValueError, RecursionError):
+        # Legacy tools can return plain text instructions or progress.
+        return not result.content.lstrip().startswith(("{", "["))
+    return (
+        isinstance(data, dict)
+        and data.get("status", "ok") == "ok"
+        and not data.get("compacted")
+        and not (skill and data.get("truncated"))
+    )
+
+
+def _control_results(messages: tuple[ModelMessage, ...]) -> tuple[set[int], set[int]]:
+    """Index by batch position only, after validating the ordered call/result pairs."""
+    protected: set[int] = set()
+    duplicates: set[int] = set()
+    skills: dict[tuple[str, str], int] = {}
     latest_plan = None
     for i, message in enumerate(messages):
-        if isinstance(message, AssistantMessage):
-            names = {call.id: call.name for call in message.tool_calls}
-        elif isinstance(message, ModelToolResult):
-            name = names.get(message.tool_call_id)
-            if name == "load_skill":
-                protected.add(i)
-            elif name == "update_plan" and not message.is_error:
-                latest_plan = i
+        if isinstance(message, UserMessage):
+            # A new user turn may change the device, window or instruction scope.
+            skills.clear()
+        if not isinstance(message, AssistantMessage):
+            continue
+        for j, call in enumerate(message.tool_calls, i + 1):
+            if call.name not in ("load_skill", "update_plan"):
+                continue
+            result = messages[j]
+            assert isinstance(result, ModelToolResult)
+            if call.name == "load_skill" and not result.is_error:
+                protected.add(j)
+            if not _successful_control(result, skill=call.name == "load_skill"):
+                continue
+            if call.name == "update_plan":
+                latest_plan = j
+            else:
+                # Exact arguments and output include any explicit version and
+                # scope. For unversioned built-ins the full body identifies it.
+                key = (call.arguments, result.content)
+                if key in skills:
+                    duplicates.add(skills[key])
+                skills[key] = j
     if latest_plan is not None:
         protected.add(latest_plan)
-    return protected
+    return protected - duplicates, duplicates
 
 
-def _fold_prefix(
-    messages: tuple[ModelMessage, ...], end: int, protected: set[int]
+def _select_pairs(
+    messages: tuple[ModelMessage, ...],
+    keep: Callable[[int], bool],
+    *,
+    fold: bool = False,
 ) -> tuple[ModelMessage, ...]:
-    prefix = messages[:end]
-    questions = [m.content[:96] for m in prefix if isinstance(m, UserMessage)]
-    summary = {"folded_user_turns": len(questions), "recent_topics": questions[-3:]}
-    folded: list[ModelMessage] = [UserMessage(_json(summary) + "\n" + _RECHECK)]
-    for i, message in enumerate(prefix):
-        if isinstance(message, AssistantMessage):
-            # Keep only calls with retained results, including mixed parallel batches.
+    """Remove calls and their results together, preserving chronological order."""
+    selected: list[ModelMessage] = []
+    warned = False
+    for i, message in enumerate(messages):
+        if isinstance(message, UserMessage):
+            # Never guess which words constrain future work. Keep corrections
+            # after the old plan they supersede, even deep in the folded prefix.
+            if fold and not warned:
+                message = replace(message, content=message.content + "\n" + _RECHECK)
+                warned = True
+            selected.append(message)
+        elif isinstance(message, AssistantMessage):
             calls = tuple(
-                call
-                for j, call in enumerate(message.tool_calls, i + 1)
-                if j in protected
+                call for j, call in enumerate(message.tool_calls, i + 1) if keep(j)
             )
-            if calls:
-                folded.append(AssistantMessage(tool_calls=calls))
-        elif i in protected:
-            folded.append(message)
-    return (*folded, *messages[end:])
+            if fold:
+                if calls:
+                    selected.append(AssistantMessage(tool_calls=calls))
+            elif calls or message.content or not message.tool_calls:
+                selected.append(replace(message, tool_calls=calls))
+        elif keep(i):
+            selected.append(message)
+    return tuple(selected)
 
 
 class ContextWindowExceeded(ValueError):
@@ -304,7 +347,15 @@ class TokenBudgetCompactor:
         if size * self.ratio <= self.trigger:
             return request, size
 
-        protected = _protected_results(messages)
+        protected, duplicates = _control_results(messages)
+        if duplicates:
+            messages = _select_pairs(messages, lambda i: i not in duplicates)
+            size = fixed + sum(map(self._message_size, messages))
+            if size * self.ratio <= self.target:
+                _validate_projection(messages)
+                return replace(request, messages=messages), size
+            protected, _ = _control_results(messages)
+
         batches = [
             i
             for i, m in enumerate(messages)
@@ -328,13 +379,15 @@ class TokenBudgetCompactor:
         messages = tuple(projected)
         users = [i for i, m in enumerate(messages) if isinstance(m, UserMessage)]
         if size * self.ratio > self.target and len(users) > self.keep_recent_user_turns:
-            folded = _fold_prefix(
-                messages, users[-self.keep_recent_user_turns], protected
+            end = users[-self.keep_recent_user_turns]
+            folded = (
+                *_select_pairs(messages[:end], protected.__contains__, fold=True),
+                *messages[end:],
             )
             folded_size = fixed + sum(map(self._message_size, folded))
             if folded_size < size:
                 messages, size = folded, folded_size
-                protected = _protected_results(messages)
+                protected, _ = _control_results(messages)
 
         hard_limit = math.floor(self.input_limit / self.ratio)
         if size > hard_limit:
