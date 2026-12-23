@@ -20,6 +20,6 @@
 
 ## 交接
 
-- 008 从 `test_device_correction`、`test_citation_and_archive` 和 `test_private_history_and_revocation` 复跑。撤权后会话与原始回放均拒绝，本人 Trace 详情仍返回旧授权和已使用设备标记。复现及影响范围见验收报告，待明确字段可见性，未更改生产代码。
+- 008 从 `test_device_correction`、`test_citation_and_archive` 和 `test_private_history_and_revocation` 复跑。撤权后会话与原始回放均拒绝，本人 Trace 详情仍返回旧授权和已使用设备标记。该现象为 005 当时的观察。[008 集成验收](../evidence/quality/2026-12-23-022-session-history-integration.md)已验证按当前权限过滤响应，原始审计标记不变。
 - 009 从 `test_disconnect_restart_and_replay` 复跑。归档检查点为 5 条消息、1 条归档、10 token。ASGI 断流和 SQLite 副本重启均可重放，续跑只增 1 条消息、5 token。跨会话同键独立入账。
 - 本专项无执行阻塞。脚本模型、合成遥测和固定手册夹具仅验证链路。真实模型质量交 010，部署网络、进程强杀、多实例并发、运行中撤权及真实计费均未验证。
