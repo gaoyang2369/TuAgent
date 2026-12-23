@@ -6,7 +6,7 @@
 |---|---|---|
 | [B · 005 Web 多轮诊断与权限评测](2026-12-23-005-web-evaluation.md) | [计划](../plans/2026-12-23-005-web-evaluation.md) | P0，待启动 |
 | [B · 006 Embedding 接入与索引运行状态](2026-12-23-006-embedding-runtime.md) | [计划](../plans/2026-12-23-006-embedding-runtime.md) | P1，待启动 |
-| [B · 007 检索排序与可见摘录优化](2026-12-23-007-evidence-selection.md) | [计划](../plans/2026-12-23-007-evidence-selection.md) | P1，规则复现通过，实验进行中 |
+| [B · 007 检索排序与可见摘录优化](2026-12-23-007-evidence-selection.md) | [计划](../plans/2026-12-23-007-evidence-selection.md) | P1，离线规则实验完成，保留旧行为，向量待验 |
 | [A · 002 诊断评分与回归判定](2026-12-23-002-eval-scoring.md) | [计划](../plans/2026-12-23-002-eval-scoring.md) | P0，离线验收完成，待人工复核 |
 | [A · 003 模型上下文压缩与证据保留](2026-12-23-003-context-projection.md) | [计划](../plans/2026-12-23-003-context-projection.md) | P0，离线验收通过 |
 | [A · 004 手册检索评测复现与新题集](2026-12-23-004-retrieval-benchmark.md) | [计划](../plans/2026-12-23-004-retrieval-benchmark.md) | P0，规则复现通过，向量与留出待验 |
