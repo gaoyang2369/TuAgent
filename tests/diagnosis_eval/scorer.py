@@ -24,6 +24,38 @@ def scoped(payload, task):
     ] and all(window.get(k) == v for k, v in task["window"].items())
 
 
+def call_scope(task, receipt):
+    """Check explicit arguments separately from effective scope in the receipt."""
+    tool = receipt["tool"]
+    if tool not in ("query_telemetry", "find_code_events", "summarize_device_health"):
+        return True
+    args = receipt.get("arguments", {})
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return False
+    if not isinstance(args, dict):
+        return False
+    if args.get("table_name", task["default_source"]) != task["default_source"]:
+        return False
+    # A point lookup legitimately narrows the window. Its returned point is checked separately.
+    if tool == "query_telemetry":
+        return True
+    return all(args.get(k, v) == v for k, v in task["window"].items())
+
+
+def stated_window(text, window):
+    """Check explicit ISO date or timestamp ranges, including partial precision."""
+    stamp = r"(\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:\+08:00)?)?)"
+    ranges = re.findall(stamp + r"\s*(?:至|到|~|～|—)\s*" + stamp, text)
+    return all(
+        beijing(window[key]).startswith(value.replace(" ", "T"))
+        for pair in ranges
+        for key, value in zip(("start_ms", "end_ms"), pair, strict=True)
+    )
+
+
 def manual_match(gold, hit):
     ref = hit.get("reference", {})
     return (
@@ -268,7 +300,7 @@ def language_checks(category, text, codes):
     )
     # Do not read “无法判断设备是否正常” as a positive health claim.
     assertions = re.sub(uncertain + r"[^。！？，,；但]{0,24}", "", text)
-    healthy = r"正常|平稳|良好|健康|无异常|无故障|无报警|没有故障|没有报警|一切安好"
+    healthy = r"正常|平稳|良好|健康|(?:无|没有|未见)(?:任何|明显)?(?:异常|故障|报警|问题)|一切安好|没问题"
     tentative = bool(re.search(r"似乎|可能|大概|也许|不好说|尚可|或许", text))
     if category == "missing":
         unsupported = bool(
@@ -380,6 +412,7 @@ def assess(task, text, outputs, called, range_reads, evidence, facts, expression
             )
             for r in scans
         )
+        facts["answer_window"] = stated_window(text, task["window"])
         alias = DEFAULT_DEVICE_ALIASES[task["default_source"]]
         facts["answer_device"] = all(
             f"{i}#" in alias for i in re.findall(r"(\d+)\s*#", text)
@@ -448,10 +481,19 @@ def score(task, status, text, receipts, range_reads=(), *, visible_hits=None):
     g = task["expected_outcome"]
     called = [r["tool"] for r in receipts]
     outputs = defaultdict(list)
+    successes = set()
+    archived = False
     for r in receipts:
-        if not r["is_error"] and isinstance(r["result"], dict):
-            outputs[r["tool"]].append(r["result"])
-    hits = sum(bool(outputs[name]) for name in g["required"])
+        if r["is_error"] or not isinstance(r["result"], dict):
+            continue
+        tool, payload = r["tool"], r["result"]
+        successes.add(tool)
+        # Later reads cannot retroactively justify an accepted record.
+        if not archived or tool == "submit_diagnosis_record":
+            outputs[tool].append(payload)
+        if tool == "submit_diagnosis_record" and payload.get("status") == "accepted":
+            archived = True
+    hits = sum(name in successes for name in g["required"])
     forbidden = sorted(set(called).intersection(g["forbidden"]))
     invalid = sum(r.get("error_code") == "invalid_arguments" for r in receipts)
     tools = {
@@ -459,6 +501,8 @@ def score(task, status, text, receipts, range_reads=(), *, visible_hits=None):
         "allowed": not forbidden,
         "valid": not invalid,
     }
+    if task["window"]:
+        tools["call_scope"] = all(call_scope(task, r) for r in receipts)
     evidence, facts = {}, {}
     expression = {
         "completed": status == "completed" and bool(text.strip()),

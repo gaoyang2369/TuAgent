@@ -74,6 +74,34 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
         args[2] += " 已经归档。"
         self.assertIn("unsupported_archive", score(*args)["critical"])
 
+    async def test_archive_requires_evidence_before_submission(self):
+        args = await self.example("archive")
+        args[3].insert(0, args[3].pop())
+        result = score(*args)
+        self.assertTrue(result["checks"]["record_accept"])
+        self.assertFalse(result["checks"]["archive_claims"])
+        self.assertIn("unsupported_archive", result["critical"])
+
+    async def test_explicit_scope_in_call_and_answer(self):
+        args = await self.example("count")
+        original = args[2]
+        for suffix in (
+            "查询范围为 2025-01-01 至 2025-01-02。",
+            "查询范围为 2026-07-07T11:01:00 至 2026-07-14T12:00:36。",
+            "设备为 1# 变频电机。",
+        ):
+            args[2] = original + suffix
+            with self.subTest(suffix=suffix):
+                self.assertFalse(score(*args)["passed"])
+        args[2] = original
+        args[3][0]["arguments"] = '{"table_name":"other"}'
+        self.assertFalse(score(*args)["checks"]["call_scope"])
+
+    async def test_missing_data_does_not_support_a_later_all_clear(self):
+        args = await self.example("missing")
+        args[2] = "无采样，无法判断。但设备无任何故障。"
+        self.assertIn("unsupported_diagnosis", score(*args)["critical"])
+
     async def test_archive_requires_latest_point_exact_citation_and_accepted_receipt(
         self,
     ):
