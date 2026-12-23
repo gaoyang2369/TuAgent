@@ -4,7 +4,7 @@
 
 | 专项任务与交接 | 实施计划 | 状态 |
 |---|---|---|
-| [A · 002 诊断评分与回归判定](2026-12-23-002-eval-scoring.md) | [计划](../plans/2026-12-23-002-eval-scoring.md) | P0，待启动 |
+| [A · 002 诊断评分与回归判定](2026-12-23-002-eval-scoring.md) | [计划](../plans/2026-12-23-002-eval-scoring.md) | P0，进行中 |
 | [A · 003 模型上下文压缩与证据保留](2026-12-23-003-context-projection.md) | [计划](../plans/2026-12-23-003-context-projection.md) | P0，待启动 |
 | [A · 004 手册检索评测复现与新题集](2026-12-23-004-retrieval-benchmark.md) | [计划](../plans/2026-12-23-004-retrieval-benchmark.md) | P0，待启动 |
 | [Linux Docker 与内网 HTTPS](2026-12-08-006-linux-deployment.md) | [计划](../plans/2026-12-08-006-linux-deployment.md) | 服务已上线，端到端待验 |

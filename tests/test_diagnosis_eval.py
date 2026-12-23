@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tests.diagnosis_eval import runner
+from tests.diagnosis_eval.calibration import review_inputs
 from tests.diagnosis_eval.fixtures import ROOT, Snapshot, build_index, load
 from tests.diagnosis_eval.metrics import compare, summarize
 from tests.diagnosis_eval.pricing import usage_cost, validate_price
@@ -19,6 +20,11 @@ from tuagent.telemetry.contracts import WindowArgs
 
 
 class ScorerTests(unittest.IsolatedAsyncioTestCase):
+    def test_review_examples(self):
+        for args, old, label in review_inputs():
+            with self.subTest(text=args[2], target=label):
+                self.assertEqual(score(*args)["passed"], old)
+
     async def example(self, category):
         task = next(t for t in load("tasks_v1.json") if t["category"] == category)
         source = Snapshot()
