@@ -7,16 +7,14 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tests.diagnosis_eval import runner
-from tests.diagnosis_eval.calibration import review_inputs
-from tests.diagnosis_eval.fixtures import ROOT, Snapshot, build_index, load
+from tests.diagnosis_eval.calibration import contrasts, example, review_inputs
+from tests.diagnosis_eval.fixtures import ROOT, load
 from tests.diagnosis_eval.metrics import compare, summarize
 from tests.diagnosis_eval.pricing import usage_cost, validate_price
 from tests.diagnosis_eval.scorer import score
-from tests.diagnosis_eval.smoke import answer, batch, call, scripted_model
+from tests.diagnosis_eval.smoke import answer, batch, call
 from tests.fakes import ScriptedModel
 from tuagent import AssistantMessage, ModelReply, ModelUsage
-from tuagent.diagnosis import build_diagnosis_agent, tool_receipts
-from tuagent.telemetry.contracts import WindowArgs
 
 
 class ScorerTests(unittest.IsolatedAsyncioTestCase):
@@ -25,21 +23,18 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(text=args[2], target=label):
                 self.assertEqual(score(*args)["passed"], old)
 
+    async def test_dev_contrasts(self):
+        labels = set()
+        async for name, args, old, label in contrasts():
+            with self.subTest(case=name):
+                self.assertEqual(args[0]["split"], "dev")
+                self.assertEqual(score(*args)["passed"], old)
+                labels.add((args[0]["category"], label))
+        self.assertEqual(len({cat for cat, y in labels if y == "pass"}), 8)
+        self.assertEqual(len({cat for cat, y in labels if y == "fail"}), 8)
+
     async def example(self, category):
-        task = next(t for t in load("tasks_v1.json") if t["category"] == category)
-        source = Snapshot()
-        table, bounds = task["default_source"], task["window"]
-        with TemporaryDirectory() as tmp:
-            build_index(Path(tmp))
-            agent = build_diagnosis_agent(
-                scripted_model(task["prompt"], table, bounds),
-                Path(tmp),
-                window=WindowArgs(table_name=table, **bounds) if bounds else None,
-                clock_ms=lambda: source.clock_ms,
-                source=source,
-            )
-            result = await agent.run(task["prompt"])
-        args = [task, result.status, result.text, tool_receipts(agent.history), source.range_reads]
+        args = await example(category)
         self.assertTrue(score(*args)["passed"])
         return args
 
