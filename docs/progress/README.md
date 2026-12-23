@@ -2,10 +2,12 @@
 
 点击专项名查看子任务与交接，按需查阅计划中的对应阶段。新计划与进度文件同名，见 [命名与示例](../README.md)。
 
-[批次 B 联合回归与归档](../evidence/quality/2026-12-23-018-batch-b-integration.md)
+[批次 C 会话指南](../architecture/2026-12-23-004-batch-c-worktrees.md) · [批次 B 联合回归与归档](../evidence/quality/2026-12-23-018-batch-b-integration.md)
 
 | 专项任务与交接 | 实施计划 | 状态 |
 |---|---|---|
+| [C · 008 长会话加载、分页与检查点评估](2026-12-23-008-session-history.md) | [计划](../plans/2026-12-23-008-session-history.md) | P1，立项文档合入后先启动 |
+| [C · 009 工作台中断确认与幂等重试](2026-12-23-009-run-retry.md) | [计划](../plans/2026-12-23-009-run-retry.md) | P1，等待 008 合入 |
 | [B · 005 Web 多轮诊断与权限评测](2026-12-23-005-web-evaluation.md) | [计划](../plans/2026-12-23-005-web-evaluation.md) | P0，已合入，Trace 可见性待复核 |
 | [B · 006 Embedding 接入与索引运行状态](2026-12-23-006-embedding-runtime.md) | [计划](../plans/2026-12-23-006-embedding-runtime.md) | P1，已合入，真实检索与撤权通过，未默认启用 |
 | [B · 007 检索排序与可见摘录优化](2026-12-23-007-evidence-selection.md) | [计划](../plans/2026-12-23-007-evidence-selection.md) | P1，已合入，规则实验完成，保留原策略 |
