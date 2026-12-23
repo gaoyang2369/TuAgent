@@ -1,22 +1,19 @@
-# 验证证据索引
+# 验收记录
 
-按实施计划查找验收记录。桌面与移动端截图可从对应报告打开。
+按专项查找独立报告。报告链接回对应任务，记录当时的环境与验证边界。复验另建带日期、编号的文件，保留旧结果与截图。
 
-| 实施计划 | 验收记录 |
-| --- | --- |
-| [Web 平台](../plans/web-platform-plan.md) | [Phase 0 架构基线](web-platform/phase-0/phase-0-verification.md) · [Phase 1 鉴权与隔离](web-platform/phase-1/phase-1-verification.md) · [Phase 2 对话与归档](web-platform/phase-2/phase-2-verification.md) · [Phase 3 手册与遥测](web-platform/phase-3/phase-3-verification.md) · [Phase 4 工作台](web-platform/phase-4/phase-4-verification.md) · [Phase 5 部署与终验](web-platform/phase-5/phase-5-final-acceptance.md) |
-| [UI v2 前端重构](../plans/frontend-redesign-plan.md) | [Stage 1 设计令牌与基础组件](ui-v2-redesign/stage-1/frontend-redesign-stage-1.md) · [Stage 2 登录与导航](ui-v2-redesign/stage-2/frontend-redesign-stage-2.md) · [Stage 3 工作台与检查器](ui-v2-redesign/stage-3/frontend-redesign-stage-3.md) · [Stage 4 细节与快捷命令](ui-v2-redesign/stage-4/frontend-redesign-stage-4.md) |
-| [v3 产品升级](../plans/product-v3-upgrade-plan.md) | [A 核心 SDK](v3-upgrade/product-v3-stage-a-verification.md) · [B 后端](v3-upgrade/product-v3-stage-b-verification.md) · [C 工作台](v3-upgrade/product-v3-stage-c-verification.md) · [D 报告图表](v3-upgrade/product-v3-stage-d-verification.md) · [E 完整回归](v3-upgrade/product-v3-upgrade-verification.md) |
-| [v3.1 产品精修](../plans/product-v3-1-refinement-plan.md) | [F 参数与工具回执](v3.1-refinement/product-v3-1-stage-f-verification.md) · [G 规划与图表](v3.1-refinement/product-v3-1-refinement-verification.md) · [终期收尾](v3.1-refinement/product-v3-1-final-cleanup-verification.md) |
-| [v3.2 实时监控](../plans/realtime-monitor-plan.md) | [H 遥测接口](v3.2-realtime-monitor/realtime-monitor-stage-h-verification.md) · [I 监控页面、性能基准与七天查询回归](v3.2-realtime-monitor/realtime-monitor-verification.md) |
-| [v4.0 Harness 工程化](../plans/harness-engineering-plan.md) | [J 诊断基准](v4.0-harness/harness-stage-j-verification.md) · [K 检查点与幂等](v4.0-harness/harness-stage-k-verification.md) · [L 窗口预算](v4.0-harness/harness-stage-l-verification.md) · [M 限流与配额](v4.0-harness/harness-stage-m-verification.md) · [N 回放与指标](v4.0-harness/harness-stage-n-verification.md) |
-| [v5.0 权限治理](../plans/rbac-device-scope-plan.md) | [P1 服务与迁移](v5.0-rbac/rbac-stage-p1-verification.md) · [P2 Agent 运行时](v5.0-rbac/rbac-stage-p2-verification.md) · [P3 前端与端到端验收](v5.0-rbac/rbac-device-scope-verification.md) |
-| [v5.1 Web 语音交互](../plans/web-voice-interaction-plan.md) | [V1 语音服务、V2 工作台交互与 V2.1 实机修复](v5.1-web-voice/web-voice-interaction-verification.md) |
-| [v5.3 配额与用量管理](../plans/quota-management-plan.md) | [Q1、Q2 验收与桌面、移动端截图](v5.3-quota-management/quota-management-verification.md) |
-| [v5.4 溯源预览与品牌定制](../plans/ux-citation-branding-plan.md) | [U1、U2 验收与桌面、移动端截图](v5.4-ux-citation-branding/ux-citation-branding-verification.md) |
-
-## 新增证据
-
-1. 将验收报告放入对应阶段或专项的目录。新专项单独建目录，并在上表补充实施计划与验收报告链接。
-2. 将截图与报告放在同一目录，或放入该目录的 `images/` 子目录。报告使用相对链接引用截图，自动生成截图的测试也使用对应路径。
-3. 在报告中记录验证命令、结果和环境限制，再从实施计划与[进度看板](../progress/current-status.md)链接到报告。
+| 专项进度 | 验收批次 |
+|---|---|
+| [Linux Docker 与内网 HTTPS](../progress/2026-12-08-006-linux-deployment.md) | [D1](deployment/2026-12-08-016-linux-compose.md) · [D2](deployment/2026-12-09-001-docker-build.md) · [D3](deployment/2026-12-09-002-https-voice.md) |
+| [v5.4 引用预览与品牌](../progress/2026-12-08-005-ux-citation-branding.md) | [U1](v5.4-ux-citation-branding/2026-12-08-014-citation-api.md) · [U2](v5.4-ux-citation-branding/2026-12-08-015-citation-branding-ui.md) |
+| [v5.3 配额与用量](../progress/2026-12-08-004-quota-management.md) | [Q1](v5.3-quota-management/2026-12-08-012-quota-api.md) · [Q2](v5.3-quota-management/2026-12-08-013-quota-ui.md) |
+| [v5.2～5.2.1 实时唤醒](../progress/2026-12-08-003-streaming-voice.md) | [V3.1](v5.2-streaming-voice/2026-12-08-009-voice-kws.md) · [V3.2](v5.2-streaming-voice/2026-12-08-010-voice-streaming.md) · [v5.2.1](v5.2-streaming-voice/2026-12-08-011-voice-single-input.md) |
+| [v5.1 语音与录音修复](../progress/2026-12-08-002-web-voice-interaction.md) | [V1](v5.1-web-voice/2026-12-08-005-voice-service.md) · [V2](v5.1-web-voice/2026-12-08-006-voice-workspace.md) · [V2.1](v5.1-web-voice/2026-12-08-007-voice-recording.md) · [反馈](v5.1-web-voice/2026-12-08-008-voice-feedback.md) |
+| [v5.0 权限与设备隔离](../progress/2026-12-08-001-rbac-device-scope.md) | [P1](v5.0-rbac/2026-12-08-002-rbac-stage-p1.md) · [P2](v5.0-rbac/2026-12-08-003-rbac-stage-p2.md) · [P3](v5.0-rbac/2026-12-08-004-rbac-stage-p3.md) |
+| [v4.0 Harness](../progress/2026-12-07-001-harness-engineering.md) | [J](v4.0-harness/2026-12-07-003-harness-stage-j-verification.md) · [K](v4.0-harness/2026-12-07-004-harness-stage-k-verification.md) · [L](v4.0-harness/2026-12-07-005-harness-stage-l-verification.md) · [M](v4.0-harness/2026-12-07-006-harness-stage-m-verification.md) · [N](v4.0-harness/2026-12-08-001-harness-stage-n-verification.md) |
+| [v3.2 监控与长窗查询](../progress/2026-12-01-004-realtime-monitor.md) | [H](v3.2-realtime-monitor/2026-12-01-019-monitor-stage-h.md) · [I](v3.2-realtime-monitor/2026-12-01-020-monitor-stage-i.md) · [P0/P1](v3.2-realtime-monitor/2026-12-01-021-monitor-dcma-benchmark.md) · [七天回归](v3.2-realtime-monitor/2026-12-07-001-seven-day-queries.md) · [分页](v3.2-realtime-monitor/2026-12-07-002-workspace-pagination.md) |
+| [v3.1 实机精修](../progress/2026-12-01-003-product-v3-1-refinement.md) | [F](v3.1-refinement/2026-12-01-016-product-v3-1-stage-f-verification.md) · [G](v3.1-refinement/2026-12-01-017-product-v3-1-refinement-verification.md) · [收尾](v3.1-refinement/2026-12-01-018-product-v3-1-final-cleanup-verification.md) |
+| [v3 规划与图表](../progress/2026-12-01-002-product-v3-upgrade.md) | [A](v3-upgrade/2026-12-01-011-product-v3-stage-a.md) · [B](v3-upgrade/2026-12-01-012-product-v3-stage-b.md) · [C](v3-upgrade/2026-12-01-013-product-v3-stage-c.md) · [D](v3-upgrade/2026-12-01-014-product-v3-stage-d.md) · [E](v3-upgrade/2026-12-01-015-product-v3-stage-e.md) |
+| [UI v2 前端重构](../progress/2026-12-01-001-frontend-redesign.md) | [Stage 1](ui-v2-redesign/stage-1/2026-12-01-006-frontend-redesign-stage-1.md) · [Stage 2](ui-v2-redesign/stage-2/2026-12-01-007-frontend-redesign-stage-2.md) · [Stage 3](ui-v2-redesign/stage-3/2026-12-01-008-frontend-redesign-stage-3.md) · [Stage 4](ui-v2-redesign/stage-4/2026-12-01-009-frontend-redesign-stage-4.md) · [StrictMode](ui-v2-redesign/stage-4/2026-12-01-010-command-palette-fix.md) |
+| [Web 平台 Phase 0～5](../progress/2026-11-30-001-web-platform.md) | [Phase 0](web-platform/phase-0/2026-11-30-001-phase-0-verification.md) · [Phase 1](web-platform/phase-1/2026-12-01-001-phase-1-verification.md) · [Phase 2](web-platform/phase-2/2026-12-01-002-phase-2-verification.md) · [Phase 3](web-platform/phase-3/2026-12-01-003-phase-3-verification.md) · [Phase 4](web-platform/phase-4/2026-12-01-004-phase-4-verification.md) · [Phase 5](web-platform/phase-5/2026-12-01-005-phase-5-final-acceptance.md) |
+| [工程文档整理](../progress/2026-12-23-001-docs-organization.md) | [归档](docs/2026-12-23-001-docs-organization.md) |

@@ -1,6 +1,6 @@
 # TuAgent · Agent 与 Harness 源码实战学习指南
 
-想从一次 Web 诊断读懂工具调用、上下文、规划、评估、监控与部署，可以配合阅读[《TuAgent 如何把一次模型调用做成可用的诊断产品》](architecture/agent-harness-walkthrough.md)。其中用 800 V 证据核验和手册冻结盲测串起源码、实验与实现边界。
+想从一次 Web 诊断读懂工具调用、上下文、规划、评估、监控与部署，可以配合阅读[《TuAgent 如何把一次模型调用做成可用的诊断产品》](architecture/2026-12-02-001-agent-harness-walkthrough.md)。其中用 800 V 证据核验和手册冻结盲测串起源码、实验与实现边界。
 
 这份指南不是“功能说明书”，而是一份**带你真正吃透 Agent 运行时与 Harness 工程的源码学习路线**。
 

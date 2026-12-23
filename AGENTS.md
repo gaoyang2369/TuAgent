@@ -1,6 +1,6 @@
 # AGENTS.md — TuAgent 开发协作与工程规范
 
-本文件面向所有接手本仓库的 AI Agent 与人类开发者。**开始任何新任务前，请先通读本文件与 `docs/progress/current-status.md`。**
+本文件面向所有接手本仓库的 AI Agent 与人类开发者。**开始任何新任务前，请先通读本文件并阅读对应的进度文件。未知计划名时，从 [任务索引](docs/progress/README.md) 定位。**
 
 ---
 
@@ -38,17 +38,20 @@ TuAgent/
 | `docs/intent/` | 理解文档 | 项目背景、业务目标、用户角色、系统边界、核心术语 | 项目启动或定位调整时更新 |
 | `docs/product/` | 产品决策 | 产品形态、技术选型 ADR、交互决策、开源借鉴取舍 | 做出重要产品/技术决策时新增或更新 |
 | `docs/architecture/` | 架构蓝图 | 系统架构图、数据库表结构 DDL、REST/SSE API 契约、部署拓扑 | 进入编码前冻结，契约变更时同步更新 |
-| `docs/plans/` | 任务计划 | 分阶段实施计划（Phase 0 ~ Phase 5）、任务拆解与验收标准 | 规划阶段编写，完成任务后勾选进度 |
-| `docs/evidence/` | 验证证据 | 测试输出、越权检查记录、SSE 实测日志、性能与阶段验收报告 | 每个 Phase 完成验收时留档 |
-| `docs/progress/` | 进度与交接 | 当前状态看板、最近完成项、下一步行动、待决风险与 AI 交接上下文 | **每次阶段推进或会话结束前必须更新** |
+| `docs/plans/` | 任务计划 | 每个计划的范围、依赖、阶段与验收标准 | 立项编写，范围变化时修订 |
+| `docs/evidence/` | 验证证据 | 测试输出、越权检查记录、SSE 实测日志、性能与阶段验收报告 | 每轮验收独立留档 |
+| `docs/progress/` | 进度与交接 | 每个计划一个同名文件，记录子任务、阻塞、交接与验收链接 | **每次阶段推进或会话结束前必须更新** |
 
 > 既有核心引擎文档保留在原位以免破坏引用：`docs/architecture-and-usage.md`、`docs/agent-learning-guide.md`、`docs/diagnosis/`（供自动化回归测试使用，勿随意移动）。
 
-### AI 接手标准流程（Onboarding Checklist）
-每次开启新会话接手任务时，按以下顺序快速建立上下文：
-1. 读 `AGENTS.md`（本文件）确认工程红线与提交流程。
-2. 读 `docs/progress/current-status.md` 了解当前处于哪个 Phase 以及下一步任务。
-3. 读 `docs/plans/web-platform-plan.md` 与对应的 `docs/architecture/*.md` 确认接口与表结构契约。
+### 文档命名与任务接手
+
+- 正文统一用 `YYYY-MM-DD-NNN-英文短名.md`。同分类同日编号从 `001` 递增，证据跨子目录计号。`plans/` 与 `progress/` 一一同名。索引、既有核心手册、回归样本及附件例外。详见 [文档规则与示例](docs/README.md)。
+- 每条 ADR、独立技术主题和验收批次分别建档。计划写范围与验收标准。**只在对应进度文件维护任务勾选、阻塞和下一步**，禁止向单一看板追加全部历史。
+
+1. 读 `AGENTS.md`，确认工程红线与提交流程。
+2. 已知计划名时直接读 `docs/progress/` 同名文件，否则从 [任务索引](docs/progress/README.md) 选取对应专项。独立新计划同步创建计划与进度文件并登记索引。
+3. 从进度文件打开对应计划，只读相关阶段与所需的 [架构契约](docs/architecture/README.md)。按本次任务范围处理子任务，保留未验证或暂缓项。
 4. 运行 `git status` 和 `git log -n 5 --oneline` 确认工作区状态。
 
 ---
@@ -66,7 +69,7 @@ TuAgent/
   - 修改数据库模型必须通过 Alembic 生成可回滚迁移脚本，禁止手改线上表结构不留迁移记录。
 - **前端 (`frontend/`，Phase 4 起启用)**：
   - 运行 `npm run typecheck`（`tsc --noEmit`）、`npm run lint` 与 `npm run build` 确保零类型错误和零构建错误。
-- **验证证据留档**：每个 Phase 验收完成后，将关键测试结果与验证记录写入 `docs/evidence/`，并同步更新 `docs/progress/current-status.md` 与 `docs/plans/web-platform-plan.md`。
+- **验证证据留档**。验收后在 `docs/evidence/` 新建报告并登记 [验收索引](docs/evidence/README.md)。在对应进度文件勾选已验证任务、链接证据并记录未覆盖范围。整体状态变化时同步任务索引。纯文档修改检查命名、计划配对、本地链接和 `git diff --cached --check`。
 
 ---
 

@@ -6,7 +6,7 @@
 
 ![TuAgent 真实链路工作台](docs/assets/live-workbench.png)
 
-截图为 Phase 5 历史界面，当前 v3.1 工作台已改为规划面板与正文交互报告。截图来自真实 FastAPI、MySQL 模拟遥测和模型服务，使用临时演示账号及明确标注的合成验收手册；不代表厂家认证诊断或真实生产设备测试。账号与测试文件在验收后已清理。
+截图为 Phase 5 历史界面。当前工作台采用规划面板与正文交互报告。截图来自真实 FastAPI、MySQL 模拟遥测和模型服务，使用临时演示账号及明确标注的合成验收手册；不代表厂家认证诊断或真实生产设备测试。账号与测试文件在验收后已清理。
 
 ## 平台能力
 
@@ -73,9 +73,9 @@ Invoke-RestMethod http://localhost:8080/api/v1/health
 
 打开 `http://localhost:8080` 注册游客账号。管理员可在管理后台将用户设为工程师并分配负责设备。启动入口自动等待业务库、执行 Alembic 迁移，再启动一个 Uvicorn worker。PDF 和索引保存在 `tuagent_storage` 命名卷；业务库保存在 `tuagent_mysql`。
 
-连接已有 MySQL 时将 `COMPOSE_PROFILES` 设为空并修改 `APP_DATABASE_URL`。配置字段、管理员初始化、手动迁移、持久化与回滚见 [部署说明](docs/architecture/deployment.md)。
+连接已有 MySQL 时将 `COMPOSE_PROFILES` 设为空并修改 `APP_DATABASE_URL`。配置字段、管理员初始化、手动迁移、持久化与回滚见 [部署说明](docs/architecture/2026-12-01-001-deployment.md)。
 
-**验收边界：本机没有 Docker，已完成配置静态核验；容器构建与运行态验证需在装有 Docker 的主机执行 `docker compose up --build`。** 使用上述 `.env.docker` 文件时须带 `--env-file .env.docker`。当前代理入口为 HTTP，生产 HTTPS 需另配 TLS。
+上述命令使用本机 HTTP 入口。2026-12-09 已在 Linux 主机验证镜像构建、内网 HTTPS、健康检查和语音握手。代理 SSE、鉴权 PDF 分片与重启持久化的验证进度见 [部署交接](docs/progress/2026-12-08-006-linux-deployment.md)。
 
 ## 快速开始 B：本地开发
 
@@ -191,9 +191,9 @@ npm run build
 npm run test:e2e -- --grep-invert "real FastAPI"
 ```
 
-当前 v3.1 工作台将工具过程放入规划面板，开始分析自动展开、结束后收起，支持手动查看历史过程；主对话保留最终回答及交互图表。终期修复与回归结果见 [v3.1 收尾验收](docs/evidence/v3.1-refinement/product-v3-1-final-cleanup-verification.md)。此前真实模型、PDF 和归档链路的历史验证见 [Phase 5 终期验收](docs/evidence/web-platform/phase-5/phase-5-final-acceptance.md)；本轮仅执行离线测试和模拟 E2E。
+自 v3 起，工作台将工具过程放入规划面板，开始分析自动展开、结束后收起，支持手动查看历史过程；主对话保留最终回答及交互图表。终期修复与回归结果见 [v3.1 收尾验收](docs/evidence/v3.1-refinement/2026-12-01-018-product-v3-1-final-cleanup-verification.md)。此前真实模型、PDF 和归档链路的历史验证见 [Phase 5 终期验收](docs/evidence/web-platform/phase-5/2026-12-01-005-phase-5-final-acceptance.md)。
 
-复现本轮 Lint 基线时，全仓 Ruff 使用 0.15.21，后端 Ruff 使用 0.17.6；较新 Ruff 对既有 SDK 的风格检查存在差异，具体环境见验收报告。
+复现 v3.1 Lint 基线时，全仓 Ruff 使用 0.15.21，后端 Ruff 使用 0.17.6；较新 Ruff 对既有 SDK 的风格检查存在差异，具体环境见验收报告。
 
 ![鉴权 PDF 原文预览](docs/assets/live-manual-preview.png)
 
@@ -202,12 +202,12 @@ npm run test:e2e -- --grep-invert "real FastAPI"
 | 入口 | 内容 |
 |---|---|
 | [AGENTS.md](AGENTS.md) | 协作规范、依赖红线、验证和本地提交规则 |
-| [理解文档](docs/intent/project-intent.md) | 业务背景、用户角色与边界 |
-| [产品决策](docs/product/product-decisions.md) · [展示与简历素材](docs/product/showcase-and-resume-brief.md) | 技术取舍、项目描述、面试问答和两分钟演示 |
-| [架构蓝图](docs/architecture/system-overview.md) · [DDL](docs/architecture/database-schema.md) · [API/SSE](docs/architecture/api-contract.md) · [部署](docs/architecture/deployment.md) | 系统结构与运行契约 |
-| [任务计划](docs/plans/web-platform-plan.md) | Phase 0～5 实施与验收项 |
-| [验证证据](docs/evidence/) | 分阶段测试、真实联调、截图与环境限制 |
-| [当前进度与交接](docs/progress/current-status.md) | 完成项、运行前提和后续工作 |
+| [理解文档](docs/intent/2026-11-30-001-web-platform.md) | 业务背景、用户角色与边界 |
+| [产品决策](docs/product/README.md) · [展示与简历素材](docs/product/2026-12-01-001-showcase-and-resume-brief.md) | 技术取舍、项目描述、面试问答和两分钟演示 |
+| [架构蓝图](docs/architecture/2026-11-30-001-system-overview.md) · [DDL](docs/architecture/2026-11-30-002-database-schema.md) · [API/SSE](docs/architecture/2026-11-30-009-api-contract.md) · [部署](docs/architecture/2026-12-01-001-deployment.md) | 系统结构与运行契约 |
+| [文档目录](docs/README.md) · [计划与任务](docs/progress/README.md) | 按专项查看子任务、交接和待复验事项 |
+| [验证证据](docs/evidence/README.md) | 分阶段测试、真实联调、截图与环境限制 |
+| [面试指南](docs/interview-guide/README.md) | 简历与实现讲解 |
 | [核心架构与使用手册](docs/architecture-and-usage.md) | Agent 循环、工具、Skills、Harness 和建库命令 |
 | [源码学习指南](docs/agent-learning-guide.md) | 从最小 Agent 到工具取消、证据核验的学习路径 |
 | [F30002 报告](docs/diagnosis/F30002.md) · [结构化记录](docs/diagnosis/F30002.record.json) | 既有离线回归样本 |

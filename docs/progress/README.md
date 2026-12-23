@@ -1,0 +1,19 @@
+# 计划与任务索引
+
+点击专项名查看子任务与交接，按需查阅计划中的对应阶段。新计划与进度文件同名，见 [命名与示例](../README.md)。
+
+| 专项任务与交接 | 实施计划 | 状态 |
+|---|---|---|
+| [Linux Docker 与内网 HTTPS](2026-12-08-006-linux-deployment.md) | [计划](../plans/2026-12-08-006-linux-deployment.md) | 服务已上线，端到端待验 |
+| [v5.4 引用预览与品牌](2026-12-08-005-ux-citation-branding.md) | [计划](../plans/2026-12-08-005-ux-citation-branding.md) | U1、U2 已验收 |
+| [v5.3 配额与用量](2026-12-08-004-quota-management.md) | [计划](../plans/2026-12-08-004-quota-management.md) | Q1、Q2 已验收 |
+| [v5.2～5.2.1 实时唤醒](2026-12-08-003-streaming-voice.md) | [计划](../plans/2026-12-08-003-streaming-voice.md) | 已验收，现场拾音待测 |
+| [v5.1 语音与录音修复](2026-12-08-002-web-voice-interaction.md) | [计划](../plans/2026-12-08-002-web-voice-interaction.md) | 已验收，现行交互见 v5.2.1 |
+| [v5.0 权限与设备隔离](2026-12-08-001-rbac-device-scope.md) | [计划](../plans/2026-12-08-001-rbac-device-scope.md) | P1～P3 已验收 |
+| [v4.0 Harness](2026-12-07-001-harness-engineering.md) | [计划](../plans/2026-12-07-001-harness-engineering.md) | J～N 已验收，O 暂缓 |
+| [v3.2 监控与长窗查询](2026-12-01-004-realtime-monitor.md) | [计划](../plans/2026-12-01-004-realtime-monitor.md) | 功能已验收，延迟长尾待复验 |
+| [v3.1 实机精修](2026-12-01-003-product-v3-1-refinement.md) | [计划](../plans/2026-12-01-003-product-v3-1-refinement.md) | 已收尾，待实机复验 |
+| [v3 规划与图表](2026-12-01-002-product-v3-upgrade.md) | [计划](../plans/2026-12-01-002-product-v3-upgrade.md) | 离线验收通过，待真实模型复验 |
+| [UI v2 前端重构](2026-12-01-001-frontend-redesign.md) | [计划](../plans/2026-12-01-001-frontend-redesign.md) | 已验收，后续界面见 v3 |
+| [Web 平台 Phase 0～5](2026-11-30-001-web-platform.md) | [计划](../plans/2026-11-30-001-web-platform.md) | 已验收，容器验证另列 |
+| [工程文档整理](2026-12-23-001-docs-organization.md) | [计划](../plans/2026-12-23-001-docs-organization.md) | 已归档 |

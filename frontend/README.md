@@ -1,6 +1,6 @@
 # TuAgent 前端诊断工作台
 
-React 19、TypeScript strict、Vite、Tailwind CSS、Zustand、React Router、ECharts、PDF.js。所有业务请求遵循 `../docs/architecture/api-contract.md`，前端不直接访问数据库。
+React 19、TypeScript strict、Vite、Tailwind CSS、Zustand、React Router、ECharts、PDF.js。所有业务请求遵循 `../docs/architecture/2026-11-30-009-api-contract.md`，前端不直接访问数据库。
 
 ## 本地启动
 
@@ -46,8 +46,8 @@ Playwright 自动在 4173 启动和关闭生产预览。一个用例使用真实
 - Trace API 支持 `session_id` 服务端过滤，在 Service 层用户隔离条件上叠加会话范围；列表、总数及 Token 汇总一致。工作台不再挂载旧 Trace 瀑布图，也不扫描其他会话历史。
 - 页面按路由拆分，ECharts、PDF.js 与 Markdown 分包。图表包体积会触发 Vite 500 kB 提示；当前按需路由加载，后续可继续细分图表依赖。
 
-Phase 5 后端已通过 CORS 暴露 `Content-Disposition`；同源部署由 Nginx 转发，见 [部署说明](../docs/architecture/deployment.md)。
+Phase 5 后端已通过 CORS 暴露 `Content-Disposition`；同源部署由 Nginx 转发，见 [部署说明](../docs/architecture/2026-12-01-001-deployment.md)。
 
 真实验收入口为仓库根目录的 `backend/.venv/Scripts/python.exe deploy/live_acceptance.py --run`，调用 `e2e/live-acceptance.mjs`。它与常规 `test:e2e` 分离，**会创建临时账号、真实上传 PDF，并在模型已配置时产生模型用量**。脚本自动启动生产预览与后端，最后删除临时账号及私有目录并检查端口释放；运行前请阅读部署文档的前置条件。
 
-当前验收见 [v3.1 收尾验收](../docs/evidence/v3.1-refinement/product-v3-1-final-cleanup-verification.md)。历史验证证据见 [Phase 4](../docs/evidence/web-platform/phase-4/phase-4-verification.md) 与 [Phase 5](../docs/evidence/web-platform/phase-5/phase-5-final-acceptance.md)。
+各专项见 [验收索引](../docs/evidence/README.md)。工作台历史回归见 [v3.1 收尾验收](../docs/evidence/v3.1-refinement/2026-12-01-018-product-v3-1-final-cleanup-verification.md)。历史验证证据见 [Phase 4](../docs/evidence/web-platform/phase-4/2026-12-01-004-phase-4-verification.md) 与 [Phase 5](../docs/evidence/web-platform/phase-5/2026-12-01-005-phase-5-final-acceptance.md)。
