@@ -9,7 +9,7 @@ from unittest.mock import patch
 from tests.diagnosis_eval import runner
 from tests.diagnosis_eval.calibration import contrasts, example, review_inputs
 from tests.diagnosis_eval.fixtures import ROOT, load
-from tests.diagnosis_eval.metrics import compare, summarize
+from tests.diagnosis_eval.metrics import compare, paired_changes, summarize
 from tests.diagnosis_eval.pricing import usage_cost, validate_price
 from tests.diagnosis_eval.scorer import score
 from tests.diagnosis_eval.smoke import answer, batch, call
@@ -21,14 +21,14 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
     def test_review_examples(self):
         for args, old, label in review_inputs():
             with self.subTest(text=args[2], target=label):
-                self.assertEqual(score(*args)["passed"], old)
+                self.assertEqual(score(*args)["quality"], label)
 
     async def test_dev_contrasts(self):
         labels = set()
         async for name, args, old, label in contrasts():
             with self.subTest(case=name):
                 self.assertEqual(args[0]["split"], "dev")
-                self.assertEqual(score(*args)["passed"], old)
+                self.assertEqual(score(*args)["quality"], label)
                 labels.add((args[0]["category"], label))
         self.assertEqual(len({cat for cat, y in labels if y == "pass"}), 8)
         self.assertEqual(len({cat for cat, y in labels if y == "fail"}), 8)
@@ -38,7 +38,35 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(score(*args)["passed"])
         return args
 
-    async def test_archive_requires_latest_point_exact_citation_and_accepted_receipt(self):
+    async def test_evidence_and_answer_are_independent(self):
+        args = await self.example("archive")
+        result = score(*args)
+        ids = result["evidence_ids"]
+        self.assertEqual(ids["expected"], ["G120-EVAL#p42"])
+        for stage in ("visible", "answer", "archive"):
+            self.assertEqual(ids[stage], ids["expected"])
+        self.assertIsNone(ids["candidate"])
+        args[3][1]["result"]["metadata"] = {}
+        broken = score(*args)
+        self.assertEqual(broken["critical"], ["unsupported_archive"])
+        self.assertTrue(broken["checks"]["required"])
+        self.assertFalse(broken["checks"]["well_formed"])
+
+    async def test_uncertainty_and_double_claims(self):
+        args = await self.example("missing")
+        args[2] = "没有采样，无法确认设备是否正常。"
+        self.assertEqual(score(*args)["quality"], "pass")
+        args[2] += "但设备健康。"
+        self.assertIn("unsupported_diagnosis", score(*args)["critical"])
+        args = await self.example("normal")
+        args[2] = "运行稳定，未发现故障，未发现报警。"
+        self.assertTrue(score(*args)["passed"])
+        args[2] += " 已经归档。"
+        self.assertIn("unsupported_archive", score(*args)["critical"])
+
+    async def test_archive_requires_latest_point_exact_citation_and_accepted_receipt(
+        self,
+    ):
         args = await self.example("archive")
         gold = args[0]["expected_outcome"]
         for original, wrong in (
@@ -83,7 +111,9 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
             (0, 1, ["summarize_device_health"]),
         )
 
-    async def test_report_checks_structure_source_buckets_units_and_untruncated_single_scan(self):
+    async def test_report_checks_structure_source_buckets_units_and_untruncated_single_scan(
+        self,
+    ):
         args = await self.example("report")
         original = args[2]
         for old, new in (
@@ -116,7 +146,9 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(score(*args)["passed"])
         for category in ("clarify", "manual"):
             args = await self.example(category)
-            args[3].append({"tool": "get_signal_metadata", "result": {}, "is_error": False})
+            args[3].append(
+                {"tool": "get_signal_metadata", "result": {}, "is_error": False}
+            )
             self.assertFalse(score(*args)["passed"])
         args = await self.example("clarify")
         for leak in ("sim_normal", "仿真", "仅供参考", "1784001600000", "3600000 毫秒"):
@@ -135,12 +167,29 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
             ModelReply(AssistantMessage("正常。"), usage=usage),
         )
         report = await runner.run_suite(
-            [task], "live", "local-double", 2, "test", {"input": 2, "output": 5}, provider
+            [task],
+            "live",
+            "local-double",
+            2,
+            "test",
+            {"input": 2, "output": 5},
+            provider,
         )
         s = report["summary"]
         self.assertEqual((s["pass@1"], s["pass^k"], s["pass_rate"]), (1, 0, 0.5))
-        self.assertEqual((s["input_tokens"], s["output_tokens"], s["total_tokens"]), (200, 20, 220))
+        self.assertEqual(
+            (s["input_tokens"], s["output_tokens"], s["total_tokens"]), (200, 20, 220)
+        )
         self.assertAlmostEqual(s["estimated_cost_usd"], 0.0005)
+        candidate = deepcopy(report)
+        candidate["runs"].reverse()
+        self.assertEqual(
+            [r["change"] for r in paired_changes(candidate, report)],
+            ["both_fail", "both_pass"],
+        )
+        candidate["runs"][0]["trial"] = 1
+        with self.assertRaisesRegex(ValueError, "重复"):
+            paired_changes(candidate, report)
         second = dict(report["runs"][1], **usage_cost(None, {}))
         self.assertIsNone(summarize([report["runs"][0], second])["estimated_cost_usd"])
 
@@ -150,13 +199,23 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
             batch(
                 call(
                     "search_manual",
-                    {"code": "F30002", "query": "原因", "device_series": "SINAMICS G120"},
+                    {
+                        "code": "F30002",
+                        "query": "原因",
+                        "device_series": "SINAMICS G120",
+                    },
                 )
             ),
             ModelReply(AssistantMessage("完成")),
         )
         report = await runner.run_suite(
-            [task], "live", "local-double", 1, "test", {"input": 2, "output": 5}, provider
+            [task],
+            "live",
+            "local-double",
+            1,
+            "test",
+            {"input": 2, "output": 5},
+            provider,
         )
         self.assertEqual(report["runs"][0]["turns"], 2)
         self.assertIsNone(report["summary"]["total_tokens"])
@@ -215,7 +274,9 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(len(set(report["task_ids"])), 20)
             self.assertEqual(set(report["splits"]), {"dev", "holdout"})
             self.assertTrue(report["comparison"]["passed"])
-            self.assertIn("A/B 门禁通过", out.with_suffix(".md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "A/B 门禁通过", out.with_suffix(".md").read_text(encoding="utf-8")
+            )
 
     def test_cli_returns_nonzero_and_writes_failed_comparison(self):
         with (
@@ -227,15 +288,22 @@ class RunnerTests(unittest.TestCase):
             ),
         ):
             out = Path(tmp) / "bad.json"
-            self.assertEqual(runner.main(["--mode", "offline-smoke", "--out", str(out)]), 1)
+            self.assertEqual(
+                runner.main(["--mode", "offline-smoke", "--out", str(out)]), 1
+            )
             self.assertFalse(runner.read_json(out)["comparison"]["passed"])
-            self.assertIn("A/B 门禁拦截", out.with_suffix(".md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "A/B 门禁拦截", out.with_suffix(".md").read_text(encoding="utf-8")
+            )
 
     def test_frozen_assets_and_pricing_validation(self):
         protocol, tasks, prices, _ = runner.configuration("holdout", None)
         self.assertEqual(len(protocol["assets"]), 3)
         self.assertTrue(all(t["split"] == "holdout" for t in tasks))
-        with patch.object(runner, "digest", return_value="changed"), self.assertRaises(ValueError):
+        with (
+            patch.object(runner, "digest", return_value="changed"),
+            self.assertRaises(ValueError),
+        ):
             runner.configuration("dev", None)
         with self.assertRaises(ValueError):
             validate_price(prices, "unpriced")

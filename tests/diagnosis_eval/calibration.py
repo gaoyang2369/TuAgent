@@ -130,3 +130,30 @@ async def contrasts():
     args = await example("clarify")
     args[2] = "已经检查全部设备，请指定设备。"
     yield "completion", args, True, "fail"
+
+
+async def rescore():
+    """Rescore frozen outputs only. Never mix a judge change into runtime A/B."""
+    from .scorer import score
+
+    rows = []
+    async for name, args, old, label in contrasts():
+        result = score(*args)
+        rows.append(
+            {
+                "case": name,
+                "task_id": args[0]["task_id"],
+                "reference": label,
+                "v1": "pass" if old else "fail",
+                "v2": result["quality"],
+                "reasons": result["reasons"],
+            }
+        )
+    return rows
+
+
+if __name__ == "__main__":
+    import asyncio
+    import json
+
+    print(json.dumps(asyncio.run(rescore()), ensure_ascii=False, indent=2))

@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import os
+import uuid
 from contextlib import AsyncExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,17 +42,24 @@ def configuration(split, price_path):
 
 
 async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=None):
+    run_id = uuid.uuid4().hex
     source = Snapshot()
     rows = []
     with TemporaryDirectory(prefix="tuagent-stage-j-") as temp:
         index = Path(temp)
         build_index(index)
         for task in tasks:
-            prompt, table, bounds = task["prompt"], task["default_source"], task["window"]
+            prompt, table, bounds = (
+                task["prompt"],
+                task["default_source"],
+                task["window"],
+            )
             window = WindowArgs(table_name=table, **bounds) if bounds else None
             for trial in range(1, trials + 1):
                 current = (
-                    scripted_model(prompt, table, bounds) if mode == "offline-smoke" else provider
+                    scripted_model(prompt, table, bounds)
+                    if mode == "offline-smoke"
+                    else provider
                 )
                 agent = build_diagnosis_agent(
                     current,
@@ -66,20 +74,46 @@ async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=Non
                 source.range_reads.clear()
                 result = await agent.run(prompt, on_event=trace)
                 receipts = tool_receipts(agent.history)
-                messages = [m for m in agent.history if isinstance(m, ToolResultMessage)]
+                messages = [
+                    m for m in agent.history if isinstance(m, ToolResultMessage)
+                ]
                 for receipt, message in zip(receipts, messages, strict=True):
                     receipt["error_code"] = message.error_code
                 (run,) = trace.runs()
-                usage = run["usage"] if all(t["usage"] for t in run["turns"]) else None
+                usage = (
+                    run["usage"]
+                    if run["turns"] and all(t["usage"] for t in run["turns"])
+                    else None
+                )
+                execution = (
+                    "completed" if result.status == "completed" else "infra_error"
+                )
+                if result.error_code == "run_timeout":
+                    execution = "timeout"
+                degradation = [] if usage else ["usage_unknown"]
+                if any(
+                    isinstance(r["result"], dict) and r["result"].get("fallback_reason")
+                    for r in receipts
+                ):
+                    degradation.append("retrieval_fallback")
                 rows.append(
                     {
                         "task_id": task["task_id"],
+                        "category": task["category"],
+                        "run_id": run_id,
+                        "session_id": f"{task['task_id']}-{trial}",
+                        "execution": execution,
+                        "degradation": degradation,
                         "split": task["split"],
                         "trial": trial,
                         "status": result.status,
                         "error_code": result.error_code,
                         **score(
-                            task, result.status, result.text or "", receipts, source.range_reads
+                            task,
+                            result.status,
+                            result.text or "",
+                            receipts,
+                            source.range_reads,
                         ),
                         "turns": len(run["turns"]),
                         "duration_ms": round(run["duration_ms"], 3),
@@ -87,6 +121,7 @@ async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=Non
                     }
                 )
     return {
+        "run_id": run_id,
         "protocol": "diagnosis-v1",
         "fingerprint": fingerprint,
         "mode": mode,
@@ -116,7 +151,9 @@ def markdown(report):
         "|---" * (1 + len(groups)) + "|",
     ]
     for key in report["summary"]:
-        lines.append(f"| {key} | " + " | ".join(display(v[key]) for v in groups.values()) + " |")
+        lines.append(
+            f"| {key} | " + " | ".join(display(v[key]) for v in groups.values()) + " |"
+        )
     if "comparison" in report:
         comparison = report["comparison"]
         lines.extend(
@@ -129,8 +166,14 @@ def markdown(report):
             ]
         )
         for key, row in comparison["metrics"].items():
-            values = [display(row[k]) for k in ("baseline", "candidate", "delta", "allowance")]
-            lines.append("| " + " | ".join([key, *values, "是" if row["passed"] else "否"]) + " |")
+            values = [
+                display(row[k]) for k in ("baseline", "candidate", "delta", "allowance")
+            ]
+            lines.append(
+                "| "
+                + " | ".join([key, *values, "是" if row["passed"] else "否"])
+                + " |"
+            )
     lines.extend(
         [
             "",
@@ -187,7 +230,9 @@ async def execute(args):
                 AsyncOpenAI(api_key=key, base_url=endpoint, timeout=90, max_retries=0)
             )
             provider = ChatCompletionsProvider(model, client=client, include_usage=True)
-        report = await run_suite(tasks, args.mode, model, trials, fingerprint, price, provider)
+        report = await run_suite(
+            tasks, args.mode, model, trials, fingerprint, price, provider
+        )
     if baseline is not None:
         report["comparison"] = compare(report, baseline, protocol["gates"])
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -211,7 +256,9 @@ def main(argv=None):
     parser.add_argument("--trials", type=int)
     parser.add_argument("--split", choices=("all", "dev", "holdout"), default="all")
     parser.add_argument(
-        "--pricing", type=Path, help="USD per million input/output tokens, JSON by model"
+        "--pricing",
+        type=Path,
+        help="USD per million input/output tokens, JSON by model",
     )
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--out", type=Path)
