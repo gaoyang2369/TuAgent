@@ -177,6 +177,8 @@ asyncio.run(main())
 
 ## 验证
 
+[诊断评测入口](tests/diagnosis_eval/README.md) 默认运行 dev 的 11 题。全量回放须指定 `--split all`，逐题 A/B 门禁另需 `--compare` 指定同版基线。
+
 ```powershell
 python -m unittest discover -s tests
 ruff check .
