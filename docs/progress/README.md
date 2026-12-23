@@ -5,7 +5,7 @@
 | 专项任务与交接 | 实施计划 | 状态 |
 |---|---|---|
 | [B · 005 Web 多轮诊断与权限评测](2026-12-23-005-web-evaluation.md) | [计划](../plans/2026-12-23-005-web-evaluation.md) | P0，待启动 |
-| [B · 006 Embedding 接入与索引运行状态](2026-12-23-006-embedding-runtime.md) | [计划](../plans/2026-12-23-006-embedding-runtime.md) | P1，进行中 |
+| [B · 006 Embedding 接入与索引运行状态](2026-12-23-006-embedding-runtime.md) | [计划](../plans/2026-12-23-006-embedding-runtime.md) | P1，已完成，模拟、全量建库与冻结四组均已验证 |
 | [B · 007 检索排序与可见摘录优化](2026-12-23-007-evidence-selection.md) | [计划](../plans/2026-12-23-007-evidence-selection.md) | P1，待启动 |
 | [A · 002 诊断评分与回归判定](2026-12-23-002-eval-scoring.md) | [计划](../plans/2026-12-23-002-eval-scoring.md) | P0，离线验收完成，待人工复核 |
 | [A · 003 模型上下文压缩与证据保留](2026-12-23-003-context-projection.md) | [计划](../plans/2026-12-23-003-context-projection.md) | P0，离线验收通过 |
