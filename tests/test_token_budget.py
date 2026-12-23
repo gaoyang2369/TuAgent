@@ -1,5 +1,6 @@
 import json
 import unittest
+from copy import deepcopy
 
 from fakes import ScriptedModel
 from pydantic import BaseModel
@@ -20,6 +21,7 @@ from tuagent import (
     UserMessage,
     estimate_tokens,
 )
+from tuagent.context import ContextWindowExceeded
 from tuagent.diagnosis.record import register_diagnosis_record_tool
 from tuagent.diagnosis.report import tool_receipts
 
@@ -47,7 +49,55 @@ def compactor(limit, **kwargs):
     )
 
 
+def window_sample():
+    data = {"status": "ok", "table_name": "motor", "data": "x" * 500}
+    return ModelRequest(
+        "", (UserMessage("排查"), batch("query_telemetry"), receipt(json.dumps(data))), ()
+    )
+
+
+def repeated_skill(count):
+    pair = (batch("load_skill"), receipt("规" * 300))
+    return ModelRequest("", (UserMessage("排查"), *pair * count), ())
+
+
+def corrected_history():
+    return ModelRequest(
+        "",
+        (
+            UserMessage("仅用 2025 版手册，先查设备 A 昨日过压。"),
+            batch("read", "load_skill"),
+            receipt('{"table_name":"A","code":"F30002"}'),
+            receipt("规程", 1),
+            AssistantMessage("假设过压" * 500),
+            UserMessage("补充" * 60 + "撤回过压假设，设备改为 B，改查今日 08–09 时。"),
+            UserMessage("核对事件"),
+            UserMessage("继续"),
+            UserMessage("复查"),
+            UserMessage("核对来源"),
+            UserMessage("给出结论"),
+        ),
+        (),
+    )
+
+
 class ProjectionTests(unittest.TestCase):
+    def test_boundary_samples_leave_the_input_unchanged(self):
+        for sample, limit in (
+            (window_sample(), 230),
+            (window_sample(), 60),
+            (repeated_skill(3), 1000),
+            (repeated_skill(4), 1000),
+            (corrected_history(), 650),
+        ):
+            with self.subTest(limit=limit, length=len(sample.messages)):
+                snapshot = deepcopy(sample)
+                try:
+                    compactor(limit).prepare(sample)
+                except ContextWindowExceeded:
+                    pass
+                self.assertEqual(sample, snapshot)
+
     def test_estimator_counts_cjk_ascii_and_json(self):
         self.assertEqual(
             [estimate_tokens(s) for s in ("", "电机A", "ASCII01234", '{}[]" ')],
