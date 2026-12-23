@@ -9,7 +9,7 @@ import uuid
 import platform
 import subprocess
 from datetime import datetime, timezone
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -364,8 +364,17 @@ def skipped(tasks, trials, info, price):
 def write_report(output, report, code, verdict):
     report.update(exit_code=code, verdict=verdict)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json_text(report), encoding="utf-8")
-    output.with_suffix(".md").write_text(markdown(report), encoding="utf-8")
+    # Exclusive creation also covers collisions after preflight. Roll back only
+    # the files this invocation created if either half of the pair fails.
+    with ExitStack() as rollback:
+        for path, content in (
+            (output, json_text(report)),
+            (output.with_suffix(".md"), markdown(report)),
+        ):
+            with path.open("x", encoding="utf-8") as stream:
+                rollback.callback(path.unlink, missing_ok=True)
+                stream.write(content)
+        rollback.pop_all()
     print(
         f"{verdict} · {report.get('incompatible', '')} {output}  {output.with_suffix('.md')}"
     )
@@ -399,12 +408,9 @@ async def execute(args):
     )
     if output.suffix.lower() != ".json":
         raise ValueError("--out 需要 .json 文件路径")
-    for path in (ROOT / "baseline_offline.json", args.compare):
-        if path and any(
-            dest.resolve() == path.resolve() or (dest.exists() and dest.samefile(path))
-            for dest in (output, output.with_suffix(".md"))
-        ):
-            raise ValueError("不能覆盖基线")
+    for path in (output, output.with_suffix(".md")):
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"输出已存在，请使用新路径或省略 --out：{path}")
     baseline = read_json(args.compare) if args.compare else None
     info = identity(tasks, args.mode, model, trials, fingerprint)
     # Validate all baseline pairs before opening a paid provider.
@@ -444,7 +450,12 @@ def main(argv=None):
     parser.add_argument("--mode", required=True, choices=("offline-smoke", "live"))
     parser.add_argument("--model")
     parser.add_argument("--trials", type=int)
-    parser.add_argument("--split", choices=("all", "dev", "holdout"), default="dev")
+    parser.add_argument(
+        "--split",
+        choices=("all", "dev", "holdout"),
+        default="dev",
+        help="默认 dev 开发集，显式指定 all 运行全部题目",
+    )
     parser.add_argument(
         "--pricing",
         type=Path,
@@ -453,8 +464,14 @@ def main(argv=None):
     parser.add_argument(
         "--variable", choices=("repeat", "model", "runtime"), default="repeat"
     )
-    parser.add_argument("--compare", type=Path)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--compare", type=Path, help="指定同版基线 JSON 执行逐题 A/B 门禁"
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        help="新 JSON 路径，同名 Markdown 也须不存在。省略时自动生成",
+    )
     args = parser.parse_args(argv)
     if args.trials is not None and args.trials < 1:
         parser.error("--trials 必须为正整数")

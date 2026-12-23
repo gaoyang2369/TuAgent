@@ -2,7 +2,9 @@ import asyncio
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr
 from copy import deepcopy
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -397,8 +399,8 @@ class RunnerTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             base = Path(tmp) / "base.json"
             out = Path(tmp) / "out.json"
-            argv = ["--mode", "offline-smoke", "--out", str(out)]
-            self.assertEqual(runner.main(argv), 0)
+            argv = ["--mode", "offline-smoke", "--out"]
+            self.assertEqual(runner.main(argv + [str(out)]), 0)
             data = runner.read_json(out)
             self.assertEqual(data["summary"]["planned"], 11)
             with patch.object(runner, "run_suite") as run:
@@ -417,9 +419,10 @@ class RunnerTests(unittest.TestCase):
                     "runs",
                 ):
                     with self.subTest(key=key):
+                        out = Path(tmp) / f"bad-{key}.json"
                         base.write_text(runner.json_text(data | {key: None}))
                         self.assertEqual(
-                            runner.main(argv + ["--compare", str(base)]), 2
+                            runner.main(argv + [str(out), "--compare", str(base)]), 2
                         )
                         rejected = runner.read_json(out)
                         self.assertEqual(rejected["verdict"], "incompatible")
@@ -427,16 +430,70 @@ class RunnerTests(unittest.TestCase):
                         self.assertIsNone(rejected["summary"]["pass_rate"])
                 run.assert_not_called()
             frozen = ROOT / "baseline_offline.json"
-            with self.assertRaises(SystemExit) as error:
-                runner.main(["--mode", "offline-smoke", "--out", str(frozen)])
-            self.assertEqual(error.exception.code, 2)
-            self.assertEqual(runner.main(argv + ["--compare", str(frozen)]), 2)
+            out = Path(tmp) / "legacy.json"
+            self.assertEqual(
+                runner.main(argv + [str(out), "--compare", str(frozen)]), 2
+            )
             self.assertIn("版本不兼容", out.with_suffix(".md").read_text())
             gates = load("protocol_v1.json")["gates"]
             other = data | {"runtime": "new"}
             self.assertTrue(compare(other, data, gates, "runtime")["passed"])
             with self.assertRaises(ValueError):
                 compare(other | {"model": "other"}, data, gates, "runtime")
+
+    def test_cli_refuses_existing_outputs_before_opening_live(self):
+        with TemporaryDirectory() as tmp, patch.object(runner, "open_live") as provider:
+            root = Path(tmp)
+            names = [
+                *load("protocol_v1.json")["assets"],
+                "protocol_v1.json",
+                "baseline_offline.json",
+                "old.json",
+                "sidecar.md",
+            ]
+            for name in names:
+                path = root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b"preserve")
+                output = path.with_suffix(".json")
+                with self.subTest(name=name), redirect_stderr(StringIO()) as stderr:
+                    with self.assertRaises(SystemExit) as error:
+                        runner.main(
+                            [
+                                "--mode",
+                                "live",
+                                "--model",
+                                "deepseek-chat",
+                                "--out",
+                                str(output),
+                            ]
+                        )
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn("输出已存在", stderr.getvalue())
+                    self.assertEqual(path.read_bytes(), b"preserve")
+                    self.assertFalse(
+                        path.with_suffix(
+                            ".json" if name.endswith(".md") else ".md"
+                        ).exists()
+                    )
+            provider.assert_not_called()
+
+    def test_report_exclusive_creation_handles_late_collisions(self):
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(runner, "markdown", return_value="new"),
+        ):
+            output = Path(tmp) / "report.json"
+            sidecar = output.with_suffix(".md")
+            sidecar.write_bytes(b"old")
+            with self.assertRaises(FileExistsError):
+                runner.write_report(output, {}, 0, "test")
+            self.assertEqual(sidecar.read_bytes(), b"old")
+            self.assertFalse(output.exists())
+            output.write_bytes(b"first")
+            with self.assertRaises(FileExistsError):
+                runner.write_report(output, {}, 0, "test")
+            self.assertEqual(output.read_bytes(), b"first")
 
     def test_cli_equal_pass_rate_cannot_offset_unsupported_archive(self):
         def baseline(task, status, text, receipts, reads, **kwargs):
@@ -480,7 +537,6 @@ class RunnerTests(unittest.TestCase):
                 runner, "configuration", return_value=(protocol, subset, prices, fp)
             ),
         ):
-            out = Path(tmp) / "live.json"
             argv = [
                 "--mode",
                 "live",
@@ -489,7 +545,6 @@ class RunnerTests(unittest.TestCase):
                 "--trials",
                 "1",
                 "--out",
-                str(out),
             ]
             for provider, code, verdict in (
                 (ScriptedModel(answer("无依据的回答。")), 1, "quality_blocked"),
@@ -506,7 +561,8 @@ class RunnerTests(unittest.TestCase):
                     patch.object(runner, "open_live", return_value=provider),
                     patch.object(runner, "RUN_SECONDS", 0.01 if code == 3 else 180),
                 ):
-                    self.assertEqual(runner.main(argv), code)
+                    out = Path(tmp) / f"{verdict}.json"
+                    self.assertEqual(runner.main(argv + [str(out)]), code)
                     report = runner.read_json(out)
                     self.assertEqual(report["verdict"], verdict)
                     summary = report["summary"]
