@@ -73,7 +73,7 @@ def _validate_projection(messages: tuple[ModelMessage, ...]) -> None:
         elif isinstance(message, (AssistantMessage, UserMessage)):
             history.append(message)
         else:
-            raise ValueError("Invalid model message in transformed context")
+            raise TypeError("Invalid model message in transformed context")
     _validate_history(history)
 
 

@@ -8,8 +8,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
-from .events import EventHandler, RunEvent
 from .context import ProjectionStats
+from .events import EventHandler, RunEvent
 from .messages import AssistantMessage
 from .model import ModelUsage
 

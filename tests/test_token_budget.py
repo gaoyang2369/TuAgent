@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 from fakes import ScriptedModel
 from pydantic import BaseModel
+
 from tuagent import (
     Agent,
     AssistantMessage,
@@ -144,8 +145,8 @@ class ProjectionTests(unittest.TestCase):
             self.assertLessEqual(size, limit)
             self.assertEqual(result["requested_range"], bounds)
             self.assertEqual(result["coverage_status"], "no_coverage")
-            for key in scope:
-                self.assertEqual(result[key], scope[key])
+            for key, value in scope.items():
+                self.assertEqual(result[key], value)
             if limit == 500:
                 self.assertEqual(result["references"], [reference])
             self.assertNotIn("excerpt", view.messages[-1].content)
@@ -752,8 +753,8 @@ class RunBudgetTests(unittest.IsolatedAsyncioTestCase):
                 )
                 committed = []
 
-                async def checkpoint(point):
-                    committed.extend(point.committed_messages)
+                async def checkpoint(point, target=committed):
+                    target.extend(point.committed_messages)
 
                 result = await agent.continue_run(on_checkpoint=checkpoint)
                 self.assertEqual(result.status, "completed")
