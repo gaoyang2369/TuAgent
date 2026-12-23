@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import update
 from test_auth_and_isolation import account, bearer
 from test_manuals import admin_headers, agent_for, pdf, ready, upload
-from tuagent import ToolCall, ToolOutput
+from tuagent import ToolCall, ToolExecutor, ToolOutput
 from tuagent.manual.contracts import SearchArgs
 from tuagent.manual.vectors import VECTOR_FILENAME, OllamaEmbedder, VectorError
 
@@ -368,13 +368,7 @@ async def test_failed_build_without_matrix_or_valid_source(client, app, embeddin
     )
     owner = item["owner_id"]
     tools = agent_for(app, owner, "private").tool_executor()
-    (index,) = index_dirs(app.state.settings, owner, "private")
-    manual_storage.pdf_path(index.parent, item["id"]).unlink()
-    await client.post(url + "/rebuild", headers=auth)
-    await runner.shutdown()
-    invalid = (await client.get(url, headers=auth)).json()
-    assert invalid["status"] == "failed" and not invalid["indexed_entries_count"]
-    assert not invalid["has_vectors"]
+    await invalidate_manual(client, app, auth, item)
     assert (await tools.execute(SEARCH)).details["status"] == "access_revoked"
 
 
@@ -424,3 +418,156 @@ async def test_batched_index_covers_both_manuals(client, app, embedding):
         "Private",
         "Second",
     }
+
+
+@pytest.mark.parametrize("action", ["delete", "guest"])
+async def test_all_rechecks_after_fast_private_route(
+    client, app, embedding, monkeypatch, action
+):
+    admin = await admin_headers(client, app)
+    auth = bearer(await account(client))
+    await ready(
+        client,
+        app,
+        admin,
+        await upload(
+            client, admin, pdf("Shared"), scope="global", document_number="Shared"
+        ),
+    )
+    item = await ready(
+        client, app, auth, await upload(client, auth, pdf(), build_vectors="false")
+    )
+    owner = item["owner_id"]
+    tools = agent_for(app, owner, "all").tool_executor()
+    private_done, shared_waiting, release = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+    execute = ToolExecutor.execute
+
+    async def paced(self, call):
+        result = await execute(self, call)
+        if self is not tools:
+            if "Private" in result.content:
+                # Wait for the entire fast branch, including any local checks.
+                asyncio.current_task().add_done_callback(lambda _: private_done.set())
+            else:
+                shared_waiting.set()
+                await release.wait()
+        return result
+
+    monkeypatch.setattr(ToolExecutor, "execute", paced)
+    pending = asyncio.create_task(tools.execute(SEARCH))
+    url = "manuals/" + item["id"]
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(private_done.wait(), shared_waiting.wait()), 5
+        )
+        assert not pending.done()
+        if action == "delete":
+            assert (await client.delete(url, headers=auth)).status_code == 204
+        else:
+            async with app.state.sessions.begin() as db:
+                await db.execute(
+                    update(User).where(User.id == owner).values(role="guest")
+                )
+        assert (await client.get(url, headers=auth)).status_code == 404
+    finally:
+        release.set()
+    result = await pending
+    assert not result.is_error and result.details["partial"]
+    shared, private = result.details["routes"]
+    assert shared["status"] == "ok" and shared["actual_mode"] == "rrf"
+    assert private["status"] == "access_revoked" and private["hit_count"] == 0
+    for page in (result.details, json.loads(result.content)):
+        assert {hit["reference"]["document_number"] for hit in page["hits"]} == {
+            "Shared"
+        }
+        assert "Private" not in json.dumps(page)
+
+
+async def invalidate_manual(client, app, auth, item):
+    (index,) = index_dirs(app.state.settings, item["owner_id"], "private")
+    manual_storage.pdf_path(index.parent, item["id"]).unlink()
+    url = "manuals/" + item["id"]
+    assert (await client.post(url + "/rebuild", headers=auth)).status_code == 202
+    await app.state.manual_jobs.shutdown()
+    invalid = (await client.get(url, headers=auth)).json()
+    assert invalid["status"] == "failed" and invalid["indexed_entries_count"] == 0
+    assert not invalid["has_vectors"]
+
+
+async def test_invalid_manual_keeps_other_search_hits(client, app, embedding):
+    auth = bearer(await account(client))
+    first = await ready(client, app, auth, await upload(client, auth, pdf()))
+    await ready(
+        client,
+        app,
+        auth,
+        await upload(client, auth, pdf("Second"), document_number="Second"),
+    )
+    tools = agent_for(app, first["owner_id"], "private").tool_executor()
+    lookup = ToolCall(
+        "lookup", "lookup_drive_code", '{"code":"F30002","device_series":"G120"}'
+    )
+    assert (await tools.execute(lookup)).details["status"] == "ambiguous_version"
+    before = (await tools.execute(SEARCH)).details["hits"]
+    assert {hit["reference"]["document_number"] for hit in before} == {
+        "Private",
+        "Second",
+    }
+    await invalidate_manual(client, app, auth, first)
+    result = await tools.execute(SEARCH)
+    assert not result.is_error and result.details["status"] == "ok"
+    for page in (result.details, json.loads(result.content)):
+        assert page["partial"] and "Private" not in json.dumps(page)
+        assert {hit["reference"]["document_number"] for hit in page["hits"]} == {
+            "Second"
+        }
+    (route,) = result.details["routes"]
+    assert route["status"] == "partial" and route["hit_count"] == len(
+        result.details["hits"]
+    )
+    ambiguous = await tools.execute(lookup)
+    for page in (ambiguous.details, json.loads(ambiguous.content)):
+        assert page["status"] == "ambiguous_version" and page["partial"]
+        assert page["candidate_count"] == 2 and "Private" not in json.dumps(page)
+        (candidate,) = page["candidates"]
+        assert candidate["reference"]["document_number"] == "Second"
+    assert (
+        await client.delete("manuals/" + first["id"], headers=auth)
+    ).status_code == 204
+    restored = await tools.execute(SEARCH)
+    assert restored.details["status"] == "ok" and not restored.details.get("partial")
+    assert (await tools.execute(lookup)).details["status"] == "ok"
+
+
+async def test_invalid_manual_cannot_leave_one_sided_comparison(client, app, embedding):
+    auth = bearer(await account(client))
+    first = await ready(client, app, auth, await upload(client, auth, pdf()))
+    await ready(
+        client,
+        app,
+        auth,
+        await upload(client, auth, pdf("Alarm", "A07910"), document_number="Alarm"),
+    )
+    call = ToolCall(
+        "compare",
+        "search_manual",
+        json.dumps(
+            dict(query="比较 F30002 和 A07910 原因", device_series="G120", limit=4)
+        ),
+    )
+    executors = [
+        agent_for(app, first["owner_id"], scope).tool_executor()
+        for scope in ("private", "all")
+    ]
+    for tools in executors:
+        result = await tools.execute(call)
+        assert {hit["code"] for hit in result.details["hits"]} == {"F30002", "A07910"}
+    await invalidate_manual(client, app, auth, first)
+    for tools in executors:
+        denied = await tools.execute(call)
+        assert denied.is_error and denied.details["status"] == "access_revoked"
+        assert "hits" not in denied.details and "Private" not in denied.content

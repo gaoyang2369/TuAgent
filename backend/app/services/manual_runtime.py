@@ -12,7 +12,7 @@ from tuagent.manual.retrieval import SearchPlan, search_codes
 from tuagent.manual.tools import _output as manual_output
 from tuagent.manual.vectors import OllamaEmbedder
 
-from .manual_service import references_visible
+from .manual_service import visible_references
 from .manual_storage import INDEX_NAME, scope_dir
 
 
@@ -63,6 +63,45 @@ def _route(result, source=None, elapsed_ms=None, code=None):
 def _summary(routes, key):
     values = {r[key] for r in routes if r.get(key)}
     return "mixed" if len(values) > 1 else next(iter(values), None)
+
+
+def _references(result):
+    page = result.details
+    if page["status"] not in {"ok", "ambiguous_version"}:
+        return []
+    source = page["routes"][0]["source"]
+    items = page.get("hits") or page.get("candidates") or [page]
+    return [((source, item["reference"]["sha256"]), item) for item in items]
+
+
+def _checked(result, allowed, required_codes):
+    refs = _references(result)
+    kept = [item for key, item in refs if key in allowed]
+    if len(kept) == len(refs):
+        return result
+
+    page = result.details
+    routes = page["routes"]
+    route = routes[0]
+    # Keep the SDK's ambiguity and total candidate count even if only one
+    # candidate remains visible. Comparisons still need every requested code.
+    if kept and (
+        not required_codes or required_codes.issubset(hit["code"] for hit in kept)
+    ):
+        field = "hits" if "hits" in page else "candidates"
+        page = {**page, field: kept}
+        page.pop("matching_passages", None)
+        route.update(status="partial", hit_count=len(page.get("hits", [])))
+        return replace(result, content="", details=page)
+
+    route.update(status="access_revoked", is_error=True, hit_count=0)
+    return replace(
+        result,
+        content="",
+        details={"status": "access_revoked", "routes": routes},
+        is_error=True,
+        error_code="access_revoked",
+    )
 
 
 def combined(args, results, *, require_all=False):
@@ -129,7 +168,9 @@ def combined(args, results, *, require_all=False):
         if k not in {"routes", "ranking_diagnostics", "fallback_message"}
     }
     failed = bool(error and (not pages or require_all))
-    if not failed and any(r["is_error"] for r in routes):
+    if not failed and any(
+        r["is_error"] or r.get("status") == "partial" for r in routes
+    ):
         payload["partial"] = True
     if isinstance(args, SearchArgs):
         actual = _summary(routes, "actual_mode")
@@ -180,59 +221,64 @@ def configure_manual_tools(agent, dirs, settings, *, sessions=None, user_id=None
             async def timed(source, executor):
                 start = perf_counter()
                 result = await executor.execute(call)
-                if (
-                    sessions is not None
-                    and result.details
-                    and result.details["status"] in {"ok", "ambiguous_version"}
-                    and not await references_visible(
-                        sessions, user_id, source, result.details
-                    )
-                ):
-                    result = replace(
-                        result,
-                        content="",
-                        details={"status": "access_revoked"},
-                        is_error=True,
-                        error_code="access_revoked",
-                    )
                 route = _route(
                     result, source, round((perf_counter() - start) * 1000, 3), args.code
                 )
                 details = result.details or {"status": result.error_code}
                 return replace(result, details={**details, "routes": [route]})
 
-            results = await asyncio.gather(*(timed(*entry) for entry in executors))
-            return combined(args, results)
+            return await asyncio.gather(*(timed(*entry) for entry in executors))
 
         async def execute(args, context):
-            if isinstance(args, SearchArgs) and len(executors) > 1:
-                route = search_codes(args.query, args.code, args.limit)
-                if route and len(route[0]) > 1:
-                    codes, terms = route
-                    # SDK comparison requires every code in one index. Compare their
-                    # separately scoped hits when the manuals live in different indexes.
-                    intent = SearchPlan(
-                        terms, True, code_filter=True, comparison=True
-                    ).intent
+            route = (
+                search_codes(args.query, args.code, args.limit)
+                if isinstance(args, SearchArgs)
+                else None
+            )
+            codes, terms = route or ((), "")
+            if len(executors) > 1 and len(codes) > 1:
+                # SDK comparison requires every code in one index. Compare their
+                # separately scoped hits when the manuals live in different indexes.
+                intent = SearchPlan(
+                    terms, True, code_filter=True, comparison=True
+                ).intent
 
-                    async def search_code(code):
-                        scoped = args.model_copy(
-                            update={"code": code, "query": terms or code}
-                        )
-                        page = await query(scoped, context)
-                        if not page.is_error and page.details["status"] == "no_results":
-                            # Preserve the SDK's intent-only comparison fallback.
-                            phrase = code if intent == "title" else intent
-                            retry = await query(
-                                scoped.model_copy(update={"query": phrase}), context
-                            )
-                            retry.details["routes"][:0] = page.details["routes"]
-                            return retry
-                        return page
+                async def search_code(code):
+                    scoped = args.model_copy(
+                        update={"code": code, "query": terms or code}
+                    )
+                    results = await query(scoped, context)
+                    statuses = {r.details["status"] for r in results}
+                    if "no_results" in statuses and statuses <= {
+                        "no_results",
+                        "empty_index",
+                    }:
+                        # Keep the empty routes alongside the intent-only retry.
+                        phrase = code if intent == "title" else intent
+                        retry = scoped.model_copy(update={"query": phrase})
+                        results.extend(await query(retry, context))
+                    return results
 
-                    pages = await asyncio.gather(*(search_code(code) for code in codes))
-                    return combined(args, pages, require_all=True)
-            return await query(args, context)
+                groups = await asyncio.gather(*(search_code(code) for code in codes))
+            else:
+                groups = [await query(args, context)]
+
+            # Wait for every scope, code and retry before checking access. Keep
+            # sources separate until after filtering, even for identical PDFs.
+            if sessions is not None:
+                references = {
+                    key for group in groups for r in group for key, _ in _references(r)
+                }
+                allowed = await visible_references(sessions, user_id, references)
+                required = set(codes) if len(groups) == 1 else set()
+                groups = [
+                    [_checked(r, allowed, required) for r in group] for group in groups
+                ]
+
+            pages = [combined(args, group) for group in groups]
+            return (
+                combined(args, pages, require_all=True) if len(pages) > 1 else pages[0]
+            )
 
         return execute
 

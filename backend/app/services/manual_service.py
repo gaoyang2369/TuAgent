@@ -27,25 +27,26 @@ def visible(user):
     return or_(Manual.scope == "global", same_scope("private", user.id))
 
 
-async def references_visible(sessions, user_id, source, page):
-    """Recheck the live owner's access after a potentially slow lookup."""
+async def visible_references(sessions, user_id, references):
+    """Check all returned (source, digest) pairs against one fresh session."""
+    if not references:
+        return set()
     async with sessions() as db:
         user = await db.get(User, user_id)
         if user is None or not user.is_active:
-            return False
-        if source == "baseline":
-            return True
-        items = page.get("hits") or page.get("candidates") or [page]
-        digests = {item["reference"]["sha256"] for item in items}
-        current = await db.scalars(
-            select(Manual.sha256).where(
-                visible(user),
-                same_scope(source, user.id),
-                Manual.indexed_entries_count > 0,
-                Manual.sha256.in_(digests),
+            return set()
+        allowed = {ref for ref in references if ref[0] == "baseline"}
+        digests = {digest for source, digest in references if source != "baseline"}
+        if digests:
+            rows = await db.execute(
+                select(Manual.scope, Manual.sha256).where(
+                    visible(user),
+                    Manual.indexed_entries_count > 0,
+                    Manual.sha256.in_(digests),
+                )
             )
-        )
-        return digests == set(current)
+            allowed.update(rows.tuples())
+        return allowed
 
 
 def authorize_write(scope, user):
