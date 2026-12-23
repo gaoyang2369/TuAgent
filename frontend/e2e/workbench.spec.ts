@@ -1746,3 +1746,32 @@ test("paged history preserves reading position, draft and citation while settlem
   expect(reads).toEqual(["turns=10", "turns=10&before=21%3Ar11", "turns=10&after=40%3Ar20"]);
   expect(audit.errors).toEqual([]);
 });
+
+test("continue without opening earlier pages and manually confirm a disconnected stream", async ({ page }) => {
+  const audit = await fixtures(page);
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/sessions\/session-1\?/, route => {
+    const q = new URL(route.request().url()).searchParams;
+    queries.push(q.toString());
+    const newer = q.has("after");
+    return route.fulfill({ json: {
+      ...session, message_count: newer ? 52 : 51, replaced: false, older_cursor: newer ? null : "51:r",
+      latest_cursor: newer ? "52:resume" : "51:r",
+      messages: [newer ? message({ id: 52, seq_no: 52, run_id: "resume", content: "续跑已完成" }) :
+        message({ id: 51, seq_no: 51, role: "user", run_id: "r", content: "上次问题" })],
+    } });
+  });
+  await page.route("**/sessions/session-1/continue", route => route.fulfill({
+    contentType: "text/event-stream",
+    body: 'event: run_start\ndata: {"run_id":"resume","session_id":"session-1"}\n\n',
+  }));
+  await page.goto("/workspace?session=session-1");
+  await page.getByText("继续生成").click();
+  await page.getByText("刷新会话结算状态").click();
+  await expect(page.getByText("续跑已完成")).toHaveCount(1);
+  await expect(page.locator(".chat-messages").getByText("上次问题")).toHaveCount(1);
+  await expect(page.getByText("继续生成")).toHaveCount(0);
+  await expect(page.getByText("加载更早的消息")).toHaveCount(1);
+  expect(queries).toEqual(["turns=10", "turns=10&after=51%3Ar"]);
+  expect(audit.errors).toEqual([]);
+});

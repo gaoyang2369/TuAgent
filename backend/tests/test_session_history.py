@@ -106,3 +106,22 @@ async def test_append_between_pages_then_reset_and_reuse_sequence(client, app):
     assert current["replaced"] and current["messages"][0]["content"] == "重新开始"
     assert current["message_count"] == original["message_count"]
     assert len((await client.get(path, headers=auth)).json()["diagnosis_records"]) == 4
+
+
+async def test_unverifiable_history_and_archived_pages(client, app):
+    auth = bearer(await account(client, devices=[]))
+    for run_id in (None, str(uuid4())):
+        path = await session(client, auth)
+        sid = path.split("/")[-1]
+        async with app.state.sessions.begin() as db:
+            chat = await db.get(Session, sid)
+            db.add_all(tuagent_messages_to_db([UserMessage("旧数据")], sid, run_id, 1))
+            chat.message_count = 1
+        for suffix in ("", "?turns=1", "?turns=1&after=1:unknown"):
+            assert_error(
+                await client.get(path + suffix, headers=auth), 403, "FORBIDDEN"
+            )
+        assert (await client.delete(path, headers=auth)).status_code == 204
+        assert_error(
+            await client.get(path + "?turns=1", headers=auth), 404, "NOT_FOUND"
+        )

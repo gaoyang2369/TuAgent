@@ -348,6 +348,9 @@ async def test_citation_and_archive(client, app, offline):
             h["kind"] == "cause" and CLAIM["quote"] in h["excerpt"]
             for h in results["hits"]
         )
+    # Keep the ambiguity turn off screen while requesting an archive.
+    recent = (await client.get(path + "?turns=1", headers=auth)).json()
+    assert recent["older_cursor"] and recent["messages"] == detail["messages"][-6:]
     detail, (submit,), frames = await turn(
         client,
         path,
@@ -362,6 +365,13 @@ async def test_citation_and_archive(client, app, offline):
         *model.requests[4].messages,
         AssistantMessage(f"候选原因见 {CITATION}。"),
     )
+    delta = (await client.get(
+        path, headers=auth, params={"turns": 1, "after": recent["latest_cursor"]}
+    )).json()
+    first = (await client.get(
+        path, headers=auth, params={"turns": 1, "before": recent["older_cursor"]}
+    )).json()
+    assert first["messages"] + recent["messages"] + delta["messages"] == detail["messages"]
     (saved,) = detail["diagnosis_records"]
     archived = (await client.get("diagnoses/" + saved["id"], headers=auth)).json()
     assert submit["details_json"]["status"] == "accepted"
@@ -486,9 +496,20 @@ async def test_private_history_and_revocation(client, app, offline):
     )
     before = await snapshot(app)
 
+    last = (await client.get(original + "?turns=1", headers=owner)).json()
+    assert last["older_cursor"] and len(last["messages"]) == 2
+    assert CLAIM["quote"] not in json.dumps(last)
+    old_page = original + "?turns=1&before=" + last["older_cursor"]
+    increment = original + "?turns=1&after=" + last["latest_cursor"]
+    assert CLAIM["quote"] in (await client.get(old_page, headers=owner)).text
+    assert (await client.get(increment, headers=owner)).json()["messages"] == []
+
     async def denied(auth, status, code, expected_scope=None):
         for method, endpoint, headers, body in [
             ("GET", original, auth, None),
+            ("GET", original + "?turns=1", auth, None),
+            ("GET", old_page, auth, None),
+            ("GET", increment, auth, None),
             ("GET", record, auth, None),
             ("GET", record + "/export", auth, None),
             ("GET", replay, auth, None),
@@ -563,6 +584,8 @@ async def test_disconnect_restart_and_replay(client, app, scripted_model):
     try:
         await asyncio.wait_for(waiting.started.wait(), 5)
         detail = (await client.get(path, headers=auth)).json()
+        checkpoint = (await client.get(path + "?turns=1", headers=auth)).json()
+        assert checkpoint["messages"] == detail["messages"]
         (archive,) = detail["diagnosis_records"]
         rid = archive["run_id"]
         run = app.state.runs.by_id[rid]
@@ -674,6 +697,11 @@ async def test_disconnect_restart_and_replay(client, app, scripted_model):
             m.tool_call_id for m in request.messages if isinstance(m, ModelToolResult)
         ] == ["scan", "submit"]
         final = (await fresh.get(path, headers=auth)).json()
+        delta = (await fresh.get(
+            path, headers=auth, params={"turns": 1, "after": checkpoint["latest_cursor"]}
+        )).json()
+        assert not delta["replaced"] and delta["messages"] == final["messages"][-1:]
+        assert (await fresh.get(path + "?turns=1", headers=auth)).json()["messages"] == final["messages"]
         assert final["messages"][:-1] == detail["messages"]
         assert final["messages"][-1]["content"] == "恢复完成"
         assert final["diagnosis_records"] == [archive]

@@ -1,3 +1,4 @@
+import { ApiError } from "../../api/client";
 import { mergeHistory } from "../../lib/sessionHistory";
 import {
   act,
@@ -626,5 +627,41 @@ describe("paged workspace history", () => {
     await screen.findByText("继续生成");
     expect(sessionsApi.history).toHaveBeenLastCalledWith("s", { after: "4:b" }, undefined);
     for (const text of ["更早回答","最近回答","已提交的问题"]) expect(screen.getAllByText(text)).toHaveLength(1);
+  });
+
+  it.each(["reset", "switch"])("discards a delayed older page on %s", async (operation) => {
+    const next = { ...session, id: operation === "reset" ? "s" : "other", title: "另一会话",
+      messages: [message({ content: "重新读取" })] };
+    vi.mocked(sessionsApi.list).mockResolvedValue({ items: [session, ...(operation === "switch" ? [next] : [])],
+      page: 1, page_size: 20, total: 2 });
+    let deliver!: (value: HistoryPage) => void;
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(tail)
+      .mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }))
+      .mockResolvedValueOnce(next);
+    vi.spyOn(sessionsApi, "reset").mockResolvedValue(session);
+    open();
+    fireEvent.click(await screen.findByText("加载更早的消息"));
+    fireEvent.click(screen.getByRole("button", { name: "展开会话侧栏" }));
+    if (operation === "reset") {
+      fireEvent.click(screen.getByRole("button", { name: "测试会话的操作" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "重置会话" }));
+      fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "另一会话" }));
+    }
+    await screen.findByText("重新读取");
+    await act(async () => deliver(older));
+    expect(screen.queryByText("更早回答")).not.toBeInTheDocument();
+    expect(screen.queryByText("最近回答")).not.toBeInTheDocument();
+    expect(screen.getByText("重新读取")).toBeVisible();
+  });
+
+  it("hides retained history when the next read is denied", async () => {
+    vi.mocked(sessionsApi.history).mockResolvedValueOnce(tail)
+      .mockRejectedValueOnce(new ApiError(403, "FORBIDDEN", "设备已撤权"));
+    open();
+    fireEvent.click(await screen.findByText("加载更早的消息"));
+    await screen.findByText(/设备已撤权/);
+    expect(screen.queryByText("最近回答")).not.toBeInTheDocument();
   });
 });
