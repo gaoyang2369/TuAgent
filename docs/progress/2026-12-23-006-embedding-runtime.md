@@ -1,19 +1,25 @@
-# 006 Embedding 接入与索引运行状态 · 待启动
+# 006 Embedding 接入与索引运行状态 · 进行中
 
 [实施计划](../plans/2026-12-23-006-embedding-runtime.md) · [会话指令](../architecture/2026-12-23-003-batch-b-worktrees.md) · [任务索引](README.md) · P1 · 批次 B
 
-**工作位置**　`feat/2026-12-23-006-embedding-runtime` · `../TuAgent-embedding-runtime`，开发时创建。
+**工作位置**　`feat/2026-12-23-006-embedding-runtime` · `../TuAgent-embedding-runtime`，基线 `78e6b3a`。
 
 **起点**　[003 接口](2026-12-23-003-context-projection.md)和 [004 实验条件](../evidence/quality/2026-12-23-008-retrieval-assets.md)已就绪。用户已提供 `OLLAMA_BASE_URL` 和 `EMBEDDING_MODEL=qwen3-embedding:8b`，仅在获准测试进程注入。新 Worktree 不继承其他终端临时变量，当前未实测联通。
 
 ## 子任务
 
-- [ ] **T01** 先给 `combined` 两份合成回执，一路向量成功、一路规则回退。交换顺序，记录当前行为和期望分路结果。列出三种作用域及默认基线选择条件。
-- [ ] **T02** 复用现有适配器，补齐未配置、无向量、断网、超时、模型摘要不符和过期索引测试。修正可复现的混合状态丢失。
+- [x] **T01** 先给 `combined` 两份合成回执，一路向量成功、一路规则回退。交换顺序，记录当前行为和期望分路结果。列出三种作用域及默认基线选择条件。
+- [x] **T02** 复用现有适配器，补齐未配置、无向量、断网、超时、模型摘要不符和过期索引测试。修正可复现的混合状态丢失。
 - [ ] **T03** 在独立存储验证构建、重载、切换中读取、失败恢复、删除与撤权，覆盖共享和两个用户的私有资料。
 - [ ] **T04** 校准知识库索引标签与当次查询记录，验证正常和降级路径。运行后端及相关前端检查。
 - [ ] **T05a** 核对在线模型、合成短句与获准材料范围。独立建库并重启测试实例，记录真实查询证据、冷启动、热查询与跨 Run 成本。
 - [ ] **T05b** 在冻结副本复跑 004 四组。交付逐组完成率、可比性、失效原因和脱敏报告，登记验收证据。
+
+## 阶段验证
+
+- T01 在基线交换两个成功命中的回执，向量在前时只报 rrf 且无回退，规则在前时只报 hybrid_concepts 和 embedding_timeout。修复后均为 mixed，保留两路实际模式与回退原因，命中仍按输入顺序交错。
+- T02 的 `global` 在共享 SQLite 缺失且默认 SQLite 存在时才选 baseline。`private` 只查本人，`all` 合并共享或基线与本人索引。未配置走 hybrid_concepts，配置后请求 rrf，实际路径见 [手册契约](../architecture/2026-11-30-007-api-manuals.md)。
+- 专项命令为 `python -m pytest backend/tests/test_manual_runtime.py backend/tests/test_manuals.py backend/tests/test_agent_factory.py -v` 和 `ruff check backend`。
 
 ## 交接
 
