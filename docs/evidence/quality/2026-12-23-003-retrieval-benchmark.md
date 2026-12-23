@@ -19,3 +19,31 @@
 五组搜索均完成 36/36，含 24 可答、10 困难负例和 2 范围题。查码与预热单列。多证据 b03、x04 与其他切片重叠。fusion 的参数题 x03、对比题 x04 均支持。中文无代码题中 b01、b02、b11、b18、b22 返回空，b06、b15、b21 前五不全，b05、b07、b08、b09、b13、b16、b20 已命中但摘录不足，b03 等 7 题支持。default 误收 n02、n03、n06，frozen_rrf 误收 n06。各组完整题号由脚本输出。
 
 section12 的 original 和 candidate 均有 4 道可答、3 道困难负例。两次 fusion 均预热失败，逐题均为 embedding_unavailable，完成 0/7，质量不可评价。rules_items 均完成 7/7，可答支持分别 0/4、2/4。不能跨环境或用固定候选回放替代向量实测。
+
+## T02、T03 运行格式与故障注入
+
+旧协议、题集、冻结快照和逐题结果保留。入口 [evaluate_v2.py](../../../tests/manual_eval/evaluate_v2.py) 输出独立的 `retrieval-v3`，只接收公开题。每次使用新的输出路径，先准备获准的独立只读副本。向量组仅在已授权并显式设置 `OLLAMA_BASE_URL` 的终端中运行，模型取协议值，设置了 `EMBEDDING_MODEL` 时必须匹配。预热与每次查询均核对服务摘要。勿沿用历史文件中的地址。
+
+```bash
+export PYTHONPATH="$PWD/src:$PWD/tests"
+mkdir -p build
+python tests/manual_eval/evaluate_v2.py --split dev --arms default rules_items \
+  --pdf "$PDF" --index-dir "$INDEX" --out build/dev-rules.json
+python tests/manual_eval/evaluate_v2.py --split public-v2 --arms default rules_items frozen_rrf fusion \
+  --pdf "$PDF" --index-dir "$INDEX" --out build/public-four.json
+```
+
+`--split section12` 也可运行，旧别名 `new` 统一记作 section12。仅指定 `--arms frozen_rrf fusion` 可单跑向量组。指定 `--case b01 b06 b07 b03` 只用于排查，禁用全量门槛。退出码 0 表示所选组完整运行，1 表示有组不可比，2 表示参数或输出冲突。质量通过数需另看报告。
+
+| 组 | 请求模式与参数 | 合成夹具 | 本轮真实状态 |
+|---|---|---|---|
+| default | hybrid_concepts，规则 | 通过 | 缺 PDF 和 SQLite |
+| rules_items | evidence_rules，深度 20，min_anchors 2 | 通过 | 同上 |
+| frozen_rrf | rrf，融合深度 12，k=20，向量权重 1.5，阈值 0.70、0.75 | 通过 | 另缺匹配矩阵和获准服务 |
+| fusion | evidence_rrf，深度 20，k=20，向量权重 1，min_anchors 2 | 通过 | 同上 |
+
+**006 对接**　运行号、UTC、Git 和代码摘要、样本摘要、划分、题序、期望与实测资产在顶层。每组保留 settings、vector_assets、live_digest、warmup、errors、comparable、summary、cases。每题有题次、execution、quality、reason、耗时，实际调用含请求模式、实际模式、降级原因、HTTP 次数和耗时。查码及部分范围拒答先于排序。生成、会话、提示词、上下文、回答与归档引用不适用，用量、费用和服务端硬件未知。无服务地址、问题与摘录正文。正式组禁用降级，均顺序执行、预热 1 次。向量每请求超时 10 秒，默认 24 线程，无查询向量缓存，摘要 TTL 为 0，熔断 3 次 / 60 秒。历史请求数和缓存策略可能不同，耗时不直接相减。
+
+**007 对接**　expected_ids 按组列出可接受 ID。candidate_ids 保留各路按代码分组的顺序，每路每组取前 20，再算并集。visible_ids 取前五，查码另存引用。groups 内 hit、support 分别为首个同范围段落和完整摘录名次，取所有组最晚名次，缺一组即未覆盖。看 decisions、逐题原因和 paired_vs_default 定位变化。summary 按计划、尝试、完成、可评分和通过分母给出两种通过率，困难负例误收也分别除以尝试和完成数。零分母为 null。P50/P95 使用全部尝试搜索的最近秩，含超时，排除预热和查码。单次实验只变检索组。任一前置、预热或执行错误使该组不可比，保留失败时延和未运行题。旧协议的 95% 完成、P95 ≤ 2500 ms、误收 ≤ 1 且不高于 default、中文支持净增 ≥ 3 仅供完整 public-v2 对照，不能用于决定新题门槛。
+
+执行 `python -m unittest test_manual_benchmark -v` 所覆盖的 9 项用例随全量 199 项通过。利用合成 SQLite、临时矩阵和 FakeEmbedder 走实际 SDK。校验 PDF、语料、单个替代证据、矩阵摘要、ID 顺序、模型漂移、服务中断、查询超时、降级、缺路、混合组隔离、配对和防覆盖。缺资产时用默认路径实测 dev 两规则组，均为 pdf_missing、index_missing，计划 10、尝试 0，退出 1。四组预检另报 embedding_not_configured，未调用真实服务。
