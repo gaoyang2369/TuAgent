@@ -2,6 +2,7 @@ import json
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fakes import ScriptedModel
 from pydantic import BaseModel
@@ -9,6 +10,7 @@ from tuagent import (
     Agent,
     AssistantMessage,
     ContextWindowExceeded,
+    JsonlSessionStore,
     ModelReply,
     ModelRequest,
     ModelToolResult,
@@ -25,10 +27,10 @@ from tuagent import (
     estimate_tokens,
 )
 from tuagent.diagnosis import build_diagnosis_agent
-from tuagent.diagnosis.runner import diagnosis_agent
-from tuagent.telemetry.contracts import WindowArgs
 from tuagent.diagnosis.record import register_diagnosis_record_tool
 from tuagent.diagnosis.report import tool_receipts
+from tuagent.diagnosis.runner import diagnosis_agent
+from tuagent.telemetry.contracts import WindowArgs
 
 
 class NoArgs(BaseModel):
@@ -628,6 +630,121 @@ class RunBudgetTests(unittest.IsolatedAsyncioTestCase):
         for invalid in (0, -1, True, 0.5):
             with self.assertRaises(ValueError):
                 Agent(model, max_total_tokens=invalid)
+
+    async def test_short_session_request_and_history_match_without_transform(self):
+        history = (
+            UserMessage("排查"),
+            batch("read", "read"),
+            ToolResultMessage("0", '{"status":"ok"}', details={"nested": [1]}),
+            ToolResultMessage("1", "failed", True, "no_data"),
+        )
+        original = deepcopy(history)
+        outputs = []
+        for transform in (None, TokenBudgetCompactor()):
+            model = ScriptedModel(ModelReply(AssistantMessage("ok")))
+            agent = Agent(
+                model,
+                history=history,
+                system_prompt="system",
+                transform_context=transform,
+            )
+            result = await agent.continue_run()
+            outputs.append((model.requests, result, agent.history))
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertEqual(history, original)
+        self.assertEqual(outputs[1][-1][:-1], original)
+
+    async def test_archive_matches_across_full_compressed_and_restored_requests(self):
+        def scan(table, ref):
+            page = {
+                "status": "ok",
+                "source": {"table_name": table, "profile_version": "v1"},
+                "events": [{"ref": ref, "code": "F30002"}],
+                "code_field": "fault_code",
+                "new_trigger_count": 1,
+                "detail": "x" * 40000,
+            }
+            call = ToolCall("0", "find_code_events", json.dumps({"table_name": table}))
+            return (
+                AssistantMessage(tool_calls=(call,)),
+                ToolResultMessage("0", json.dumps(page), details=page),
+            )
+
+        def submit(ref):
+            payload = {
+                "subject_type": "fault",
+                "title": "test",
+                "summary": "test",
+                "table_name": "B",
+                "profile_version": "v1",
+                "requested_range_beijing": "range",
+                "coverage_summary": "ok",
+                "events": [
+                    {
+                        "event_ref": ref,
+                        "code": "F30002",
+                        "code_field": "fault_code",
+                        "note": "ok",
+                    }
+                ],
+            }
+            call = ToolCall("0", "submit_diagnosis_record", json.dumps(payload))
+            return ModelReply(AssistantMessage(tool_calls=(call,)), "tool_calls")
+
+        history = (
+            UserMessage("查 A"),
+            *scan("A", "old-ref"),
+            UserMessage("更正，改查 B"),
+            *scan("B", "current-ref"),
+        )
+        original = deepcopy(history)
+        outcomes = []
+        for limit, restore in ((150000, False), (50000, False), (50000, True)):
+            with (
+                self.subTest(limit=limit, restore=restore),
+                TemporaryDirectory() as tmp,
+            ):
+                store = JsonlSessionStore(Path(tmp) / "session.jsonl")
+                if restore:
+                    store.save(history)
+                model = ScriptedModel(
+                    submit("old-ref"),
+                    submit("current-ref"),
+                    ModelReply(AssistantMessage("ok")),
+                )
+                agent = build_diagnosis_agent(
+                    model,
+                    Path(tmp),
+                    history=store.load() if restore else history,
+                    token_counter=len,
+                    max_context_tokens=limit,
+                    reserve_output_tokens=4096,
+                )
+                committed = []
+
+                async def checkpoint(point):
+                    committed.extend(point.committed_messages)
+
+                result = await agent.continue_run(on_checkpoint=checkpoint)
+                self.assertEqual(result.status, "completed")
+                self.assertEqual(agent.history[: len(history)], original)
+                self.assertEqual(tuple(committed), agent.history[len(history) :])
+                self.assertEqual(history, original)
+                self.assertEqual(
+                    agent.history[-4].details["status"], "evidence_mismatch"
+                )
+                self.assertEqual(agent.history[-2].details["status"], "accepted")
+                for request in model.requests:
+                    self.assertEqual(request.messages[3], history[3])
+                    self.assertEqual(
+                        json.loads(request.messages[2].content).get("compacted", False),
+                        limit == 50000,
+                    )
+                if restore:
+                    self.assertEqual(store.load(), original)
+                outcomes.append((agent.history, tool_receipts(agent.history)))
+        self.assertEqual(outcomes[0], outcomes[1])
+        self.assertEqual(outcomes[1], outcomes[2])
 
     async def test_compressed_projection_verifies_original_event_and_checkpoints(self):
         tools = ToolRegistry()
