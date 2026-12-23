@@ -204,8 +204,11 @@ test("Stage 4 command palette supports shortcuts, keyboard navigation and native
   await input.press("Enter");
   await expect(page).toHaveURL(/\/manuals$/);
   await expect(palette).not.toBeVisible();
+  await expect(page.getByText("含向量索引", { exact: true })).toBeVisible();
+  await expect(page.getByText(/查询可回退到规则检索/)).toBeVisible();
   await page.keyboard.press("Meta+k");
   await input.fill("过压");
+  await expect(palette.getByRole("option", { name: /G120 母线过压故障排查/ })).toBeVisible();
   await input.press("Enter");
   await expect(page).toHaveURL(/\/workspace\?session=session-1$/);
   await expect(palette).not.toBeVisible();

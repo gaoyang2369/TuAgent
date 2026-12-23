@@ -44,7 +44,7 @@ export default function ManualsPage() {
   const { q, setQ, query, page, setPage, reset } = useSearch();
   const { value: series, setValue: setSeries, query: seriesQuery, reset: resetSeries } = useSearchFilter(setPage);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const user = useAuth((s) => s.user)!,
+  const user = useAuth((s) => s.user),
     [scope, setScope] = useState(""),
     [status, setStatus] = useState(""),
     [revision, setRevision] = useState(0),
@@ -73,6 +73,7 @@ export default function ManualsPage() {
     const timer = setTimeout(() => setRevision((v) => v + 1), 2000);
     return () => clearTimeout(timer);
   }, [working, list.loading, list.error, revision]);
+  if (!user) return null;
   const refresh = () => setRevision((v) => v + 1);
   return (
     <>
@@ -85,7 +86,7 @@ export default function ManualsPage() {
       </header>
       <div className="page-content">
         <p className="manual-index-note"><BookOpen size={15} aria-hidden="true" />
-          系统已内置 SINAMICS G120 默认手册索引。{canUpload && "上传 PDF 可扩展个人或团队知识库。"}
+          索引列显示上次发布的内容。向量服务不可用时，查询可回退到规则检索。
         </p>
         <div className="filter-bar">
           <div className="search-input">
@@ -141,7 +142,7 @@ export default function ManualsPage() {
                   <th>手册 / 文档版本</th>
                   <th>设备与范围</th>
                   <th>索引</th>
-                  <th>构建状态</th>
+                  <th>最近构建</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -169,7 +170,11 @@ export default function ManualsPage() {
                     <td>
                       {manual.indexed_entries_count.toLocaleString()} 条
                       <small>
-                        {manual.has_vectors ? "向量检索已启用" : "规则检索"}
+                        {!manual.indexed_entries_count
+                          ? "尚未建成索引"
+                          : manual.has_vectors
+                            ? "含向量索引"
+                            : "仅规则索引"}
                       </small>
                     </td>
                     <td>

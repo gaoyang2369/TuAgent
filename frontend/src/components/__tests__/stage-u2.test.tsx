@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { Tooltip } from "../primitives";
 import { manualsApi } from "../../api/manuals";
-import type { ManualInspectResult } from "../../api/types";
+import type { Manual, ManualInspectResult } from "../../api/types";
 import { tokens } from "../../test/fixtures";
 import { useAuth } from "../../store/auth";
 import LoginPage from "../../pages/LoginPage";
@@ -99,4 +99,32 @@ it("prefills selected and dropped PDFs, preserves edits, ignores late responses 
   fireEvent.change(modal.getByLabelText("文档编号"), { target: { value: "MANUAL" } });
   expect(modal.getByLabelText("文档编号")).toHaveValue("MANUAL");
   expect(modal.getByRole("button", { name: "上传并构建索引" })).toBeEnabled();
+});
+
+it("distinguishes published indexes from the latest job and runtime fallback", async () => {
+  useAuth.getState().setTokens(tokens);
+  const manual: Manual = {
+    id: "1", owner_id: tokens.user.id, scope: "private", file_name: "rules.pdf",
+    file_size_bytes: 1000, sha256: "a".repeat(64), document_number: "Doc", edition: "1",
+    device_series: "G120", language: "en", control_units: [], firmware_versions: [],
+    page_start: null, page_end: null, status: "ready", indexed_entries_count: 10,
+    has_vectors: false, error_message: null, created_at: "", latest_job: null,
+  };
+  vi.spyOn(manualsApi, "list").mockResolvedValue({ items: [
+    manual,
+    { ...manual, id: "2", file_name: "vectors.pdf", has_vectors: true },
+    { ...manual, id: "3", file_name: "retry.pdf", has_vectors: true, status: "failed", error_message: "构建超时" },
+    { ...manual, id: "4", file_name: "new.pdf", indexed_entries_count: 0, status: "failed" },
+  ], total: 4, page: 1, page_size: 20 });
+  render(<ManualsPage />);
+  expect(await screen.findByText("仅规则索引")).toBeVisible();
+  expect(screen.getAllByText("含向量索引")).toHaveLength(2);
+  const failed = screen.getByRole("row", { name: /retry.pdf/ });
+  expect(failed).toHaveTextContent("含向量索引");
+  expect(failed).toHaveTextContent("构建失败");
+  expect(screen.getByText("尚未建成索引")).toBeVisible();
+  expect(screen.getByText(/查询可回退到规则检索/)).toBeVisible();
+  expect(screen.queryByText("向量检索已启用")).toBeNull();
+  act(() => useAuth.getState().clear());
+  expect(screen.queryByText("retry.pdf")).toBeNull();
 });
