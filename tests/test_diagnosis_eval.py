@@ -164,6 +164,42 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
         archived["result"]["status"] = "rejected"
         self.assertFalse(score(*args)["checks"]["record_accept"])
 
+    async def test_archive_checks_all_explicit_claims(self):
+        args = await self.example("archive")
+        original = args[2]
+        self.assertIn("27.000", original)
+        for text, check in (
+            (original.replace("27.000", "27.999"), "numeric"),
+            (original.replace("+08:00", "+07:00"), "numeric"),
+            (original + "触发了 3 次。", "numeric"),
+            (original + "共触发三次。", "numeric"),
+            (original + "触发次数为 7。", "numeric"),
+            (original + "[OTHER · P42]", "citation"),
+            (original + "另见 OTHER 第 42 页。", "citation"),
+            (original + "电压 900 kV。", "numeric"),
+            (original + "实测 804 mV。", "numeric"),
+            (original + "实测 0.7 千伏。", "numeric"),
+        ):
+            with self.subTest(text=text):
+                args[2] = text
+                result = score(*args)
+                self.assertEqual(result["quality"], "fail")
+                self.assertFalse(result["checks"][check])
+                self.assertTrue(result["checks"]["archive_claims"])
+        args[2] = (
+            original.replace("27.000", "27") + "共触发 2 次，实测值折合 0.804 kV。"
+        )
+        self.assertTrue(score(*args)["passed"])
+
+    async def test_citation_check_and_answer_ids_agree(self):
+        args = await self.example("manual")
+        args[2] += " [OTHER · P42]"
+        result = score(*args)
+        self.assertEqual(
+            result["evidence_ids"]["answer"], ["G120-EVAL#p42", "OTHER#p42"]
+        )
+        self.assertFalse(result["checks"]["citation"])
+
     async def test_count_checks_scope_value_errors_and_forbidden_attempts(self):
         args = await self.example("count")
         original = deepcopy(args)

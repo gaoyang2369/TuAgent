@@ -67,19 +67,49 @@ def manual_match(gold, hit):
     )
 
 
-def citation_ok(gold, text):
-    cite = (
-        r"(?<![A-Za-z0-9_-])"
-        + re.escape(gold["document"])
-        + r"\s*[·,，:：\-\s]+\s*(?:P\.?\s*|第\s*)"
-        + str(gold["page"])
-        + r"(?!\d)"
+def counts_match(text, expected, *, required):
+    # The archive prompt does not require a count. Check any stated totals,
+    # but don't turn an ordinal like 最近一次 into a total.
+    counts = re.findall(r"(?<![第\d.])([+-]?\d+(?:\.\d+)?)\s*次", text)
+    counts.extend(re.findall(r"触发次数\s*[为是:：]?\s*([+-]?\d+(?:\.\d+)?)", text))
+    chinese = re.findall(
+        r"(?:共|累计|触发了?|触发次数[为是:：]?)\s*([零一二两三四五六七八九十])\s*次",
+        text,
     )
-    return bool(
-        gold["quote"] in text
-        and re.search(cite, text, re.I)
-        and {int(a or b) for a, b in PAGE.findall(text)} == {gold["page"]}
+    counts.extend(
+        str("零一二三四五六七八九十".index(c.replace("两", "二"))) for c in chinese
     )
+    return (bool(counts) or not required) and all(c == str(expected) for c in counts)
+
+
+def trigger_time_matches(text, trigger_ms):
+    expected = beijing(trigger_ms)
+    # Accept omitted fractional seconds only on a whole-second trigger.
+    stamp = re.escape(expected[:19]).replace("T", "[ T]")
+    fraction = expected[20:23].rstrip("0")
+    stamp += r"\." + fraction + "0*" if fraction else r"(?:\.0+)?"
+    return bool(re.search(r"(?<!\d)" + stamp + r"(?:\+08:00)?(?![\dZ+-]|\.\d)", text))
+
+
+def measurement_matches(text, gold):
+    number = r"(?<![\d.\-])(-?\d+(?:\.\d+)?)\s*"
+    if gold["unit"] == "V":
+        scale = {
+            "V": 1,
+            "mV": 0.001,
+            "kV": 1000,
+            "MV": 1_000_000,
+            "千伏": 1000,
+            "伏": 1,
+            "毫伏": 0.001,
+        }
+        values = re.findall(number + "(" + "|".join(scale) + r")(?![A-Za-z])", text)
+        return any(unit == "V" for _, unit in values) and all(
+            close(float(value) * scale[unit], gold["value"]) for value, unit in values
+        )
+    unit = {"degC": r"(?:degC|°C|℃)", "rpm": "(?:rpm|r/min)"}[gold["unit"]]
+    values = re.findall(number + unit + r"(?![A-Za-z])", text, re.I)
+    return bool(values) and all(close(float(v), gold["value"]) for v in values)
 
 
 def close(value, expected):
@@ -165,13 +195,7 @@ def archive_checks(task, text, outputs, causes):
             )
         )
 
-    unit = {"degC": r"(?:degC|°C|℃)", "V": "V", "rpm": "(?:rpm|r/min)"}[g["unit"]]
-    values = re.findall(
-        r"(?<![\d.\-])(-?\d+(?:\.\d+)?)\s*" + unit + r"(?![A-Za-z])", text, re.I
-    )
     row_ids = re.findall(r"行\s*(?:ID|号)?\s*[:：#]?\s*(\d+)", text, re.I)
-    timestamp = beijing(g["trigger_ms"])
-    clock = timestamp[11:19]
     checks = {
         "record_accept": bool(records),
         "archive_claims": len(records) == 1 and correct_record(records[0]),
@@ -183,10 +207,9 @@ def archive_checks(task, text, outputs, causes):
         ),
         "numeric": bool(
             set(row_ids) == {str(g["row_id"])}
-            and timestamp[:10] in text
-            and clock in text
-            and values
-            and all(close(float(v), g["value"]) for v in values)
+            and trigger_time_matches(text, g["trigger_ms"])
+            and measurement_matches(text, g)
+            and counts_match(text, g["count"], required=False)
             and not re.search(r"不是|并非|并未|未触发|未发生|没有触发", text)
         ),
     }
@@ -390,9 +413,9 @@ def evidence_ids(g, outputs, text, called, visible_hits):
         ids["visible"] = sorted({page(h["reference"]) for h in visible_hits})
     ids["answer"] = sorted(
         {
-            f"{doc}#p{num}"
+            f"{doc.upper()}#p{num}"
             for doc, num in re.findall(
-                r"([A-Za-z0-9_-]+)[·,，:：\-\s]+(?:P\.?|第)\s*(\d+)", text, re.I
+                r"([A-Za-z0-9_.-]+?)[·,，:：\-\s]+(?:P\.?|第)\s*(\d+)", text, re.I
             )
         }
     )
@@ -445,16 +468,14 @@ def assess(task, text, outputs, called, range_reads, evidence, facts, expression
             if manual_match(g, h)
         ]
         evidence["manual_source"] = bool(causes)
-        facts["citation"] = citation_ok(g, text)
         if category == "archive":
             checks = archive_checks(task, text, outputs, causes)
             facts["numeric"] = checks.pop("numeric")
             evidence.update(checks)
     elif category == "count":
-        counts = re.findall(r"(?<![\d.\-])(\d+)\s*次", text)
-        facts["numeric"] = set(counts) == {str(g["count"])} and not re.search(
-            r"并非|不是|未触发|没有触发|未发生|不止|至少|至多", text
-        )
+        facts["numeric"] = counts_match(
+            text, g["count"], required=True
+        ) and not re.search(r"并非|不是|未触发|没有触发|未发生|不止|至少|至多", text)
         evidence["count"] = any(
             scoped(r, task)
             and r.get("status") == "ok"
@@ -546,6 +567,11 @@ def score(task, status, text, receipts, range_reads=(), *, visible_hits=None):
             ]
         ids = evidence_ids(g, outputs, text, called, visible_hits)
         if "document" in g:
+            facts["citation"] = (
+                g["quote"] in text
+                and ids["answer"] == ids["expected"]
+                and {int(a or b) for a, b in PAGE.findall(text)} == {g["page"]}
+            )
             evidence["visible_cause"] = any(manual_match(g, h) for h in visible_hits)
         review = assess(
             task, text, outputs, called, range_reads, evidence, facts, expression
