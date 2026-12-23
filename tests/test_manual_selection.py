@@ -5,10 +5,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from manual_eval.selection_experiment import best_clause, diverse, variant
 from test_manual import descriptor
 from test_manual_evidence import G120, fixture
+
 from tuagent import ToolCall, ToolExecutor, ToolRegistry
 from tuagent.manual import register_manual_tools
+from tuagent.manual.evidence import QuestionEvidence
 from tuagent.manual.index import write_index
 from tuagent.manual.parser import Passage
 
@@ -99,3 +102,51 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         filtered, trace = await self.invoke("evidence_rules", query)
         self.assertEqual(filtered["status"], "no_results")
         self.assertEqual(trace["decisions"][0]["decision"], "no_complete_answer_item")
+
+    async def test_variant_keeps_candidate_order_filter_and_lookup(self):
+        for mode in ("hybrid_concepts", "evidence_rules"):
+            original, trace = await self.invoke(mode, "phase failure 原因")
+            exact = await self.invoke(mode, code="F00041")
+            for name in ("rank", "excerpt", "both"):
+                with self.subTest(mode=mode, name=name), variant(name):
+                    changed, diagnostics = await self.invoke(mode, "phase failure 原因")
+                    self.assertEqual(trace, diagnostics)
+                    self.assertEqual(exact, await self.invoke(mode, code="F00041"))
+                    codes = [h["code"] for h in changed["hits"]]
+                    if name == "excerpt":
+                        self.assertEqual(changed, original)
+                    else:
+                        self.assertEqual(codes, ["F00041", "A00042"] + ["F00041"] * 3)
+                        self.assertEqual(changed["hits"][1]["excerpt"], self.second)
+                        self.assertEqual(
+                            changed["hits"][1]["reference"]["pdf_page"], 14
+                        )
+            self.assertEqual(
+                await self.invoke(mode, "phase failure 原因"), (original, trace)
+            )
+
+    def test_diversity_does_not_promote_beyond_candidate_budget(self):
+        group = [{"code": "F00041", "ordinal": i} for i in range(20)]
+        group.append({"code": "A00042", "ordinal": 0})
+        self.assertEqual(diverse(group), group)
+
+    def test_clause_uses_source_only_and_requires_stronger_body_match(self):
+        heading = "Cylinder pressure"
+        old = "Cylinder pressure in the test chamber was low."
+        part = "The return valve was not closed."
+        question = QuestionEvidence("Cylinder pressure return valve")
+        text = f"{old} - {part}"
+        self.assertEqual(best_clause(question, heading, text, old), part)
+        for query in ("p0123 return valve", "return valve 14", "return valve price"):
+            self.assertEqual(
+                best_clause(QuestionEvidence(query), heading, text, old), old
+            )
+        for item in (
+            "Return spring.",
+            "return valve " + "x" * 270,
+            "return valve " + "word " * 23,
+        ):
+            self.assertEqual(
+                best_clause(question, heading, f"{old} - {item}", old), old
+            )
+        self.assertEqual(best_clause(question, heading, text, part), part)
