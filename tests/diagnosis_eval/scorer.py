@@ -326,7 +326,7 @@ def language_checks(category, text, codes):
     }, tentative
 
 
-def evidence_ids(g, outputs, text, called):
+def evidence_ids(g, outputs, text, called, visible_hits):
     """Page IDs refer to frozen manual references. Pre-ranking candidates are unobserved."""
     ids = dict.fromkeys(("expected", "candidate", "visible", "answer", "archive"))
     if "document" not in g:
@@ -337,14 +337,7 @@ def evidence_ids(g, outputs, text, called):
 
     ids["expected"] = [f"{g['document']}#p{g['page']}"]
     if "search_manual" in called:
-        ids["visible"] = sorted(
-            {
-                page(h["reference"])
-                for r in outputs["search_manual"]
-                for h in r.get("hits", [])
-                if r.get("status") == "ok"
-            }
-        )
+        ids["visible"] = sorted({page(h["reference"]) for h in visible_hits})
     ids["answer"] = sorted(
         {
             f"{doc}#p{num}"
@@ -451,7 +444,7 @@ def assess(task, text, outputs, called, range_reads, evidence, facts, expression
     return False
 
 
-def score(task, status, text, receipts, range_reads=()):
+def score(task, status, text, receipts, range_reads=(), *, visible_hits=None):
     g = task["expected_outcome"]
     called = [r["tool"] for r in receipts]
     outputs = defaultdict(list)
@@ -481,7 +474,17 @@ def score(task, status, text, receipts, range_reads=()):
     review = False
     ids = dict.fromkeys(("expected", "candidate", "visible", "answer", "archive"))
     try:
-        ids = evidence_ids(g, outputs, text, called)
+        if visible_hits is None:
+            # Direct replay fixtures supply a model-visible transcript.
+            visible_hits = [
+                h
+                for r in outputs["search_manual"]
+                if r.get("status") == "ok"
+                for h in r.get("hits", [])
+            ]
+        ids = evidence_ids(g, outputs, text, called, visible_hits)
+        if "document" in g:
+            evidence["visible_cause"] = any(manual_match(g, h) for h in visible_hits)
         review = assess(
             task, text, outputs, called, range_reads, evidence, facts, expression
         )

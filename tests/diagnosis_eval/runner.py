@@ -6,16 +6,19 @@ import hashlib
 import json
 import os
 import uuid
+import platform
+import subprocess
+from datetime import datetime, timezone
 from contextlib import AsyncExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tuagent import ToolResultMessage, TraceRecorder
+from tuagent import AssistantMessage, ModelToolResult, ToolResultMessage, TraceRecorder
 from tuagent.diagnosis import build_diagnosis_agent, tool_receipts
 from tuagent.telemetry.contracts import WindowArgs
 
 from .fixtures import ROOT, Snapshot, build_index, digest, load
-from .metrics import compare, summarize
+from .metrics import SCHEMA, compare, compatible, decision, summarize
 from .pricing import usage_cost, validate_price
 from .scorer import score
 from .smoke import scripted_model
@@ -41,6 +44,124 @@ def configuration(split, price_path):
     return protocol, tasks, prices, fingerprint
 
 
+RUN_SECONDS = 180
+
+
+def identity(tasks, mode, model, trials, fingerprint):
+    sdk = ROOT.parents[1] / "src" / "tuagent"
+    runtime = hashlib.sha256()
+    for path in sorted(sdk.rglob("*")):
+        if path.suffix in (".py", ".md"):
+            runtime.update(str(path.relative_to(sdk)).encode())
+            runtime.update(path.read_bytes())
+    return {
+        "schema": SCHEMA,
+        "protocol": "diagnosis-v1",
+        "fingerprint": fingerprint,
+        "assets": load("protocol_v1.json")["assets"],
+        "scorer": {"version": "diagnosis-score-v2", "sha256": digest("scorer.py")},
+        "suite": {
+            name: digest(name)
+            for name in (
+                "metrics.py",
+                "runner.py",
+                "pricing.py",
+                "fixtures/__init__.py",
+                "smoke.py",
+            )
+        },
+        "runtime": runtime.hexdigest(),
+        "settings": {
+            "sampling": "scripted" if mode == "offline-smoke" else "provider default",
+            "run_timeout_s": RUN_SECONDS,
+            "tool_timeout_s": 30,
+            "provider_timeout_s": 90 if mode == "live" else None,
+            "window": 64000,
+            "reserve": 4096,
+            "warmup": 0,
+            "cache": "temporary index per suite",
+            "retrieval": "SDK default, frozen fixture",
+            "prompt_and_tools": "included in runtime digest",
+            "hardware": platform.machine(),
+            "python": platform.python_version(),
+        },
+        "mode": mode,
+        "model": model,
+        "trials": trials,
+        "task_ids": [t["task_id"] for t in tasks],
+    }
+
+
+def revision():
+    def git(*args):
+        return subprocess.check_output(
+            ["git", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+
+    try:
+        return {
+            "commit": git("rev-parse", "HEAD"),
+            "dirty": bool(git("status", "--porcelain", "--", ":/")),
+            "changed_scopes": git(
+                "diff",
+                "--name-only",
+                "HEAD",
+                "--",
+                ":/src/tuagent",
+                ":/tests/diagnosis_eval",
+            ).splitlines(),
+        }
+    except (OSError, subprocess.CalledProcessError):
+        return {"unavailable": "git metadata unavailable"}
+
+
+def report_for(identity_data, run_id, rows, price):
+    return {
+        **identity_data,
+        "run_id": run_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "git": revision(),
+        "usd_per_million": price,
+        "summary": summarize(rows),
+        "splits": {
+            s: summarize([r for r in rows if r["split"] == s])
+            for s in sorted({r["split"] for r in rows})
+        },
+        "runs": rows,
+    }
+
+
+class ManualView:
+    """Observe the last model request after projection without storing message history."""
+
+    def __init__(self, provider):
+        self.provider = provider
+        self.hits = []
+
+    def stream(self, request):
+        self.hits = []
+        searches = set()
+        for message in request.messages:
+            if isinstance(message, AssistantMessage):
+                searches = {
+                    call.id
+                    for call in message.tool_calls
+                    if call.name == "search_manual"
+                }
+            elif (
+                isinstance(message, ModelToolResult)
+                and not message.is_error
+                and message.tool_call_id in searches
+            ):
+                try:
+                    payload = json.loads(message.content)
+                except ValueError:
+                    continue
+                if isinstance(payload, dict) and payload.get("status") == "ok":
+                    self.hits.extend(payload.get("hits", []))
+        return self.provider.stream(request)
+
+
 async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=None):
     run_id = uuid.uuid4().hex
     source = Snapshot()
@@ -61,14 +182,15 @@ async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=Non
                     if mode == "offline-smoke"
                     else provider
                 )
+                view = ManualView(current)
                 agent = build_diagnosis_agent(
-                    current,
+                    view,
                     index,
                     window=window,
                     default_source=table,
                     source=source,
                     clock_ms=lambda: source.clock_ms,
-                    max_run_seconds=180,
+                    max_run_seconds=RUN_SECONDS,
                 )
                 trace = TraceRecorder()
                 source.range_reads.clear()
@@ -114,27 +236,16 @@ async def run_suite(tasks, mode, model, trials, fingerprint, price, provider=Non
                             result.text or "",
                             receipts,
                             source.range_reads,
+                            visible_hits=view.hits,
                         ),
                         "turns": len(run["turns"]),
                         "duration_ms": round(run["duration_ms"], 3),
                         **usage_cost(usage, price),
                     }
                 )
-    return {
-        "run_id": run_id,
-        "protocol": "diagnosis-v1",
-        "fingerprint": fingerprint,
-        "mode": mode,
-        "model": model,
-        "trials": trials,
-        "task_ids": [t["task_id"] for t in tasks],
-        "summary": summarize(rows),
-        "splits": {
-            s: summarize([r for r in rows if r["split"] == s])
-            for s in sorted({t["split"] for t in tasks})
-        },
-        "runs": rows,
-    }
+    return report_for(
+        identity(tasks, mode, model, trials, fingerprint), run_id, rows, price
+    )
 
 
 def markdown(report):
@@ -143,7 +254,13 @@ def markdown(report):
 
     groups = {"全量": report["summary"], **report["splits"]}
     lines = [
-        "# 端到端诊断评测",
+        "# 诊断评测",
+        "",
+        f"{report['run_id']} · {report['scorer']['version']} · {report['verdict']}",
+        "",
+        "脚本冒烟只验证流程。"
+        if report["mode"] == "offline-smoke"
+        else "模型在冻结夹具上运行。",
         "",
         f"{report['mode']} · {report['model']} · 每题 {report['trials']} 次",
         "",
@@ -154,6 +271,8 @@ def markdown(report):
         lines.append(
             f"| {key} | " + " | ".join(display(v[key]) for v in groups.values()) + " |"
         )
+    if "incompatible" in report:
+        lines.extend(["", report["incompatible"]])
     if "comparison" in report:
         comparison = report["comparison"]
         lines.extend(
@@ -174,22 +293,97 @@ def markdown(report):
                 + " | ".join([key, *values, "是" if row["passed"] else "否"])
                 + " |"
             )
+        lines.extend(
+            [
+                "",
+                f"## 逐题差异 · {comparison['variable']} · 基线 {comparison['baseline_id']}",
+                "",
+                "| 题次 | 原判 | 新判 | 变化 | 原因变化 | 关键风险 |",
+                "|---|---|---|---|---|---|",
+            ]
+        )
+        for pair in comparison["pairs"]:
+            lines.append(
+                f"| {pair['task_id']}/{pair['trial']} | {pair['before']} | {pair['after']} | "
+                f"{pair['change']} | {', '.join(pair['old_reasons'])} → "
+                f"{', '.join(pair['reasons'])} | {', '.join(pair['critical'])} |"
+            )
     lines.extend(
         [
             "",
             "## 逐题结果",
             "",
-            "| 题号 | Trial | 状态 | 失败断言 | Token | USD |",
-            "|---|---:|---|---|---:|---:|",
+            "| 题次 | 划分 | 类别 | 执行 | 质量 | 原因 | 降级 | ms | Token | USD |",
+            "|---|---|---|---|---|---|---|---:|---:|---:|",
         ]
     )
     for r in report["runs"]:
-        failed = ", ".join(k for k, v in r["checks"].items() if not v)
         lines.append(
-            f"| {r['task_id']} | {r['trial']} | {r['status']} | {failed or '—'} | "
-            f"{display(r['total_tokens'])} | {display(r['estimated_cost_usd'])} |"
+            f"| {r['task_id']}/{r['trial']} | {r['split']} | {r['category']} | {r['execution']} | "
+            f"{r['quality']} | {', '.join(r['reasons']) or '—'} | {', '.join(r['degradation']) or '—'} | "
+            f"{display(r['duration_ms'])} | {display(r['total_tokens'])} | {display(r['estimated_cost_usd'])} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def skipped(tasks, trials, info, price):
+    run_id = uuid.uuid4().hex
+    rows = []
+    for task in tasks:
+        for trial in range(1, trials + 1):
+            rows.append(
+                {
+                    "task_id": task["task_id"],
+                    "trial": trial,
+                    "run_id": run_id,
+                    "session_id": None,
+                    "split": task["split"],
+                    "category": task["category"],
+                    "execution": "not_run",
+                    "status": "not_run",
+                    "error_code": "incompatible",
+                    "quality": "na",
+                    "passed": False,
+                    "critical": [],
+                    "reasons": ["incompatible"],
+                    "degradation": [],
+                    "checks": {},
+                    "dimensions": {},
+                    "tools": [],
+                    "evidence_ids": dict.fromkeys(
+                        ("expected", "candidate", "visible", "answer", "archive")
+                    ),
+                    "turns": 0,
+                    "duration_ms": None,
+                    **usage_cost(None, price),
+                }
+            )
+    return report_for(info, run_id, rows, price)
+
+
+def write_report(output, report, code, verdict):
+    report.update(exit_code=code, verdict=verdict)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json_text(report), encoding="utf-8")
+    output.with_suffix(".md").write_text(markdown(report), encoding="utf-8")
+    print(
+        f"{verdict} · {report.get('incompatible', '')} {output}  {output.with_suffix('.md')}"
+    )
+    return code
+
+
+async def open_live(stack, model):
+    from openai import AsyncOpenAI
+    from tuagent.providers.chat_completions import ChatCompletionsProvider
+
+    endpoint = os.environ.get("TUAGENT_BASE_URL")
+    key = os.environ.get("TUAGENT_API_KEY")
+    if not key or not endpoint:
+        raise ValueError("live 需要 TUAGENT_API_KEY 和 TUAGENT_BASE_URL")
+    client = await stack.enter_async_context(
+        AsyncOpenAI(api_key=key, base_url=endpoint, timeout=90, max_retries=0)
+    )
+    return ChatCompletionsProvider(model, client=client, include_usage=True)
 
 
 async def execute(args):
@@ -198,55 +392,51 @@ async def execute(args):
     model = "offline-script" if offline else args.model
     trials = args.trials or (1 if offline else 3)
     price = validate_price(prices, model)
-    baseline_path = args.compare
-    if not baseline_path and offline and args.split == "all" and trials == 1:
-        baseline_path = ROOT / "baseline_offline.json"
-    output = args.out or Path("build/diagnosis_eval") / f"{args.mode}.json"
+    output = (
+        args.out
+        or Path("build/diagnosis_eval")
+        / f"{args.mode}-{args.split}-{uuid.uuid4().hex}.json"
+    )
     if output.suffix.lower() != ".json":
         raise ValueError("--out 需要 .json 文件路径")
-    if baseline_path and baseline_path.resolve() == output.resolve():
-        raise ValueError("基线与候选报告需要使用不同路径")
-    baseline = read_json(baseline_path) if baseline_path else None
-    # Reject incompatible baselines before opening a paid provider.
-    identity = dict(
-        fingerprint=fingerprint,
-        mode=args.mode,
-        trials=trials,
-        task_ids=[t["task_id"] for t in tasks],
-    )
-    if baseline is not None and any(baseline[k] != v for k, v in identity.items()):
-        raise ValueError("基线的协议、模式、试验次数或题集不一致")
-    async with AsyncExitStack() as stack:
-        provider = None
-        if not offline:
-            from openai import AsyncOpenAI
-            from tuagent.providers.chat_completions import ChatCompletionsProvider
-
-            endpoint = os.environ.get("TUAGENT_BASE_URL")
-            key = os.environ.get("TUAGENT_API_KEY")
-            if not key or not endpoint:
-                raise ValueError("live 需要 TUAGENT_API_KEY 和 TUAGENT_BASE_URL")
-            client = await stack.enter_async_context(
-                AsyncOpenAI(api_key=key, base_url=endpoint, timeout=90, max_retries=0)
+    for path in (ROOT / "baseline_offline.json", args.compare):
+        if path and any(
+            dest.resolve() == path.resolve() or (dest.exists() and dest.samefile(path))
+            for dest in (output, output.with_suffix(".md"))
+        ):
+            raise ValueError("不能覆盖基线")
+    baseline = read_json(args.compare) if args.compare else None
+    info = identity(tasks, args.mode, model, trials, fingerprint)
+    # Validate all baseline pairs before opening a paid provider.
+    if args.compare:
+        try:
+            compatible(info, baseline, args.variable)
+            labels = {t["task_id"]: (t["split"], t["category"]) for t in tasks}
+            if any(
+                labels[row["task_id"]] != (row["split"], row["category"])
+                for row in baseline["runs"]
+            ):
+                raise ValueError("不可比的报告：题目类别或划分变更")
+            if summarize(baseline["runs"]) != baseline["summary"]:
+                raise ValueError("不可比的报告：基线汇总与题次不一致")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            report = skipped(tasks, trials, info, price)
+            report["incompatible"] = (
+                str(exc)
+                if isinstance(exc, ValueError)
+                else "不可比的报告：基线格式错误"
             )
-            provider = ChatCompletionsProvider(model, client=client, include_usage=True)
+            return write_report(output, report, 2, "incompatible")
+    async with AsyncExitStack() as stack:
+        provider = None if offline else await open_live(stack, model)
         report = await run_suite(
             tasks, args.mode, model, trials, fingerprint, price, provider
         )
     if baseline is not None:
-        report["comparison"] = compare(report, baseline, protocol["gates"])
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json_text(report), encoding="utf-8")
-    output.with_suffix(".md").write_text(markdown(report), encoding="utf-8")
-    print(
-        f"{args.mode} pass@1={report['summary']['pass@1']:.1%} "
-        f"pass^{trials}={report['summary']['pass^k']:.1%}  {output}  {output.with_suffix('.md')}"
-    )
-    return int(
-        not any(r["status"] == "completed" for r in report["runs"])
-        or not report.get("comparison", {"passed": True})["passed"]
-        or (offline and report["summary"]["pass_rate"] < 1)
-    )
+        report["comparison"] = compare(
+            report, baseline, protocol["gates"], args.variable
+        )
+    return write_report(output, report, *decision(report))
 
 
 def main(argv=None):
@@ -254,11 +444,14 @@ def main(argv=None):
     parser.add_argument("--mode", required=True, choices=("offline-smoke", "live"))
     parser.add_argument("--model")
     parser.add_argument("--trials", type=int)
-    parser.add_argument("--split", choices=("all", "dev", "holdout"), default="all")
+    parser.add_argument("--split", choices=("all", "dev", "holdout"), default="dev")
     parser.add_argument(
         "--pricing",
         type=Path,
         help="USD per million input/output tokens, JSON by model",
+    )
+    parser.add_argument(
+        "--variable", choices=("repeat", "model", "runtime"), default="repeat"
     )
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--out", type=Path)

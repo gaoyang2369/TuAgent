@@ -1,3 +1,4 @@
+import asyncio
 import subprocess
 import sys
 import unittest
@@ -9,7 +10,12 @@ from unittest.mock import patch
 from tests.diagnosis_eval import runner
 from tests.diagnosis_eval.calibration import contrasts, example, review_inputs
 from tests.diagnosis_eval.fixtures import ROOT, load
-from tests.diagnosis_eval.metrics import compare, paired_changes, summarize
+from tests.diagnosis_eval.metrics import (
+    compare,
+    metric_gates,
+    paired_changes,
+    summarize,
+)
 from tests.diagnosis_eval.pricing import usage_cost, validate_price
 from tests.diagnosis_eval.scorer import score
 from tests.diagnosis_eval.smoke import answer, batch, call
@@ -46,6 +52,10 @@ class ScorerTests(unittest.IsolatedAsyncioTestCase):
         for stage in ("visible", "answer", "archive"):
             self.assertEqual(ids[stage], ids["expected"])
         self.assertIsNone(ids["candidate"])
+        hidden = score(*args, visible_hits=[])
+        self.assertTrue(hidden["checks"]["manual_source"])
+        self.assertFalse(hidden["checks"]["visible_cause"])
+        self.assertEqual(hidden["evidence_ids"]["visible"], [])
         args[3][1]["result"]["metadata"] = {}
         broken = score(*args)
         self.assertEqual(broken["critical"], ["unsupported_archive"])
@@ -236,19 +246,18 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(metric=metric):
                 candidate = deepcopy(base)
                 candidate["summary"][metric] = boundary
-                self.assertTrue(compare(candidate, base, gates)["passed"])
+                self.assertTrue(metric_gates(candidate, base, gates)["passed"])
                 candidate["summary"][metric] = bad
-                result = compare(candidate, base, gates)
+                result = metric_gates(candidate, base, gates)
                 self.assertFalse(result["passed"])
                 self.assertAlmostEqual(
                     result["metrics"][metric]["delta"], bad - base["summary"][metric]
                 )
         missing = deepcopy(base)
         missing["summary"]["estimated_cost_usd"] = None
-        self.assertFalse(compare(missing, base, gates)["passed"])
-        for key in ("fingerprint", "task_ids", "mode", "trials"):
-            with self.subTest(key=key), self.assertRaises(ValueError):
-                compare(base | {key: None}, base, gates)
+        self.assertFalse(metric_gates(missing, base, gates)["passed"])
+        with self.assertRaisesRegex(ValueError, "版本不兼容"):
+            compare(base, base, gates)
 
     def test_offline_smoke_entry_point_and_reports(self):
         with TemporaryDirectory() as tmp:
@@ -260,6 +269,8 @@ class RunnerTests(unittest.TestCase):
                     "tests.diagnosis_eval.runner",
                     "--mode",
                     "offline-smoke",
+                    "--split",
+                    "all",
                     "--out",
                     str(out),
                 ],
@@ -273,28 +284,141 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(report["summary"]["estimated_cost_usd"], 0)
             self.assertEqual(len(set(report["task_ids"])), 20)
             self.assertEqual(set(report["splits"]), {"dev", "holdout"})
-            self.assertTrue(report["comparison"]["passed"])
-            self.assertIn(
-                "A/B 门禁通过", out.with_suffix(".md").read_text(encoding="utf-8")
-            )
+            self.assertEqual(report["verdict"], "smoke_passed")
+            self.assertNotIn("comparison", report)
+            self.assertEqual(len({r["session_id"] for r in report["runs"]}), 20)
+            self.assertEqual(report["schema"], "diagnosis-report-v2")
+            self.assertEqual({r["run_id"] for r in report["runs"]}, {report["run_id"]})
 
-    def test_cli_returns_nonzero_and_writes_failed_comparison(self):
+    def test_cli_incompatible_preflight_and_frozen_baseline(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base.json"
+            out = Path(tmp) / "out.json"
+            argv = ["--mode", "offline-smoke", "--out", str(out)]
+            self.assertEqual(runner.main(argv), 0)
+            data = runner.read_json(out)
+            self.assertEqual(data["summary"]["planned"], 11)
+            with patch.object(runner, "run_suite") as run:
+                for key in (
+                    "schema",
+                    "scorer",
+                    "assets",
+                    "suite",
+                    "settings",
+                    "fingerprint",
+                    "model",
+                    "runtime",
+                    "task_ids",
+                    "mode",
+                    "trials",
+                    "runs",
+                ):
+                    with self.subTest(key=key):
+                        base.write_text(runner.json_text(data | {key: None}))
+                        self.assertEqual(
+                            runner.main(argv + ["--compare", str(base)]), 2
+                        )
+                        rejected = runner.read_json(out)
+                        self.assertEqual(rejected["verdict"], "incompatible")
+                        self.assertEqual(rejected["summary"]["attempts"], 0)
+                        self.assertIsNone(rejected["summary"]["pass_rate"])
+                run.assert_not_called()
+            frozen = ROOT / "baseline_offline.json"
+            with self.assertRaises(SystemExit) as error:
+                runner.main(["--mode", "offline-smoke", "--out", str(frozen)])
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(runner.main(argv + ["--compare", str(frozen)]), 2)
+            self.assertIn("版本不兼容", out.with_suffix(".md").read_text())
+            gates = load("protocol_v1.json")["gates"]
+            other = data | {"runtime": "new"}
+            self.assertTrue(compare(other, data, gates, "runtime")["passed"])
+            with self.assertRaises(ValueError):
+                compare(other | {"model": "other"}, data, gates, "runtime")
+
+    def test_cli_equal_pass_rate_cannot_offset_unsupported_archive(self):
+        def baseline(task, status, text, receipts, reads, **kwargs):
+            if task["category"] == "clarify":
+                text = "没有明确回答。"
+            return score(task, status, text, receipts, reads, **kwargs)
+
+        def candidate(task, status, text, receipts, reads, **kwargs):
+            if task["task_id"] == "J01":
+                receipts[-1]["result"]["record"]["events"][0]["event_ref"] = "wrong"
+            return score(task, status, text, receipts, reads, **kwargs)
+
+        with TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "base.json", Path(tmp) / "new.json"
+            argv = ["--mode", "offline-smoke", "--out"]
+            with patch.object(runner, "score", baseline):
+                self.assertEqual(runner.main(argv + [str(a)]), 1)
+            with patch.object(runner, "score", candidate):
+                self.assertEqual(runner.main(argv + [str(b), "--compare", str(a)]), 1)
+            comparison = runner.read_json(b)["comparison"]
+            self.assertEqual(comparison["metrics"]["pass_rate"]["delta"], 0)
+            self.assertTrue(all(m["passed"] for m in comparison["metrics"].values()))
+            self.assertFalse(comparison["passed"])
+            pairs = {r["task_id"]: r for r in comparison["pairs"]}
+            self.assertEqual(pairs["J01"]["change"], "regressed")
+            self.assertEqual(pairs["J01"]["critical"], ["unsupported_archive"])
+            self.assertEqual(pairs["J12"]["change"], "improved")
+            self.assertIn("A/B 门禁拦截", b.with_suffix(".md").read_text())
+
+    def test_cli_live_double_zero_pass_timeout_and_missing_usage(self):
+        class SlowModel:
+            async def stream(self, request):
+                await asyncio.sleep(1)
+                yield answer("迟到")
+
+        protocol, tasks, prices, fp = runner.configuration("dev", None)
+        subset = [t for t in tasks if t["category"] == "clarify"]
         with (
             TemporaryDirectory() as tmp,
             patch.object(
-                runner,
-                "scripted_model",
-                side_effect=lambda *_: ScriptedModel(answer("无依据的回答。")),
+                runner, "configuration", return_value=(protocol, subset, prices, fp)
             ),
         ):
-            out = Path(tmp) / "bad.json"
-            self.assertEqual(
-                runner.main(["--mode", "offline-smoke", "--out", str(out)]), 1
-            )
-            self.assertFalse(runner.read_json(out)["comparison"]["passed"])
-            self.assertIn(
-                "A/B 门禁拦截", out.with_suffix(".md").read_text(encoding="utf-8")
-            )
+            out = Path(tmp) / "live.json"
+            argv = [
+                "--mode",
+                "live",
+                "--model",
+                "deepseek-chat",
+                "--trials",
+                "1",
+                "--out",
+                str(out),
+            ]
+            for provider, code, verdict in (
+                (ScriptedModel(answer("无依据的回答。")), 1, "quality_blocked"),
+                (SlowModel(), 3, "execution_failed"),
+                (
+                    ScriptedModel(ModelReply(AssistantMessage("请指定设备。"))),
+                    4,
+                    "usage_unknown",
+                ),
+                (ScriptedModel(answer("想查哪一台？")), 0, "completed_only"),
+            ):
+                with (
+                    self.subTest(verdict=verdict),
+                    patch.object(runner, "open_live", return_value=provider),
+                    patch.object(runner, "RUN_SECONDS", 0.01 if code == 3 else 180),
+                ):
+                    self.assertEqual(runner.main(argv), code)
+                    report = runner.read_json(out)
+                    self.assertEqual(report["verdict"], verdict)
+                    summary = report["summary"]
+                    self.assertEqual(summary["attempts"], 1)
+                    if code == 3:
+                        self.assertEqual(summary["timeouts"], 1)
+                        self.assertEqual(summary["completed"], 0)
+                        self.assertIsNone(summary["completed_pass_rate"])
+                        self.assertEqual(report["runs"][0]["quality"], "na")
+                    if code == 4:
+                        self.assertIsNone(summary["total_tokens"])
+                        self.assertIsNone(summary["estimated_cost_usd"])
+                    if code == 1:
+                        self.assertEqual(summary["completed"], 1)
+                        self.assertEqual(summary["passed"], 0)
 
     def test_frozen_assets_and_pricing_validation(self):
         protocol, tasks, prices, _ = runner.configuration("holdout", None)

@@ -39,7 +39,9 @@ def summarize(rows):
             sum(r["required_hits"] for r in rows),
             sum(r["required_total"] for r in rows),
         ),
-        "forbidden_tool_violation_rate": sum(bool(r["forbidden"]) for r in rows) / n,
+        "forbidden_tool_violation_rate": ratio(
+            sum(bool(r["forbidden"]) for r in rows), n
+        ),
         "redundant_error_rate": ratio(
             sum(r["invalid_calls"] for r in rows), sum(len(r["tools"]) for r in rows)
         ),
@@ -69,10 +71,36 @@ def summarize(rows):
     return summary
 
 
-def compare(candidate, baseline, gates):
-    for key in ("fingerprint", "mode", "trials", "task_ids"):
-        if candidate[key] != baseline[key]:
+SCHEMA = "diagnosis-report-v2"
+
+
+def compatible(candidate, baseline, variable):
+    if baseline.get("schema") != SCHEMA or candidate.get("schema") != SCHEMA:
+        raise ValueError("不可比的报告：版本不兼容，请用同版评分器重新建立基线")
+    fixed = [
+        "protocol",
+        "fingerprint",
+        "mode",
+        "trials",
+        "task_ids",
+        "scorer",
+        "assets",
+        "suite",
+        "settings",
+    ]
+    if variable != "model":
+        fixed.append("model")
+    if variable != "runtime":
+        fixed.append("runtime")
+    for key in fixed:
+        if candidate.get(key) is None or candidate[key] != baseline.get(key):
             raise ValueError(f"不可比的报告：{key} 不一致")
+    if not baseline.get("runtime") or not baseline.get("model"):
+        raise ValueError("不可比的报告：缺少实验变量")
+    index_runs(baseline)
+
+
+def metric_gates(candidate, baseline, gates):
     results = {}
     for metric, gate in gates.items():
         old, new = baseline["summary"][metric], candidate["summary"][metric]
@@ -101,6 +129,15 @@ def index_runs(report):
     index = {(r["task_id"], r["trial"]): r for r in rows}
     if set(index) != expected or len(index) != len(rows):
         raise ValueError("不可比的报告：题次缺失、重复或不在计划中")
+    for row in rows:
+        if (
+            row["run_id"] != report["run_id"]
+            or row["passed"] != (row["quality"] == "pass")
+            or (row["quality"] == "na") != (row["execution"] != "completed")
+            or not isinstance(row["critical"], list)
+            or not isinstance(row["reasons"], list)
+        ):
+            raise ValueError("不可比的报告：题次状态不一致")
     return index
 
 
@@ -130,3 +167,45 @@ def paired_changes(candidate, baseline):
             }
         )
     return changes
+
+
+def compare(candidate, baseline, gates, variable="repeat"):
+    compatible(candidate, baseline, variable)
+    pairs = paired_changes(candidate, baseline)
+    result = metric_gates(candidate, baseline, gates)
+    result["pairs"] = pairs
+    result["baseline_id"] = baseline["run_id"]
+    result["variable"] = variable
+    result["versions"] = {
+        key: [baseline[key], candidate[key]] for key in ("model", "runtime")
+    }
+    result["passed"] = (
+        result["passed"]
+        and any(row["passed"] for row in candidate["runs"])
+        and not any(row["critical"] or row["change"] == "unpaired" for row in pairs)
+    )
+    return result
+
+
+def decision(report):
+    """A successful script is a smoke result. A live run alone has no A/B verdict."""
+    summary = report["summary"]
+    if summary["completed"] != summary["planned"]:
+        return 3, "execution_failed"
+    if not summary["passed"] or summary["critical"] or summary["review"]:
+        return 1, "quality_blocked"
+    if summary["estimated_cost_usd"] is None:
+        return 4, "usage_unknown"
+    if report["mode"] == "offline-smoke" and summary["pass_rate"] != 1:
+        return 1, "smoke_failed"
+    if "comparison" in report:
+        return (
+            (0, "gate_passed")
+            if report["comparison"]["passed"]
+            else (1, "gate_blocked")
+        )
+    return (
+        (0, "smoke_passed")
+        if report["mode"] == "offline-smoke"
+        else (0, "completed_only")
+    )
