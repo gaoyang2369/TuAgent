@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from tuagent.manual.contracts import ManualEdition
+from tuagent.manual.index import ManualIndexError, read_index, read_manuals
 from tuagent.manual.index import _publish as replace_file
 from tuagent.manual.vectors import VECTOR_FILENAME
 
@@ -64,6 +65,20 @@ def edition_for(manual, base_url):
         firmware_versions=manual.firmware_versions_json,
         source_url=f"{base_url.rstrip('/')}/api/v1/manuals/{manual.id}/file",
     )
+
+
+def published_entries_valid(directory, manual):
+    """A failed rebuild may keep the previous publication only for the same PDF."""
+    try:
+        with pdf_path(directory, manual.id).open("rb") as pdf:
+            if hashlib.file_digest(pdf, "sha256").hexdigest() != manual.sha256:
+                return False
+        with read_index(directory / "index") as db:
+            return db is not None and any(
+                entry.sha256 == manual.sha256 for entry in read_manuals(db)
+            )
+    except (OSError, ManualIndexError):
+        return False
 
 
 def copy_index(index, staging):

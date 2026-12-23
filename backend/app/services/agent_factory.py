@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from openai import AsyncOpenAI
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from tuagent.diagnosis.runner import build_diagnosis_agent
 from tuagent.providers.chat_completions import ChatCompletionsProvider
 from tuagent.providers.resilient import ResilientModelProvider
@@ -35,6 +36,7 @@ class RunOptions:
     extra_index_dirs: tuple[Path, ...] = ()
     history_search: HistorySearch | None = None
     policy: AccessPolicy = field(kw_only=True)
+    sessions: async_sessionmaker | None = field(default=None, kw_only=True)
 
     @classmethod
     def resolve(cls, session, request, settings, *, policy, sessions=None):
@@ -49,7 +51,7 @@ class RunOptions:
             if sessions is not None and "diagnosis:read_own" in policy.capabilities
             else None
         )
-        primary, *extra = index_dirs(settings, session.user_id, scope)
+        primary, *extra = index_dirs(settings, policy.user_id, scope)
         return cls(
             session.model_name or settings.llm_default_model,
             source,
@@ -58,6 +60,7 @@ class RunOptions:
             tuple(extra),
             history_search,
             policy=policy,
+            sessions=sessions,
         )
 
 
@@ -148,7 +151,11 @@ class AgentFactory:
             max_run_seconds=self.settings.agent_max_run_seconds,
         )
         configure_manual_tools(
-            agent, (options.index_dir, *options.extra_index_dirs), self.settings
+            agent,
+            (options.index_dir, *options.extra_index_dirs),
+            self.settings,
+            sessions=options.sessions,
+            user_id=policy.user_id,
         )
         configure_tool_sanitizer(agent.tools, aliases)
         configure_tool_guard(
