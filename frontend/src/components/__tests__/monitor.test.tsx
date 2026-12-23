@@ -10,14 +10,14 @@ import { TelemetryOverviewProvider } from "../../lib/telemetryOverview";
 import { telemetryApi } from "../../api/telemetry";
 import { sessionsApi } from "../../api/sessions";
 import { streamRun } from "../../api/sse";
-import type { Session, SessionDetail, TelemetryEvents, TelemetryOverview } from "../../api/types";
+import type { Session, HistoryPage, TelemetryEvents, TelemetryOverview } from "../../api/types";
 import type { ChartClick } from "../Chart";
 import { MONITOR_DEVICES } from "../../lib/telemetrySignals";
 import { monitorEvents, monitorHealth, monitorNow, monitorOverview, monitorSeries } from "../../test/monitorFixtures";
 vi.mock("../Chart", () => ({ default: ({ onDataZoom, onChartClick, zoomRange }: { onDataZoom?: () => void; onChartClick?: (event: ChartClick) => void; zoomRange?: unknown }) => <div data-testid="chart" data-zoom={JSON.stringify(zoomRange)}><button onClick={onDataZoom}>缩放图表</button><button onClick={() => onChartClick?.({ seriesType: "bar", dataIndex: 7 })}>事件柱</button></div> }));
 vi.mock("../../api/sse", () => ({ streamRun: vi.fn() }));
 vi.mock("../CitationPreview", () => ({ default: () => null }));
-const session = { id: "monitor-session", title: "3# 变频电机 · F30002", default_source: MONITOR_DEVICES[2], default_window_mode: "none", default_last_seconds: null, default_start_ms: null, default_end_ms: null, manual_scope: "all", messages: [], diagnosis_records: [], total_tokens: 0, message_count: 0 } as unknown as SessionDetail;
+const session = { id: "monitor-session", title: "3# 变频电机 · F30002", default_source: MONITOR_DEVICES[2], default_window_mode: "none", default_last_seconds: null, default_start_ms: null, default_end_ms: null, manual_scope: "all", messages: [], older_cursor: null, latest_cursor: null, replaced: false, total_tokens: 0, message_count: 0 } as unknown as HistoryPage;
 function RouteState() { const location = useLocation(); return <output data-testid="route-state">{JSON.stringify(location.state)}</output>; }
 async function mount(path = `/monitor?device=${MONITOR_DEVICES[2]}&window=1h`) {
   render(<MemoryRouter initialEntries={[path]}><TelemetryOverviewProvider><AppNavigation /><Routes><Route path="/monitor" element={<MonitorPage />} /><Route path="/workspace" element={<WorkspacePage />} /><Route path="/reports" element={<p>报告页</p>} /></Routes><RouteState /></TelemetryOverviewProvider></MemoryRouter>);
@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.spyOn(telemetryApi, "events").mockResolvedValue(monitorEvents());
   vi.spyOn(telemetryApi, "sources").mockResolvedValue({ items: [] });
   vi.spyOn(sessionsApi, "list").mockResolvedValue({ items: [session], total: 1, page: 1, page_size: 20 });
-  vi.spyOn(sessionsApi, "get").mockResolvedValue(session);
+  vi.spyOn(sessionsApi, "history").mockResolvedValue(session);
   vi.spyOn(sessionsApi, "create").mockResolvedValue(session);
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });

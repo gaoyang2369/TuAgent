@@ -26,10 +26,12 @@ import {
   Square,
   Send,
 } from "lucide-react";
+import { ApiError } from "../api/client";
+import { refreshHistory, type ChatSession } from "../lib/sessionHistory";
 import { sessionsApi } from "../api/sessions";
 import { telemetryApi } from "../api/telemetry";
 import { streamRun } from "../api/sse";
-import type { AnalysisPlan, Session, SessionDetail, Source } from "../api/types";
+import type { AnalysisPlan, Session, Source } from "../api/types";
 import {
   Empty,
   ErrorNotice,
@@ -199,7 +201,7 @@ interface ConversationProps {
   renamed?: Pick<Session, "id" | "title">;
 }
 function Conversation({ id, ...props }: ConversationProps & { id: string }) {
-  const detail = useAsync(useCallback(() => sessionsApi.get(id), [id]));
+  const detail = useAsync(useCallback(() => sessionsApi.history(id), [id]));
   if (detail.loading)
     return (
       <div className="conversation-loading">
@@ -216,8 +218,7 @@ function Conversation({ id, ...props }: ConversationProps & { id: string }) {
   return <ActiveConversation initial={detail.data} {...props} />;
 }
 
-type ChatSession = Pick<SessionDetail, "id" | "title" | "default_source" | "messages">;
-const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [] };
+const emptyDraft: ChatSession = { id: "", title: "新对话", default_source: null, messages: [], older_cursor: null, latest_cursor: null };
 function ActiveConversation({
   initial = emptyDraft, onCreated, sources, sourcesError, sidebarOpen, collapseSidebar, onToggleSidebar, onRunning, onChanged, onManage, renamed,
 }: ConversationProps & { initial?: ChatSession; onCreated?: (id: string) => void }) {
@@ -264,6 +265,21 @@ function ActiveConversation({
     [runError, setRunError] = useState<unknown>();
   const activeControl = useRef<ReturnType<typeof createRunControl> | null>(null);
   const followBottom = useRef(true);
+  const [accessError, setAccessError] = useState<ApiError>();
+  const anchor = useRef<{ element: Element; top: number } | null>(null);
+  const openAtTail = useRef(!!initial.older_cursor);
+  useLayoutEffect(() => {
+    const node = scrolling.current;
+    if (!node) return;
+    if (anchor.current) {
+      const { element, top } = anchor.current;
+      node.scrollTop += element.getBoundingClientRect().top - top;
+      anchor.current = null;
+    } else if (openAtTail.current) {
+      node.scrollTop = node.scrollHeight;
+      openAtTail.current = false;
+    }
+  }, [session.messages]);
   useEffect(() => {
     if (renamed?.id === session.id) setSession((value) => ({ ...value, title: renamed.title }));
   }, [renamed, session.id]);
@@ -348,6 +364,37 @@ function ActiveConversation({
     }, 0);
     return () => clearTimeout(timer);
   }, [voiceNonce, user, voice.assistant]);
+  async function syncHistory(reason: "older" | "settled" | "manual", id = session.id, signal?: AbortSignal) {
+    const older = reason === "older";
+    try {
+      const updated = await refreshHistory({ ...session, id }, older ? "older" : "newer", signal);
+      if (!mounted.current) return;
+      if (older && !updated.replaced) {
+        const element = reading.current?.querySelector(".message");
+        if (element) anchor.current = { element, top: element.getBoundingClientRect().top };
+      }
+      setSession(updated);
+      if (older && !updated.replaced) return;
+      setLivePrompt("");
+      setLive(false);
+      if (reason === "manual" || updated.replaced) {
+        openAtTail.current = updated.replaced;
+        setTurns({}); setTools([]); setActiveRun(undefined);
+        clearCloseTimer(); setPlan(undefined); setToolTurns([]); setDurationMs(undefined);
+        setRunStatus("running"); setLiveGoal(""); setSelectedProcess(null);
+        setInspectorVisible(false); manualPanel.current = false; setCitation(null);
+        activeControl.current = null;
+        setCanContinue(!!conversationView(updated.messages).timeline.at(-1)?.interrupted);
+        setRunError(undefined);
+      }
+      onChanged();
+    } catch (error) {
+      if (mounted.current && error instanceof ApiError && [403, 404].includes(error.status)) {
+        setAccessError(error);
+      }
+      throw error;
+    }
+  }
   async function run(text: string | null, source = session.default_source) {
     if (controller.current || creating.current || action.busy) return;
     const submittedVersion = voiceInputVersion.current;
@@ -360,7 +407,7 @@ function ActiveConversation({
         const created = await sessionsApi.create({ default_source: source });
         if (!mounted.current) return;
         sessionId = created.id;
-        setSession({ ...created, messages: [] });
+        setSession({ ...emptyDraft, ...created });
         onCreated?.(created.id);
       });
       creating.current = false;
@@ -491,13 +538,7 @@ function ActiveConversation({
         throw new Error("连接已断开，运行可能仍在结算。请刷新会话后确认状态。");
       // A new spoken draft can arrive while this run is still streaming.
       if (text !== null && submittedVersion === voiceInputVersion.current) setPrompt("");
-      const updated = await sessionsApi.get(sessionId, abort.signal);
-      if (mounted.current) {
-        setSession(updated);
-        setLivePrompt("");
-        setLive(false);
-        onChanged();
-      }
+      await syncHistory("settled", sessionId, abort.signal);
     } catch (e) {
       if (mounted.current) {
         setRunError(abort.signal.aborted ? new Error("已停止生成。请刷新会话结算状态后继续分析。") : e);
@@ -530,6 +571,7 @@ function ActiveConversation({
   const onCitation = (document_number: string, edition: string, pdf_page: number, manual_id?: string) => {
     setCitation({ document_number, edition, pdf_page, manual_id });
   };
+  if (accessError) return <div className="conversation-loading"><ErrorNotice error={accessError} /></div>;
   function submit(e: FormEvent) {
     e.preventDefault();
     if (prompt.trim()) void run(prompt.trim());
@@ -595,6 +637,10 @@ function ActiveConversation({
           const node = event.currentTarget;
           followBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
         }}><div className="chat-reading" ref={reading}>
+          {session.older_cursor && (
+            <button className="process-link" disabled={running || action.busy}
+              onClick={() => void action.run(() => syncHistory("older"))}>加载更早的消息</button>
+          )}
           {!session.messages.length && !livePrompt && (
             <div className="chat-empty">
               <div className="empty-brand">
@@ -630,29 +676,15 @@ function ActiveConversation({
           <ErrorNotice error={runError} />
           {!running && !!runError && (
             <button
-              onClick={() =>
-                void action.run(async () => {
-                  const updated = await sessionsApi.get(session.id);
-                  setSession(updated);
-                  setLivePrompt("");
-                  setTurns({});
-                  setTools([]); setLive(false); setActiveRun(undefined);
-                  clearCloseTimer(); setPlan(undefined); setToolTurns([]); setDurationMs(undefined);
-                  setRunStatus("running"); setLiveGoal(""); setSelectedProcess(null);
-                  setInspectorVisible(false); manualPanel.current = false; setCitation(null);
-                  activeControl.current = null;
-                  setCanContinue(!!conversationView(updated.messages).timeline.at(-1)?.interrupted);
-                  setRunError(undefined);
-                  onChanged();
-                })
-              }
+              disabled={action.busy}
+              onClick={() => void action.run(() => syncHistory("manual"))}
             >
               刷新会话结算状态
             </button>
           )}
           {canContinue && !running && (
             <div>
-            <button className="continue-button" onClick={() => void run(null)}>
+            <button className="continue-button" disabled={action.busy} onClick={() => void run(null)}>
               继续生成
             </button>
             </div>
