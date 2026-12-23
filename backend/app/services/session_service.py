@@ -9,7 +9,7 @@ from tuagent.session import _message, _record
 
 from app.core.errors import AppError, not_found
 from app.models.tables import DiagnosisRecord, Message, Session
-from app.schemas.conversations import SessionDetail, SessionInfo, Window
+from app.schemas.conversations import HistoryPage, SessionDetail, SessionInfo, Window
 from app.services.ownership import require_owner, user_scoped_query
 from app.services.permission_service import (
     get_access_policy,
@@ -107,12 +107,79 @@ def tuagent_messages_to_db(messages, sid, run_id, first_seq):
     return rows
 
 
-async def detail(db, user, sid):
+async def authorized_session(db, user, sid):
     session = await active_session(db, user, sid)
     policy = await get_access_policy(db, user)
-    await require_history_access(db, user, sid, policy)
+    await require_history_access(db, user, session.id, policy)
     if session.default_source:
         require_source_access(policy, session.default_source)
+    if session.manual_scope == "private":
+        manual_scope_for(policy, "private", session.manual_scope)
+    return session, policy
+
+
+def history_cursor(row):
+    identity = row.run_id or f"legacy-{row.id}"
+    return f"{row.seq_no}:{identity}"
+
+
+async def history_page(db, user, sid, turns, before=None, after=None):
+    session, _ = await authorized_session(db, user, sid)
+    if turns is None or (before and after):
+        raise AppError(400, "VALIDATION_ERROR", "需指定 turns，且只能选择一种翻页方向")
+    query = user_scoped_query(Message, user).where(Message.session_id == session.id)
+    cursor = before or after
+    replaced = False
+    if cursor:
+        seq = int(cursor.split(":")[0])
+        anchor = (
+            await db.execute(
+                query.with_only_columns(
+                    Message.id, Message.seq_no, Message.run_id, Message.role
+                ).where(Message.seq_no == seq)
+            )
+        ).first()
+        if not anchor or history_cursor(anchor) != cursor:
+            # Reset can reuse both the sequence and SQLite integer primary keys.
+            replaced = True
+            before = after = None
+        elif before:
+            if anchor.role != "user":
+                raise AppError(400, "VALIDATION_ERROR", "上翻游标须位于用户轮首")
+            query = query.where(Message.seq_no < seq)
+        else:
+            query = query.where(Message.seq_no > seq)
+
+    has_older = False
+    if not after:
+        # Only pull sequence numbers until the exact turn boundary is known.
+        starts = (
+            await db.scalars(
+                query.with_only_columns(Message.seq_no)
+                .where(Message.role == "user")
+                .order_by(Message.seq_no.desc())
+                .limit(turns + 1)
+            )
+        ).all()
+        has_older = len(starts) > turns
+        if has_older:
+            query = query.where(Message.seq_no >= starts[turns - 1])
+
+    rows = (await db.scalars(query.order_by(Message.seq_no))).all()
+    if after and rows and rows[0].role == "tool_result":
+        raise AppError(400, "VALIDATION_ERROR", "增量游标不能拆分工具批次")
+    latest = None if before or not rows else history_cursor(rows[-1])
+    return HistoryPage(
+        **SessionInfo.model_validate(session).model_dump(),
+        messages=rows,
+        older_cursor=history_cursor(rows[0]) if has_older else None,
+        latest_cursor=latest or after,
+        replaced=replaced,
+    )
+
+
+async def detail(db, user, sid):
+    session, policy = await authorized_session(db, user, sid)
     records = (
         user_scoped_query(DiagnosisRecord, user)
         .where(

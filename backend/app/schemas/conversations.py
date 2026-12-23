@@ -141,6 +141,13 @@ class SessionDetail(SessionInfo):
     diagnosis_records: list[DiagnosisSummary]
 
 
+class HistoryPage(SessionInfo):
+    messages: list[HistoryItem]
+    older_cursor: str | None
+    latest_cursor: str | None
+    replaced: bool
+
+
 class TraceSummary(Resource):
     run_id: str
     session_id: str

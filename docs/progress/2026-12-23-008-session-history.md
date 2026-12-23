@@ -17,3 +17,4 @@
 - 同步基线 `143be5360cf54fa1a3149bca01faa0e75e5ff0c6`。SSH fetch 与本地 main、origin/main 一致。仅在 `../TuAgent-session-history`、`perf/2026-12-23-008-session-history` 开发。009 等独立复审和合入。
 - T01 [原版基线](../evidence/quality/2026-12-23-020-session-baseline.md)已保存。005 全部 5 项通过，4 档夹具与首屏运行通过。1000 轮首屏 18.1 MB，预定分页 10 用户轮。下一步先定契约并检查 Trace。
 - T02 [会话契约](../architecture/2026-11-30-004-api-sessions-runs.md)与 [Trace 契约](../architecture/2026-11-30-008-api-traces.md)已定。005 复现撤权和降级后仍含 B，改为按权限过滤响应，原审计和重放不变。14 项关联回归及后端 Ruff 通过，见 build/trace-{before,after}.log。下一步实现分页。
+- T03 后端已实现。复用归属和全历史检查，补齐缺 Trace 的旧消息按旧授权规则拒绝。完整详情仍含归档。2 项分页用例及 22 项会话、权限、005 关联回归通过，见 build/page.log、build/initial-page.log。工作台和跨页交互待接入。
