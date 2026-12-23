@@ -308,7 +308,7 @@ async def benchmark(args, dataset):
     }
     report = {
         "version": "retrieval-v3",
-        "scorer": "all-groups-v3",
+        "scorer": "all-groups-v3.1",
         "protocol": protocol["version"],
         "run_id": uuid.uuid4().hex,
         "utc": datetime.now(UTC).isoformat(),

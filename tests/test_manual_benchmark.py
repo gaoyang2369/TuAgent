@@ -12,13 +12,77 @@ from unittest.mock import patch
 
 from manual_eval import benchmark_assets as assets
 from manual_eval import evaluate_v2 as runner
-from manual_eval.benchmark_metrics import execution_error, paired
+from manual_eval.benchmark_metrics import (
+    execution_error,
+    paired,
+    summarize,
+    validate_hits,
+)
 from test_manual import FIXTURE_PAGES, descriptor
 from test_manual_vectors import FakeEmbedder
 
 from tuagent.manual.index import read_index, read_manuals, write_index
 from tuagent.manual.parser import parse_pages
 from tuagent.manual.vectors import VECTOR_FILENAME, VectorError, build_vectors, corpus
+
+
+class MetricTests(unittest.TestCase):
+    def test_hard_negative_denominators(self):
+        def negative(execution, quality, accepted=False):
+            return {
+                "slice": "hard_negative",
+                "execution": execution,
+                "quality": quality,
+                "false_hit": accepted,
+                "ms": 1,
+                "group_count": 0,
+                "reason": None,
+            }
+
+        rows = [
+            negative("completed", "review", True),
+            negative("completed", "review"),
+            negative("timeout", "not_applicable"),
+            negative("not_run", "not_applicable"),
+        ]
+        self.assertIsNone(summarize(rows)["hard_negative"]["false_per_scorable"])
+        rows.extend(
+            [negative("completed", "pass"), negative("completed", "fail", True)]
+        )
+        hard = summarize(rows)["hard_negative"]
+        self.assertEqual(
+            (hard["attempted"], hard["completed"], hard["scorable"], hard["review"]),
+            (5, 4, 2, 2),
+        )
+        self.assertEqual((hard["false_accept"], hard["false_accept_scorable"]), (2, 1))
+        self.assertEqual(hard["false_per_attempt"], 2 / 5)
+        self.assertEqual(hard["false_per_completion"], 2 / 4)
+        self.assertEqual(hard["false_per_scorable"], 1 / 2)
+        empty = summarize([])["hard_negative"]
+        for key in ("false_per_attempt", "false_per_completion", "false_per_scorable"):
+            self.assertIsNone(empty[key])
+
+    def test_visible_budget_boundaries(self):
+        protocol = runner.read_json(runner.PROTOCOL)
+        chars = "字" * protocol["max_excerpt_characters"]
+        words = " ".join(["word"] * protocol["max_excerpt_words"])
+        validate_hits(
+            [
+                {"excerpt": text}
+                for text in (chars, "…" + chars, chars + "…", "…" + chars + "…", words)
+            ]
+        )
+        with self.assertRaises(ValueError):
+            validate_hits([{"excerpt": "ok"}] * (protocol["visible_hits"] + 1))
+        for bad in (
+            "…" + chars + "x…",
+            words + "\nextra",
+            "…" + words + " extra…",
+            chars[:140] + "…" + chars[140:],
+            "……" + chars,
+        ):
+            with self.subTest(length=len(bad)), self.assertRaises(ValueError):
+                validate_hits([{"excerpt": "ok"}, {"excerpt": bad}])
 
 
 class CommandTests(unittest.TestCase):
@@ -199,6 +263,15 @@ class SyntheticIndexTests(unittest.TestCase):
         self.assertEqual(self.check_assets()[0], ["evidence_mismatch"])
         (self.index / "manuals.sqlite3").write_bytes(b"invalid")
         self.assertEqual(self.check_assets()[0], ["index_invalid"])
+
+    def test_overlong_excerpt_prevents_comparison(self):
+        self.dataset["questions"][0]["query"] = "F30002 overvoltage cause"
+        with patch("tuagent.manual.tools._excerpt", return_value="word " * 25):
+            result = self.run_fixture("default")
+        self.assertFalse(result["comparable"])
+        self.assertEqual(result["cases"][0]["reason"], "invalid_output")
+        self.assertEqual(result["summary"]["answerable"]["scorable"], 0)
+        self.assertEqual(result["summary"]["answerable"]["support5"], 0)
 
     def test_rules_no_vector_or_service(self):
         with (

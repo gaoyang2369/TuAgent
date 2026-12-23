@@ -84,10 +84,22 @@ def base_row(case, required, reason=None):
     }
 
 
+def validate_hits(hits):
+    if len(hits) > 5:
+        raise ValueError("Too many visible hits")
+    for hit in hits:
+        # SDK _excerpt adds one truncation marker per clipped edge after slicing.
+        text = hit["excerpt"]
+        if not isinstance(text, str):
+            raise TypeError("Invalid excerpt")
+        text = text.removeprefix("…").removesuffix("…")
+        if len(text) > 280 or len(text.split()) > 24:
+            raise ValueError("Excerpt exceeds the frozen budget")
+
+
 def score(row, case, payload, dataset, sources, trace):
     required = row["expected_ids"]
-    if len(payload.get("hits", [])) > 5:
-        raise ValueError("Too many visible hits")
+    validate_hits(payload.get("hits", []))
     scored = grade(case, payload, dataset, sources)
     hits = scored.pop("hits")[:5]
     lookup = case["slice"] == "lookup"
@@ -192,6 +204,7 @@ def counts(rows):
         "attempted": len(attempted),
         "completed": len(done),
         "scorable": sum(r["quality"] in {"pass", "fail"} for r in done),
+        "review": sum(r["quality"] == "review" for r in done),
         "passed": passed,
         "completion_rate": fraction(len(done), len(attempted)),
         "pass_per_attempt": fraction(passed, len(attempted)),
@@ -206,9 +219,16 @@ def summarize(rows):
     accepted = sum(
         r.get("false_hit", False) for r in hard if r["execution"] == "completed"
     )
+    scorable_accepted = sum(
+        r["false_hit"]
+        for r in hard
+        if r["execution"] == "completed" and r["quality"] in {"pass", "fail"}
+    )
     negative = counts(hard)
     negative.update(
         false_accept=accepted,
+        false_accept_scorable=scorable_accepted,
+        false_per_scorable=fraction(scorable_accepted, negative["scorable"]),
         false_per_attempt=fraction(accepted, negative["attempted"]),
         false_per_completion=fraction(accepted, negative["completed"]),
     )
