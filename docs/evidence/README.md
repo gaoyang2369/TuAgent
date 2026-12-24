@@ -4,6 +4,7 @@
 
 | 专项进度 | 验收批次 |
 |---|---|
+| [006 · 离线集成与试点准备](../progress/2026-12-24-006-eval-pilot.md) | [同输出重判、成对场景与验收](quality/2026-12-24-008-eval-pilot.md) |
 | [诊断评测体系重构](../progress/2026-12-24-001-diagnosis-evaluation.md) | [立项核查、正文反例与归档对照](quality/2026-12-24-003-diagnosis-evaluation-audit.md) |
 | [D · 010 联合回归与发布判定](../progress/2026-12-23-010-quality-acceptance.md) | [A～C 成果与交接核对](quality/2026-12-24-002-quality-handoff.md) |
 | [004 · 模拟轨迹与成对判定卡](../progress/2026-12-24-004-eval-pairs.md) | [受控轨迹、证据变化与不变性对照](quality/2026-12-24-006-eval-pairs.md) |
