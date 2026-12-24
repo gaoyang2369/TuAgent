@@ -19,6 +19,7 @@
 | [A · 002 诊断评分与回归判定](../progress/2026-12-23-002-eval-scoring.md) | [离线评分校准、逐题门禁与脚本回放](quality/2026-12-23-004-eval-scoring.md) · [第二轮评分与输出保护](quality/2026-12-23-007-eval-scoring-review.md) · [批次 A 联合回归与归档](quality/2026-12-23-009-batch-a-integration.md) |
 | [A · 003 模型上下文压缩与证据保留](../progress/2026-12-23-003-context-projection.md) | [离线投影、预算与归档核验](quality/2026-12-23-005-context-projection.md) · [T06 prepare() 兼容性复验](quality/2026-12-23-006-prepare-compatibility.md) |
 | [A · 004 手册检索评测](../progress/2026-12-23-004-retrieval-benchmark.md) | [历史逐题复核](quality/2026-12-23-002-retrieval-recount.md)（立项依据） · [004 离线验收](quality/2026-12-23-003-retrieval-benchmark.md) · [第二轮资产与规则复跑](quality/2026-12-23-008-retrieval-assets.md) |
+| [005 · 模型边界标识遮蔽](../progress/2026-12-24-005-eval-masking.md) | [单设备取证、游标与归档](quality/2026-12-24-007-eval-masking.md) |
 | [Linux Docker 与内网 HTTPS](../progress/2026-12-08-006-linux-deployment.md) | [D1](deployment/2026-12-08-016-linux-compose.md) · [D2](deployment/2026-12-09-001-docker-build.md) · [D3](deployment/2026-12-09-002-https-voice.md) |
 | [v5.4 引用预览与品牌](../progress/2026-12-08-005-ux-citation-branding.md) | [U1](v5.4-ux-citation-branding/2026-12-08-014-citation-api.md) · [U2](v5.4-ux-citation-branding/2026-12-08-015-citation-branding-ui.md) |
 | [v5.3 配额与用量](../progress/2026-12-08-004-quota-management.md) | [Q1](v5.3-quota-management/2026-12-08-012-quota-api.md) · [Q2](v5.3-quota-management/2026-12-08-013-quota-ui.md) |
