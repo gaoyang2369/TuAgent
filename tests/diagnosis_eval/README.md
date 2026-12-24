@@ -29,3 +29,21 @@ python -m tests.diagnosis_eval.runner --mode offline-smoke --split all --compare
 ## 读结果
 
 Markdown 列出逐题结果和可用的 A/B 差异，JSON 保留断言、关键风险、证据 ID 与用量。即使总通过率相同，无依据归档等关键问题也会拦截。退出码 0 时检查 `verdict`，`smoke_passed` 表示脚本通过，`gate_passed` 表示 A/B 通过，`completed_only` 表示无基线的 live 运行完成。退出码 1 表示质量或门禁未通过，2 表示参数、输出路径或报告兼容性错误，3 表示执行未完成，4 表示用量缺失。
+
+## 新评测的离线试点
+
+独立运行 [pilot](pilot.py) 同时复核评分器和模拟场景。原 runner 仍使用 v2。下例需要一个全新的输出目录，不读取环境中的模型凭据。
+
+```bash
+export PYTHONPATH=src:tests
+out=$(mktemp -d)
+python -m tests.diagnosis_eval.pilot --out "$out/run" --controls --trials 3 --requests 144
+```
+
+- `dev.json` 是封闭的合成重判包。调用 `pilot.compare_judges(Path(...))` 可在同一批输出上重判，无需重新执行脚本。摘要不符或缺件时拒绝重判。
+- `review.jsonl` 是按内容摘要排序的 12 条盲审材料。仅将此文件交给独立复核人，保留 sample_id，填写 decision（pass、fail 或 review）及 reason。不要随附含候选标签的 dev.json 或 report.json。只含本次合成样本，不包含历史待复核的 19+2 条。
+- `report.json` 的 judges.matrices 按候选标签分行、评分器输出分列。rows 可按 sample_id 查判定和字段位置。评测规则只针对旧 Stage J 的固定题型。
+- 新场景单独看 runs 和 summary。4 对开发场景加 4 条等义对照，每次脚本 4 个模型请求，按 3 次重复共 144 个脚本请求。检查触发、可见摘录、续页和发生改变的证据。每次使用全新会话，绝不把判定卡输入模型。脚本末轮仅返回流程说明，完成记 review。这里的完成数不能解释为诊断成功数。
+- 退出码 0 表示脚本执行及可见证据检查完成，1 表示证据检查失败，2 表示参数、冻结包或输出错误，3 表示执行不完整。可用 `--requests 5` 注入批次中断。请求与费用测试仅用脚本模拟，该命令不接入付费服务。
+
+[实施计划](../../docs/plans/2026-12-24-001-diagnosis-evaluation.md) · [试点进度](../../docs/progress/2026-12-24-006-eval-pilot.md)
