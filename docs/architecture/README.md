@@ -1,5 +1,6 @@
 # 架构与契约
 
+- [模拟诊断场景、判分和指标提案](2026-12-24-001-diagnosis-evaluation-contract.md)
 - [批次 C 工作树与顺序开发指令](2026-12-23-004-batch-c-worktrees.md)
 - [批次 B 并行开发与会话指令](2026-12-23-003-batch-b-worktrees.md)
 - [批次 A 并行开发与会话指令](2026-12-23-002-batch-a-worktrees.md)

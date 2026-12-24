@@ -4,6 +4,8 @@
 
 | 需求 | 入口 |
 |---|---|
+| 诊断评测重构 | [策略与研究依据](product/2026-12-24-001-adr-017-diagnosis-evaluation.md) · [实施计划](plans/2026-12-24-001-diagnosis-evaluation.md) · [任务进度](progress/2026-12-24-001-diagnosis-evaluation.md) |
+| 新会话接手 | [010 交接与下一步](progress/2026-12-23-010-quality-acceptance.md) · [A～C 成果与已知限制](evidence/quality/2026-12-24-002-quality-handoff.md) |
 | 批次 C 集成 | [009 独立复审与集成归档](evidence/quality/2026-12-24-001-run-retry-integration.md) · [工作树与会话指令](architecture/2026-12-23-004-batch-c-worktrees.md) · [008 长会话](progress/2026-12-23-008-session-history.md) → [009 断流确认](progress/2026-12-23-009-run-retry.md) |
 | 批次 B 集成 | [联合回归与归档](evidence/quality/2026-12-23-018-batch-b-integration.md) · [三个会话指令与 Worktree](architecture/2026-12-23-003-batch-b-worktrees.md) · [批次 A 联合回归](evidence/quality/2026-12-23-009-batch-a-integration.md) |
 | 批次 A 并行开发 | [会话指令与 Worktree](architecture/2026-12-23-002-batch-a-worktrees.md) · [质量评审](intent/2026-12-23-001-quality-review.md) · [验收口径](architecture/2026-12-23-001-quality-contract.md) |

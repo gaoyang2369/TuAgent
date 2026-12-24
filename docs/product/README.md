@@ -18,5 +18,6 @@
 - [ADR-014 · 实时唤醒与单入口](2026-12-08-003-adr-014-streaming-voice.md)
 - [ADR-015 · 配额与用量](2026-12-08-004-adr-015-quota.md)
 - [ADR-016 · 引用预览与品牌](2026-12-08-005-adr-016-citation-branding.md)
+- [ADR-017 · 工程回归与模拟故障诊断能力](2026-12-24-001-adr-017-diagnosis-evaluation.md)
 
 [展示与简历素材](2026-12-01-001-showcase-and-resume-brief.md) · [面试指南](../interview-guide/README.md)
