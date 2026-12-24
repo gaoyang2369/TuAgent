@@ -22,4 +22,4 @@
 - T04 专项 35 项、工作台 33 项、浏览器 2 项通过。覆盖旧页权限、重启增量与跨 Run、延迟上翻时切换和重置、未翻页直接继续后手工确认。见 build/focused.log、build/t04ui.log、build/t04e2e.log。build/paged/ 与原版同口径复测，1000 轮暖态打开 P50 10.57 ms，首个模型请求前 666.24 ms，其中投影 471.85 ms。本轮保持全量恢复与原检查点，不增加存储。
 - T05 [性能对照、权限验收、复测路径与回退](../evidence/quality/2026-12-23-021-session-history.md)。SDK 248、后端 201、Vitest 274、Playwright 46 项通过，Ruff、类型、lint、构建通过。另测真实隔离服务 1000 轮未上翻即续跑，100 页与完整详情 5000 条逐项一致。首轮 E2E 重写的历史截图已恢复，复跑在 build/isolated/。未测生产、MySQL、真实模型和多实例。
 - 代码提交依次为 ff18b9c、d0a7e04、bb26f32、a33e0b2、0906959。009 可复用 refreshHistory(current, "newer", signal) 和工作台 syncHistory，保留 reset 整页替换及组件过期检查。未加载、未提交或无运行号时不能用空增量判定运行结果。回退用无参数详情替换，保留鉴权修复。
-- 以上 build 路径相对本机归档 `../TuAgent-assets/reports/batch-c/008-session-history/`。按集成验收中的清单校验，复测另用副本。009 前置已满足，尚未启动。
+- 以上 build 路径相对本机归档 `../TuAgent-assets/reports/batch-c/008-session-history/`。按集成验收中的清单校验，复测另用副本。[009 已完成集成](../evidence/quality/2026-12-24-001-run-retry-integration.md)。

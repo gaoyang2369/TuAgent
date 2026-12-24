@@ -4,7 +4,7 @@
 
 | 需求 | 入口 |
 |---|---|
-| 批次 C 顺序开发 | [工作树与会话指令](architecture/2026-12-23-004-batch-c-worktrees.md) · [008 长会话](progress/2026-12-23-008-session-history.md) → [009 断流确认](progress/2026-12-23-009-run-retry.md) |
+| 批次 C 集成 | [009 独立复审与集成归档](evidence/quality/2026-12-24-001-run-retry-integration.md) · [工作树与会话指令](architecture/2026-12-23-004-batch-c-worktrees.md) · [008 长会话](progress/2026-12-23-008-session-history.md) → [009 断流确认](progress/2026-12-23-009-run-retry.md) |
 | 批次 B 集成 | [联合回归与归档](evidence/quality/2026-12-23-018-batch-b-integration.md) · [三个会话指令与 Worktree](architecture/2026-12-23-003-batch-b-worktrees.md) · [批次 A 联合回归](evidence/quality/2026-12-23-009-batch-a-integration.md) |
 | 批次 A 并行开发 | [会话指令与 Worktree](architecture/2026-12-23-002-batch-a-worktrees.md) · [质量评审](intent/2026-12-23-001-quality-review.md) · [验收口径](architecture/2026-12-23-001-quality-contract.md) |
 | 项目背景与首期范围 | [立项说明](intent/2026-11-30-001-web-platform.md) |

@@ -14,9 +14,9 @@
 使用独立临时库、合成数据和离线测试，按指南验证。只更新有关契约、本专项 Progress、独立 Evidence 和索引，按阶段验证后本地提交。报告分支、提交、已测与未测、资产路径。保留 Worktree，不推送、不建 PR、不合并、不操作生产环境。
 ```
 
-### Session 009 · 前置已满足，待启动
+### Session 009 · 已合入，以下保留原始指令
 
-[008 集成验收](../evidence/quality/2026-12-23-022-session-history-integration.md)已通过。先核对下方的合入提交和本地 main。
+[008 集成验收](../evidence/quality/2026-12-23-022-session-history-integration.md)与 [009 集成验收](../evidence/quality/2026-12-24-001-run-retry-integration.md)均已通过。下方工作树命令供复查开发流程。
 
 ```text
 执行 TuAgent 批次 C 的 009 工作台断流确认与幂等重试。先读 AGENTS.md、docs/progress/2026-12-23-009-run-retry.md、同名 Plan 和 docs/architecture/2026-12-23-004-batch-c-worktrees.md。查阅 008 的 Progress 和验收，确认其集成提交已进入同步后的 main。若未合入，只报告依赖，不创建工作树。就绪后按指南创建或复用 fix/2026-12-23-009-run-retry 和 ../TuAgent-run-retry，只在该工作树工作。
