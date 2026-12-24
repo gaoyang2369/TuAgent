@@ -7,7 +7,7 @@
 | 专项任务与交接 | 实施计划 | 状态 |
 |---|---|---|
 | [C · 008 长会话加载、分页与检查点评估](2026-12-23-008-session-history.md) | [计划](../plans/2026-12-23-008-session-history.md) | P1，已合入，分页与权限复验通过 |
-| [C · 009 工作台中断确认与幂等重试](2026-12-23-009-run-retry.md) | [计划](../plans/2026-12-23-009-run-retry.md) | P1，前置已满足，待启动 |
+| [C · 009 工作台中断确认与幂等重试](2026-12-23-009-run-retry.md) | [计划](../plans/2026-12-23-009-run-retry.md) | P1，已验收，待独立复审 |
 | [B · 005 Web 多轮诊断与权限评测](2026-12-23-005-web-evaluation.md) | [计划](../plans/2026-12-23-005-web-evaluation.md) | P0，已合入，Trace 可见性见 008 |
 | [B · 006 Embedding 接入与索引运行状态](2026-12-23-006-embedding-runtime.md) | [计划](../plans/2026-12-23-006-embedding-runtime.md) | P1，已合入，真实检索与撤权通过，未默认启用 |
 | [B · 007 检索排序与可见摘录优化](2026-12-23-007-evidence-selection.md) | [计划](../plans/2026-12-23-007-evidence-selection.md) | P1，已合入，规则实验完成，保留原策略 |

@@ -1754,6 +1754,9 @@ test("continue without opening earlier pages and manually confirm a disconnected
     const q = new URL(route.request().url()).searchParams;
     queries.push(q.toString());
     const newer = q.has("after");
+    if (queries.length === 2) return route.fulfill({ json: {
+      ...session, message_count: 51, replaced: false, older_cursor: null, latest_cursor: "51:r", messages: [],
+    } });
     return route.fulfill({ json: {
       ...session, message_count: newer ? 52 : 51, replaced: false, older_cursor: newer ? null : "51:r",
       latest_cursor: newer ? "52:resume" : "51:r",
@@ -1761,17 +1764,137 @@ test("continue without opening earlier pages and manually confirm a disconnected
         message({ id: 51, seq_no: 51, role: "user", run_id: "r", content: "上次问题" })],
     } });
   });
+  await page.route("**/runs/resume/trace", route => route.fulfill({
+    json: { run_id: "resume", session_id: session.id, status: "running" },
+  }));
   await page.route("**/sessions/session-1/continue", route => route.fulfill({
     contentType: "text/event-stream",
     body: 'event: run_start\ndata: {"run_id":"resume","session_id":"session-1"}\n\n',
   }));
   await page.goto("/workspace?session=session-1");
   await page.getByText("继续生成").click();
-  await page.getByText("刷新会话结算状态").click();
+  await page.getByRole("button", { name: "刷新会话结算状态" }).click();
   await expect(page.getByText("续跑已完成")).toHaveCount(1);
   await expect(page.locator(".chat-messages").getByText("上次问题")).toHaveCount(1);
   await expect(page.getByText("继续生成")).toHaveCount(0);
   await expect(page.getByText("加载更早的消息")).toHaveCount(1);
-  expect(queries).toEqual(["turns=10", "turns=10&after=51%3Ar"]);
+  expect(queries).toEqual(["turns=10", "turns=10&after=51%3Ar", "turns=10&after=51%3Ar"]);
   expect(audit.errors).toEqual([]);
+});
+
+test.describe("009 run recovery", () => {
+  const prompt = "核对运行状态";
+  const rows = [
+    message({ role: "user", content: prompt }),
+    message({ id: 2, seq_no: 2, tool_calls_json: [{ id: "t", name: "query_telemetry", arguments: "{}" }] }),
+    message({ id: 3, seq_no: 3, role: "tool_result", tool_call_id: "t", content: "ok" }),
+    message({ id: 4, seq_no: 4, content: "历史最终回答" }),
+  ];
+  const frame = (event: string, data: object) =>
+    `event: ${event}\ndata: ${JSON.stringify({ run_id: "run-1", ...data })}\n\n`;
+  const start = frame("run_start", { session_id: session.id });
+  const end = frame("run_end", { status: "completed", can_continue: false });
+  const delta = frame("text_delta", { turn: 2, delta: "历史最终回答" });
+  const contentType = "text/event-stream";
+  const input = (page: Page) => page.getByRole("textbox", { name: "诊断问题" });
+  const chat = (page: Page) => page.locator(".chat-messages");
+  async function ask(page: Page) {
+    await input(page).fill(prompt);
+    await page.getByRole("button", { name: "开始诊断" }).click();
+  }
+
+  test("no first frame, same-key replay over merged history, same text as new, and reload", async ({ page }) => {
+    const audit = await fixtures(page);
+    const keys: string[] = [], reads: string[] = [];
+    await page.route(/\/api\/v1\/sessions\/session-1\?/, route => {
+      const after = new URL(route.request().url()).searchParams.get("after");
+      reads.push(after ?? "");
+      const saved = keys.length > 0;
+      return route.fulfill({ json: {
+        ...session, replaced: false, older_cursor: null, latest_cursor: saved ? "4:run-1" : null,
+        message_count: saved ? 4 : 0, messages: saved && !after ? rows : [],
+      } });
+    });
+    await page.route("**/sessions/session-1/runs", route => {
+      const request = route.request();
+      keys.push(request.headers()["idempotency-key"]);
+      expect(request.postDataJSON()).toEqual({ prompt });
+      if (keys.length !== 2) return route.abort("failed");
+      return route.fulfill({ contentType, body: frame("run_start", { session_id: session.id, replayed: true }) +
+        delta + frame("diagnosis_record", { record_id: "record-1" }) + end });
+    });
+    await page.goto("/workspace?session=session-1");
+    await ask(page);
+    await expect(chat(page).getByText(/尚未确认/)).toBeVisible();
+    await expect(chat(page).getByText(/可能首次执行/)).toBeVisible();
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/^[!-~]{1,128}$/);
+    for (const phase of ["before", "after"]) {
+      if (phase === "after") {
+        await input(page).fill("下一问草稿");
+        await page.getByText("重试原请求").click();
+        await expect(page.getByText("重试原请求")).toHaveCount(0);
+        await expect(input(page)).toBeEnabled();
+        await expect(input(page)).toHaveValue("下一问草稿");
+      }
+      await expect(chat(page).locator(".message.user")).toHaveCount(1);
+      await expect(chat(page).locator(".message.assistant")).toHaveCount(1);
+      await expect(chat(page).getByText("历史最终回答", { exact: true })).toHaveCount(1);
+      await chat(page).getByRole("button", { name: /查看过程/ }).click();
+      await expect(page.getByText("工具记录 · 1 次调用")).toBeVisible();
+      await expect(page.locator(".plan-records li")).toHaveCount(1);
+      await page.getByRole("button", { name: "关闭分析规划" }).click();
+    }
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(reads).toEqual(["", "", "4:run-1"]);
+    await ask(page);
+    await expect(page.getByText("重试原请求")).toBeVisible();
+    expect(keys[2]).not.toBe(keys[0]);
+    await page.reload();
+    await expect(chat(page).getByText("历史最终回答")).toHaveCount(1);
+    await expect(page.getByText("重试原请求")).toHaveCount(0);
+    expect(keys).toHaveLength(3);
+    expect(audit.errors).toEqual([]);
+  });
+
+  for (const fault of ["partial", "missing end", "history unavailable"]) {
+    test(fault + " uses only reads for confirmation", async ({ page }) => {
+      const audit = await fixtures(page);
+      let reads = 0, posts = 0;
+      await page.route(/\/api\/v1\/sessions\/session-1\?/, route => {
+        reads++;
+        if (reads === 2 && fault === "history unavailable") return route.fulfill({ status: 503, json: {} });
+        const saved = reads > 2 || (reads === 2 && fault === "missing end");
+        return route.fulfill({ json: { ...session, messages: saved ? rows : [], older_cursor: null,
+          latest_cursor: saved ? "4:run-1" : null, replaced: false } });
+      });
+      await page.route("**/runs/run-1/trace", route => route.fulfill({
+        json: { run_id: "run-1", session_id: session.id, status: "running" },
+      }));
+      await page.route("**/sessions/session-1/runs", route => {
+        posts++;
+        const body = fault === "history unavailable" ? start + delta + end :
+          start + frame("text_delta", { turn: 2, delta: "流式片段" });
+        return route.fulfill({ contentType, body });
+      });
+      await page.goto("/workspace?session=session-1");
+      await ask(page);
+      if (fault !== "missing end") {
+        await expect(chat(page).getByRole("alert")).toContainText(fault === "partial" ? "仍在运行" : "已完成，历史刷新失败");
+        await expect(chat(page)).toContainText(fault === "partial" ? "流式片段" : "历史最终回答");
+        await expect(page.getByText("重试原请求")).toHaveCount(0);
+        await input(page).fill("保留新草稿");
+        await page.getByRole("button", { name: "刷新会话结算状态" }).click();
+        await expect(input(page)).toBeEnabled();
+        await expect(input(page)).toHaveValue("保留新草稿");
+      }
+      await expect(chat(page).getByText("历史最终回答", { exact: true })).toHaveCount(1);
+      await expect(chat(page)).not.toContainText("流式片段");
+      await expect(chat(page).locator(".message.assistant")).toHaveCount(1);
+      expect(reads).toBe(fault === "missing end" ? 2 : 3);
+      expect(posts).toBe(1);
+      expect(audit.requests.some(r => r.path.endsWith("/abort"))).toBe(false);
+      expect(audit.errors).toEqual([]);
+    });
+  }
 });

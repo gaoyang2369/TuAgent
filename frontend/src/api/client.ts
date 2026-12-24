@@ -8,6 +8,7 @@ export class ApiError extends Error {
     public code: string,
     message: string,
     public request_id?: string,
+    public runId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -22,6 +23,7 @@ export async function responseError(response: Response): Promise<ApiError> {
     data?.error?.request_id ||
       response.headers.get("X-Request-Id") ||
       undefined,
+    data?.error?.details?.run_id,
   );
 }
 let refreshFlight: Promise<void> | null = null;
@@ -68,7 +70,7 @@ export async function request(
       headers.set("Content-Type", "application/json");
     return fetch(`${API_BASE}${path}`, { ...init, headers });
   };
-  const token = useAuth.getState().accessToken;
+  const { accessToken: token, user } = useAuth.getState();
   let response = await execute(token);
   if (!response.ok) {
     const error = await responseError(response);
@@ -85,13 +87,17 @@ export async function request(
         useAuth.getState().clear();
       throw error;
     }
+    init.signal?.throwIfAborted();
+    if (useAuth.getState().user?.id !== user?.id) throw error;
     await refreshAccessToken(token);
     init.signal?.throwIfAborted();
-    if (!useAuth.getState().accessToken) throw error;
-    response = await execute(useAuth.getState().accessToken);
+    const current = useAuth.getState();
+    if (!current.accessToken || current.user?.id !== user?.id) throw error;
+    response = await execute(current.accessToken);
     if (!response.ok) {
       const retryError = await responseError(response);
-      if (response.status === 401) useAuth.getState().clear();
+      if (response.status === 401 && useAuth.getState().accessToken === current.accessToken)
+        useAuth.getState().clear();
       throw retryError;
     }
   }

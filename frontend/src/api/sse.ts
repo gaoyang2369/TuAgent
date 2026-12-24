@@ -5,7 +5,7 @@ interface Base {
   sequence?: number;
 }
 interface Payloads {
-  run_start: Base & { session_id: string; started_at: string };
+  run_start: Base & { session_id: string; started_at: string; replayed?: boolean };
   turn_start: Base & { turn: number };
   text_delta: Base & { turn: number; delta: string };
   assistant_tool_calls: Base & { turn: number; tool_calls: ToolCall[] };
@@ -124,11 +124,13 @@ export async function streamRun(
   prompt: string | null,
   onEvent: (event: RunEvent) => void,
   signal: AbortSignal,
+  key: string,
 ) {
   const response = await request(
     `/sessions/${sessionId}/${prompt === null ? "continue" : "runs"}`,
     {
       method: "POST",
+      headers: { "Idempotency-Key": key },
       body: prompt === null ? undefined : JSON.stringify({ prompt }),
       signal,
     },

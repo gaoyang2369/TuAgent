@@ -1,3 +1,4 @@
+import { streamRun } from "../sse";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, refreshAccessToken } from "../client";
 import { useAuth } from "../../store/auth";
@@ -131,4 +132,36 @@ describe("single flight token rotation", () => {
     fetcher.mockImplementation(async () => new Response(null, { status: 204 }));
     expect(await api("/logout")).toBeUndefined();
   });
+});
+
+it.each(["runs", "continue"])("preserves the %s key and body across token rotation", async (path) => {
+  const requests: RequestInit[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/auth/refresh")) return Response.json(next);
+    expect(url).toMatch(new RegExp("/sessions/s/" + path + "$"));
+    requests.push(init);
+    return requests.length === 1 ? expired() : new Response("", { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const prompt = path === "runs" ? "问题" : null;
+  await streamRun("s", prompt, vi.fn(), new AbortController().signal, "op-1");
+  expect(requests).toHaveLength(2);
+  for (const request of requests) {
+    expect(new Headers(request.headers).get("Idempotency-Key")).toBe("op-1");
+    expect(request.body).toBe(prompt ? JSON.stringify({ prompt }) : undefined);
+  }
+});
+
+it.each(["login", "logout", "cancel"])("never resends a POST after %s during refresh", async (change) => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (!url.endsWith("/auth/refresh")) return expired();
+    if (change === "login") useAuth.getState().setTokens({ ...next, user: { ...tokens.user, id: "other" } });
+    if (change === "logout") useAuth.getState().clear();
+    if (change === "cancel") abort.abort();
+    return Response.json(next);
+  });
+  const abort = new AbortController();
+  vi.stubGlobal("fetch", fetcher);
+  await expect(streamRun("s", "问题", vi.fn(), abort.signal, "op-1")).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  if (change === "login") expect(useAuth.getState().user?.id).toBe("other");
 });

@@ -1,3 +1,5 @@
+import { useAuth } from "../../store/auth";
+import { tokens } from "../../test/fixtures";
 import { expect, it, vi } from "vitest";
 import { createRunControl } from "../runControl";
 import { sessionsApi } from "../../api/sessions";
@@ -22,4 +24,15 @@ it("never aborts an already ended run during cleanup", () => {
   const control = createRunControl(vi.fn());
   control.start("r"); control.end(); control.cancel();
   expect(abort).not.toHaveBeenCalled();
+});
+
+it("does not abort a late start with another account's credentials", () => {
+  const abort = vi.spyOn(sessionsApi, "abort").mockResolvedValue({});
+  useAuth.getState().setTokens(tokens);
+  const control = createRunControl(vi.fn());
+  useAuth.getState().setTokens({ ...tokens, user: { ...tokens.user, id: "other" } });
+  control.cancel();
+  control.start("old");
+  expect(abort).not.toHaveBeenCalled();
+  useAuth.getState().clear();
 });
