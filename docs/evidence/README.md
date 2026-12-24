@@ -10,6 +10,7 @@
 | [C · 008 长会话](../progress/2026-12-23-008-session-history.md) | [原版基线](quality/2026-12-23-020-session-baseline.md) · [分页、续跑与检查点评估](quality/2026-12-23-021-session-history.md) · [独立复审、集成与归档](quality/2026-12-23-022-session-history-integration.md) |
 | [批次 C 会话指南](../architecture/2026-12-23-004-batch-c-worktrees.md) | [008、009 立项文档检查](docs/2026-12-23-019-batch-c-planning.md) |
 | [批次 B 会话指南](../architecture/2026-12-23-003-batch-b-worktrees.md) | [005～007 立项文档检查](docs/2026-12-23-010-batch-b-planning.md) · [联合回归与归档](quality/2026-12-23-018-batch-b-integration.md) |
+| [003 · 诊断主张与归档并行评分](../progress/2026-12-24-003-eval-shadow.md) | [候选反例、关键风险与回放](quality/2026-12-24-005-eval-shadow.md) |
 | [B · 005 Web 多轮诊断与权限评测](../progress/2026-12-23-005-web-evaluation.md) | [离线多轮、撤权、归档与断流重放](quality/2026-12-23-012-web-evaluation.md) |
 | [B · 006 Embedding 接入与索引运行状态](../progress/2026-12-23-006-embedding-runtime.md) | [模拟与前后端验收](quality/2026-12-23-014-embedding-runtime.md) · [冻结四组对照](quality/2026-12-23-013-embedding-benchmark.md) · [真实建库与长批次](quality/2026-12-23-015-embedding-build.md) · [全量重建、重启与引用](quality/2026-12-23-016-embedding-reload.md) · [权限与部分命中整改](quality/2026-12-23-017-embedding-review.md) |
 | [B · 007 检索排序与可见摘录](../progress/2026-12-23-007-evidence-selection.md) | [冻结规则四种对照与逐题回查](quality/2026-12-23-011-evidence-selection.md) |
